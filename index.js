@@ -43,22 +43,91 @@ async function sha256(text) {
     }
 }
 
+// SillyTavern 1.19.1 adapter: IndexedDB stores per-chat databases and immutable snapshots.
+const IDB_NAME = 'unbound-memory-st-1191';
+const IDB_STORE = 'kv';
+let idbPromise;
+function openMemoryDb() {
+    if (!idbPromise) idbPromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open(IDB_NAME, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore(IDB_STORE);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+    return idbPromise;
+}
+async function idbGet(key) {
+    const db = await openMemoryDb();
+    return new Promise((resolve, reject) => {
+        const request = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key);
+        request.onsuccess = () => resolve(request.result ?? null);
+        request.onerror = () => reject(request.error);
+    });
+}
+async function idbSet(key, value) {
+    const db = await openMemoryDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+    });
+}
+async function idbDelete(key) {
+    const db = await openMemoryDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    });
+}
 function getGlobalStore() {
+    return {
+        getJson: ({ namespace, key }) => idbGet(`${namespace}:${key}`),
+        setJson: ({ namespace, key, value }) => idbSet(`${namespace}:${key}`, value),
+        deleteJson: ({ namespace, key }) => idbDelete(`${namespace}:${key}`),
+    };
+}
+function currentStableChatId() {
+    const value = ctx?.getCurrentChatId?.() || ctx?.chatId;
+    return typeof value === 'string' && value.trim() ? value : null;
+}
+function getLegacyHandle() {
+    const chatId = currentStableChatId();
+    if (!chatId) return null;
+    return {
+        stableId: async () => chatId,
+        store: {
+            getJson: ({ namespace, key }) => idbGet(`${namespace}:${chatId}:${key}`),
+            setJson: ({ namespace, key, value }) => idbSet(`${namespace}:${chatId}:${key}`, value),
+        },
+        metadata: {
+            get: async () => ctx.chatMetadata ?? {},
+            setExtension: async ({ namespace, value }) => {
+                const metadata = ctx.chatMetadata ?? {};
+                metadata.extensions ??= {};
+                metadata.extensions[namespace] = value;
+                await ctx.saveMetadata();
+            },
+        },
+    };
+}
+
     return host?.api?.extension?.store ?? null;
 }
 
 async function loadSettings() {
-    const store = getGlobalStore();
-    if (!store) return;
-    try {
-        const saved = await store.getJson({ namespace: STORE_NS, key: 'settings' });
-        if (saved && typeof saved === 'object') settings = { ...DEFAULT_SETTINGS, ...saved };
-    } catch { /* first run */ }
+    const saved = ctx?.extensionSettings?.[EXT_ID];
+    if (saved && typeof saved === 'object') settings = { ...DEFAULT_SETTINGS, ...saved };
 }
 
 async function saveSettings() {
-    const store = getGlobalStore();
-    if (store) await store.setJson({ namespace: STORE_NS, key: 'settings', value: settings });
+    if (ctx?.extensionSettings) {
+        ctx.extensionSettings[EXT_ID] = { ...settings };
+        ctx.saveSettingsDebounced?.();
+    }
 }
 
 function metadataLineage(meta) {
@@ -93,7 +162,7 @@ async function reconstructGlobalSnapshot(snapshotId) {
 
 async function loadCurrentChat(force = false) {
     const serial = ++loadSerial;
-    const handle = host?.api?.chat?.current?.handle?.();
+    const handle = getLegacyHandle();
     if (!handle) {
         activeHandle = null;
         activeChatId = null;
@@ -832,17 +901,11 @@ function bindEvents() {
 
 export async function activate() {
     if (document.readyState === 'loading') await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
-    host = window.__TAURITAVERN__;
-    if (!host) {
-        console.error('[Unbound Memory] TauriTavern host API is required.');
-        return;
-    }
-    await (host.ready ?? window.__TAURITAVERN_MAIN_READY__);
     ctx = globalThis.SillyTavern?.getContext?.();
     eventSource = ctx?.eventSource;
     eventTypes = ctx?.event_types ?? ctx?.eventTypes;
-    if (!eventSource || !eventTypes) throw new Error('SillyTavern event API unavailable');
-    if (!host.api?.chat?.current?.handle || !host.api?.extension?.store) throw new Error('TauriTavern Chat/Extension Store API unavailable');
+    if (!ctx || !eventSource || !eventTypes) throw new Error('SillyTavern 1.19.1 context/event API unavailable');
+    host = { api: { chat: { current: { handle: getLegacyHandle } }, extension: { store: getGlobalStore() } } };
     await loadSettings();
     mountPanel();
     bindEvents();
@@ -866,6 +929,6 @@ export async function deactivate() {
     activeDb = null;
 }
 
-// TauriTavern loads the manifest JS as an ES module; bootstrap on import.
+// SillyTavern 1.19.1 loads extension entrypoints as ES modules; bootstrap on import.
 void activate().catch(error => console.error('[Unbound Memory] bootstrap failed', error));
 window.addEventListener('pagehide', () => { void deactivate(); }, { once: true });
