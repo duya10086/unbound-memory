@@ -6,11 +6,12 @@ import { getRequestHeaders } from '../../../../script.js';
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
-const CURRENT_VERSION = '0.2.2-beta';
+const CURRENT_VERSION = '0.2.3-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
-const UPDATE_MANIFEST_URL = 'https://raw.githubusercontent.com/duya10086/unbound-memory/main/manifest.json';
-let extensionIsGlobal = false;
+const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
+const UPDATE_ARCHIVE_URL = 'https://github.com/duya10086/unbound-memory/archive/refs/heads/main.zip';
 let updateAvailable = false;
+let updatePackageUrl = '';
 const DEFAULT_SETTINGS = {
     enabled: true,
     autoInject: true,
@@ -540,19 +541,79 @@ function addText(parent, tag, text, className = '') {
     return el;
 }
 
-async function extensionApiRequest(endpoint) {
-    const response = await fetch('/api/extensions/' + endpoint, {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ extensionName: 'unbound-memory', global: extensionIsGlobal }),
+function decodeBase64Utf8(value) {
+    const binary = atob(String(value ?? '').replace(/\\s/g, ''));
+    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+}
+
+function compareVersions(left, right) {
+    const parse = value => {
+        const match = String(value).trim().match(/^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([0-9A-Za-z.-]+))?$/);
+        return match ? { numbers: match.slice(1, 4).map(Number), prerelease: match[4] ?? null } : null;
+    };
+    const a = parse(left);
+    const b = parse(right);
+    if (!a || !b) return null;
+    for (let index = 0; index < 3; index++) {
+        if (a.numbers[index] !== b.numbers[index]) return a.numbers[index] > b.numbers[index] ? 1 : -1;
+    }
+    if (a.prerelease === b.prerelease) return 0;
+    if (a.prerelease === null) return 1;
+    if (b.prerelease === null) return -1;
+    return a.prerelease.localeCompare(b.prerelease, undefined, { numeric: true });
+}
+
+async function fetchLatestManifest() {
+    const response = await fetch(UPDATE_MANIFEST_API, {
+        cache: 'no-store',
+        headers: { Accept: 'application/vnd.github+json' },
     });
     if (!response.ok) {
-        const detail = await response.text().catch(() => '');
-        const error = new Error(detail || ('酒馆扩展接口请求失败（' + response.status + '）'));
-        error.status = response.status;
-        throw error;
+        const detail = response.status === 403 || response.status === 429
+            ? 'GitHub API 请求次数受限，请稍后再试。'
+            : 'GitHub 版本接口返回 HTTP ' + response.status;
+        throw new Error(detail);
     }
-    return response.json();
+    const file = await response.json();
+    if (file.type !== 'file' || typeof file.content !== 'string') throw new Error('GitHub 返回的 manifest.json 格式不正确。');
+    const manifest = JSON.parse(decodeBase64Utf8(file.content));
+    if (typeof manifest.version !== 'string' || !manifest.version.trim()) throw new Error('远程 manifest.json 缺少有效版本号。');
+    const homePage = String(manifest.homePage || '').replace(/\\.git$/i, '').replace(/\\/$/, '').toLowerCase();
+    if (homePage && homePage !== UPDATE_REPOSITORY.toLowerCase()) throw new Error('远程版本清单的仓库地址不匹配，已停止更新。');
+    return manifest;
+}
+
+async function checkForUpdates() {
+    const checkButton = panel?.querySelector('#ubm-check-updates');
+    const updateLink = panel?.querySelector('#ubm-install-update');
+    if (!checkButton || !updateLink) return;
+    checkButton.disabled = true;
+    updateLink.hidden = true;
+    updateAvailable = false;
+    updatePackageUrl = '';
+    setUpdateInfo('正在通过 GitHub API 检查官方版本……');
+    try {
+        const remoteManifest = await fetchLatestManifest();
+        const latestVersion = remoteManifest.version.trim();
+        const comparison = compareVersions(latestVersion, CURRENT_VERSION);
+        if (comparison === null) throw new Error('无法比较版本号：本地或远程版本格式不受支持。');
+        if (comparison > 0) {
+            updateAvailable = true;
+            updatePackageUrl = UPDATE_ARCHIVE_URL;
+            updateLink.href = updatePackageUrl;
+            updateLink.hidden = false;
+            setUpdateInfo('发现新版本：当前 ' + CURRENT_VERSION + ' → 最新 ' + latestVersion + '。下载 ZIP 后按下方说明手动替换插件文件；此检查不使用酒馆的 Git 更新接口。', 'update');
+        } else if (comparison === 0) {
+            setUpdateInfo('已是最新版本：' + CURRENT_VERSION + '。', 'good');
+        } else {
+            setUpdateInfo('远程版本 ' + latestVersion + ' 低于当前版本 ' + CURRENT_VERSION + '；为避免降级，未提供更新包。', 'neutral');
+        }
+    } catch (error) {
+        setUpdateInfo('检查更新失败：' + error.message, 'bad');
+    } finally {
+        checkButton.disabled = false;
+    }
 }
 
 function setUpdateInfo(message, state = 'neutral') {
@@ -605,27 +666,7 @@ async function checkForUpdates() {
 }
 
 async function installAvailableUpdate() {
-    const updateButton = panel?.querySelector('#ubm-install-update');
-    const checkButton = panel?.querySelector('#ubm-check-updates');
-    if (!updateButton || !updateAvailable) return;
-    updateButton.disabled = true;
-    if (checkButton) checkButton.disabled = true;
-    setUpdateInfo('正在通过酒馆扩展更新接口拉取更新，请不要关闭页面……');
-    try {
-        const result = await extensionApiRequest('update');
-        if (result.isUpToDate) {
-            updateAvailable = false;
-            updateButton.hidden = true;
-            setUpdateInfo('酒馆返回：当前已经是最新版本。', 'good');
-            return;
-        }
-        setUpdateInfo('更新已完成（提交 ' + (result.shortCommitHash || '已更新') + '），页面将在 1.5 秒后重新加载。', 'good');
-        window.setTimeout(() => window.location.reload(), 1500);
-    } catch (error) {
-        setUpdateInfo('更新失败：' + error.message, 'bad');
-        updateButton.disabled = false;
-        if (checkButton) checkButton.disabled = false;
-    }
+    // Updates are downloaded as a ZIP; the browser cannot safely overwrite the server-side extension directory.
 }
 
 function mountPanel() {
@@ -646,10 +687,10 @@ function mountPanel() {
           <div id="ubm-status" data-state="good"></div>
           <section class="ubm-update-section" aria-label="插件更新">
             <div class="ubm-update-heading">插件版本</div>
-            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.2.2-beta。点击检查更新以查询 GitHub。</div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.2.3-beta。通过 GitHub API 检查版本；更新包以 ZIP 方式下载。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
-              <button id="ubm-install-update" type="button" hidden disabled>立即更新</button>
+              <a id="ubm-install-update" class="menu_button" href="#" target="_blank" rel="noopener" hidden>下载更新 ZIP</a>
             </div>
           </section>
           <div id="ubm-overview"></div>
@@ -681,7 +722,7 @@ function mountPanel() {
     panel = root.querySelector('#ubm-panel');
     root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
     root.querySelector('#ubm-check-updates').addEventListener('click', checkForUpdates);
-    root.querySelector('#ubm-install-update').addEventListener('click', installAvailableUpdate);
+    
     root.querySelector('#ubm-search').addEventListener('input', renderRecords);
     root.querySelector('#ubm-toggle-inject').addEventListener('click', async () => { settings.autoInject = !settings.autoInject; await saveSettings(); updatePanel(); });
     root.querySelector('#ubm-toggle-capture').addEventListener('click', async () => { settings.autoCapture = !settings.autoCapture; await saveSettings(); updatePanel(); });
