@@ -5,11 +5,11 @@
 #ubm-panel > *, .ubm-drawer-content, #ubm-overview, #ubm-records, #ubm-pending, #ubm-orphans { min-width: 0; max-width: 100%; }
 #ubm-panel header, .ubm-actions { display: flex; align-items: stretch; justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
 .ubm-actions { margin: 9px 0; }
-#ubm-panel button, #ubm-panel input, #ubm-panel select, .ubm-file { font: inherit; max-width: 100%; min-width: 0; }
-#ubm-panel button, .ubm-file { min-height: 40px; cursor: pointer; padding: 8px 11px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 6px; background: var(--SmartThemeBlurTintColor); color: var(--SmartThemeBodyColor); overflow-wrap: anywhere; touch-action: manipulation; }
+#ubm-panel button, #ubm-panel input, #ubm-panel select, .ubm-file, #ubm-panel a#ubm-install-update { font: inherit; max-width: 100%; min-width: 0; }
+#ubm-panel button, .ubm-file, #ubm-panel a#ubm-install-update { min-height: 40px; cursor: pointer; padding: 8px 11px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 6px; background: var(--SmartThemeBlurTintColor); color: var(--SmartThemeBodyColor); overflow-wrap: anywhere; touch-action: manipulation; }
 #ubm-panel button:disabled { cursor: not-allowed; opacity: 0.55; }
 #ubm-panel input, #ubm-panel select { width: 100%; margin: 4px 0; padding: 9px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 6px; background: var(--SmartThemeBlurTintColor); color: var(--SmartThemeBodyColor); }
-.ubm-actions > button, .ubm-actions > .ubm-file { flex: 0 1 auto; }
+.ubm-actions > button, .ubm-actions > .ubm-file, .ubm-actions > a#ubm-install-update { flex: 0 1 auto; }
 .ubm-actions > select { flex: 1 1 180px; width: auto !important; }
 .ubm-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .ubm-file { display: inline-flex; align-items: center; justify-content: center; }
@@ -31,7 +31,9 @@
   #ubm-panel { padding: 8px 0; font-size: 14px; }
   .ubm-grid { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .ubm-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
-  .ubm-actions > button, .ubm-actions > .ubm-file, .ubm-actions > select { width: 100% !important; min-width: 0; min-height: 44px; }
+  .ubm-actions > button, .ubm-actions > .ubm-file, .ubm-actions > a#ubm-install-update, .ubm-actions > select { width: 100% !important; min-width: 0; min-height: 44px; }
   #ubm-panel input, #ubm-panel select { min-height: 42px; font-size: 16px; }
   .ubm-update-section { padding: 9px; }
 }
+
+#ubm-panel [hidden] { display: none !important; }
