@@ -83,3 +83,37 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
     }
     return lines.join('\n');
 }
+
+
+/**
+ * Remove private memory protocol blocks from a Chat Completion prompt copy.
+ * This is deliberately independent of SillyTavern Regex scripts: the plugin
+ * captures the block from MESSAGE_RECEIVED, while this guard prevents legacy
+ * or otherwise unprocessed blocks from being sent back to the model.
+ */
+export function stripMemoryBlocksFromPrompt(chat) {
+    if (!Array.isArray(chat)) return 0;
+    let stripped = 0;
+    for (const message of chat) {
+        if (!message || typeof message !== 'object') continue;
+        if (typeof message.content === 'string') {
+            const parsed = parseMemoryBlocks(message.content);
+            if (parsed.blocks.length) {
+                message.content = parsed.clean;
+                stripped += parsed.blocks.length;
+            }
+            continue;
+        }
+        if (Array.isArray(message.content)) {
+            for (const part of message.content) {
+                if (!part || typeof part !== 'object' || typeof part.text !== 'string') continue;
+                const parsed = parseMemoryBlocks(part.text);
+                if (parsed.blocks.length) {
+                    part.text = parsed.clean;
+                    stripped += parsed.blocks.length;
+                }
+            }
+        }
+    }
+    return stripped;
+}
