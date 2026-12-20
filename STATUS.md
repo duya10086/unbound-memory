@@ -1,20 +1,25 @@
 # Repository status
 
-This repository is being prepared as the canonical source repository for the Unbound Memory TauriTavern extension.
+Canonical source repository for the Unbound Memory TauriTavern extension.
 
-## Validation already performed on the packaged Beta v0.1 archive
+## Source synchronization
 
-- 28 offline Node tests passed.
-- The packaged JavaScript files passed syntax checks.
-- JSON manifests parsed successfully.
-- The TauriTavern v2.5.1 public API/source audit was completed.
+The tracked runtime files (`index.js`, `memory-core.js`, `protocol.js`, `snapshot-chain.js`, `manifest.json`, `package.json`, `style.css`, README and API audit) were byte-for-byte checked against the packaged Beta v0.1 archive before this repository update.
 
-## Important
+## Validation
 
-The repository is not yet a verified installable release. The source files must be synchronized with the tested Beta v0.1 archive, then CI and a real TauriTavern 2.5.1 + Gemini smoke test must pass. In particular, do not install from this repository until the complete adapter entrypoint and matching tests are present.
+- Packaged Beta v0.1: 28 offline Node tests passed.
+- Repository CI suite: focused smoke/regression tests for session isolation, snapshot fork/replay, POV filtering, state projection and protocol stripping.
+- Syntax and manifest checks run by `npm run check`.
+- GitHub Actions runs on pushes to main and pull requests.
 
-Known unverified runtime items:
-- Extension loading in the user's installation.
+## Not yet verified
+
+These require the user's actual TauriTavern 2.5.1 + Gemini environment and cannot be inferred from offline tests:
+
+- Extension loading and host API behavior.
 - Gemini compliance with the hidden memory-increment protocol.
 - Whether native chat duplication preserves extension metadata.
-- Agent Mode is not supported by this Beta.
+- Long-chat, multi-swipe, edit/delete and mobile behavior.
+
+Agent Mode is not supported by this Beta. Do not describe this repository as a fully accepted production release until the runtime checks above are completed.
