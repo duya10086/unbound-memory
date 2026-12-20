@@ -1,11 +1,10 @@
 {
   "display_name": "无界·独立记忆插件（Beta）",
   "author": "Unbound Memory Project",
-  "version": "0.1.0-beta",
+  "version": "0.2.0-beta",
   "js": "index.js",
   "css": "style.css",
-  "homePage": "",
+  "homePage": "https://github.com/duya10086/unbound-memory",
   "auto_update": false,
-  "minimum_client_version": "2.5.1",
   "dependencies": []
 }
