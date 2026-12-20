@@ -12,7 +12,7 @@ Target host: **SillyTavern 1.19.1**.
 
 ## Validation
 
-- Local offline test suite: 30 tests passed.
+- Local offline test suite: test count is determined by the current repository workflow; rerun CI after this change.
 - JavaScript syntax checks and manifest JSON parse passed.
 - Official 1.19.1 source was checked for context properties, prompt-ready event payload, and message event arguments.
 
