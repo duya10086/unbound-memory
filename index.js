@@ -541,15 +541,22 @@ function addText(parent, tag, text, className = '') {
     return el;
 }
 
+function setUpdateInfo(message, state = 'neutral') {
+    const info = panel?.querySelector('#ubm-update-info');
+    if (!info) return;
+    info.textContent = message;
+    info.dataset.state = state;
+}
+
 function decodeBase64Utf8(value) {
-    const binary = atob(String(value ?? '').replace(/\\s/g, ''));
+    const binary = atob(String(value ?? '').replace(/\s/g, ''));
     const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
     return new TextDecoder().decode(bytes);
 }
 
 function compareVersions(left, right) {
     const parse = value => {
-        const match = String(value).trim().match(/^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([0-9A-Za-z.-]+))?$/);
+        const match = String(value).trim().match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/);
         return match ? { numbers: match.slice(1, 4).map(Number), prerelease: match[4] ?? null } : null;
     };
     const a = parse(left);
@@ -579,7 +586,7 @@ async function fetchLatestManifest() {
     if (file.type !== 'file' || typeof file.content !== 'string') throw new Error('GitHub 返回的 manifest.json 格式不正确。');
     const manifest = JSON.parse(decodeBase64Utf8(file.content));
     if (typeof manifest.version !== 'string' || !manifest.version.trim()) throw new Error('远程 manifest.json 缺少有效版本号。');
-    const homePage = String(manifest.homePage || '').replace(/\\.git$/i, '').replace(/\\/$/, '').toLowerCase();
+    const homePage = String(manifest.homePage || '').replace(/\.git$/i, '').replace(/\/$/, '').toLowerCase();
     if (homePage && homePage !== UPDATE_REPOSITORY.toLowerCase()) throw new Error('远程版本清单的仓库地址不匹配，已停止更新。');
     return manifest;
 }
@@ -603,7 +610,7 @@ async function checkForUpdates() {
             updatePackageUrl = UPDATE_ARCHIVE_URL;
             updateLink.href = updatePackageUrl;
             updateLink.hidden = false;
-            setUpdateInfo('发现新版本：当前 ' + CURRENT_VERSION + ' → 最新 ' + latestVersion + '。下载 ZIP 后按下方说明手动替换插件文件；此检查不使用酒馆的 Git 更新接口。', 'update');
+            setUpdateInfo('发现新版本：当前 ' + CURRENT_VERSION + ' → 最新 ' + latestVersion + '。下载 ZIP 后按说明手动替换插件文件；此检查不使用酒馆的 Git 更新接口。', 'update');
         } else if (comparison === 0) {
             setUpdateInfo('已是最新版本：' + CURRENT_VERSION + '。', 'good');
         } else {
@@ -614,59 +621,6 @@ async function checkForUpdates() {
     } finally {
         checkButton.disabled = false;
     }
-}
-
-function setUpdateInfo(message, state = 'neutral') {
-    const info = panel?.querySelector('#ubm-update-info');
-    if (!info) return;
-    info.textContent = message;
-    info.dataset.state = state;
-}
-
-async function checkForUpdates() {
-    const checkButton = panel?.querySelector('#ubm-check-updates');
-    const updateButton = panel?.querySelector('#ubm-install-update');
-    if (!checkButton || !updateButton) return;
-    checkButton.disabled = true;
-    updateButton.hidden = true;
-    setUpdateInfo('正在检查 GitHub 版本和本地安装状态……');
-    try {
-        let localInfo;
-        try {
-            localInfo = await extensionApiRequest('version');
-        } catch (error) {
-            if (error.status !== 404) throw error;
-            extensionIsGlobal = true;
-            localInfo = await extensionApiRequest('version');
-        }
-        const remoteValue = String(localInfo.remoteUrl || '').toLowerCase();
-        const remoteWithoutGit = remoteValue.endsWith('.git') ? remoteValue.slice(0, -4) : remoteValue;
-        const remote = remoteWithoutGit.endsWith('/') ? remoteWithoutGit.slice(0, -1) : remoteWithoutGit;
-        const expected = UPDATE_REPOSITORY.toLowerCase();
-        if (remote !== expected) throw new Error('当前安装来源与无界官方仓库不一致，已停止自动更新以避免更新错仓库。');
-        const manifestResponse = await fetch(UPDATE_MANIFEST_URL, { cache: 'no-store' });
-        if (!manifestResponse.ok) throw new Error('无法读取 GitHub 最新版本清单（HTTP ' + manifestResponse.status + '）');
-        const remoteManifest = await manifestResponse.json();
-        const latestVersion = String(remoteManifest.version || '未知');
-        const installedCommit = String(localInfo.currentCommitHash || '').slice(0, 7) || '未知';
-        updateAvailable = localInfo.isUpToDate === false || latestVersion !== CURRENT_VERSION;
-        if (updateAvailable) {
-            setUpdateInfo('发现可用更新：当前 ' + CURRENT_VERSION + '（' + installedCommit + '） → 最新 ' + latestVersion + '。点击“立即更新”由酒馆服务器执行 Git 更新。', 'update');
-            updateButton.hidden = false;
-            updateButton.disabled = false;
-        } else {
-            setUpdateInfo('已是最新版本：' + CURRENT_VERSION + '（' + installedCommit + '）。', 'good');
-        }
-    } catch (error) {
-        updateAvailable = false;
-        setUpdateInfo('检查更新失败：' + error.message, 'bad');
-    } finally {
-        checkButton.disabled = false;
-    }
-}
-
-async function installAvailableUpdate() {
-    // Updates are downloaded as a ZIP; the browser cannot safely overwrite the server-side extension directory.
 }
 
 function mountPanel() {
@@ -690,8 +644,9 @@ function mountPanel() {
             <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.2.3-beta。通过 GitHub API 检查版本；更新包以 ZIP 方式下载。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
-              <a id="ubm-install-update" class="menu_button" href="#" target="_blank" rel="noopener" hidden>下载更新 ZIP</a>
+              <a id="ubm-install-update" href="#" target="_blank" rel="noopener" hidden>下载更新 ZIP</a>
             </div>
+            <p class="ubm-note">ZIP 更新需要手动安装：解压后备份原插件目录，再将压缩包内项目文件覆盖到原目录，最后刷新酒馆。不要删除浏览器站点数据（记忆库存放在 IndexedDB 中）。浏览器扩展无法直接覆盖酒馆服务器文件。</p>
           </section>
           <div id="ubm-overview"></div>
           <div class="ubm-actions">
