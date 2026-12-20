@@ -10,7 +10,7 @@ Target host: **SillyTavern 1.19.1**.
 - Prompt injection uses `CHAT_COMPLETION_PROMPT_READY`; generated machine blocks are stripped during `MESSAGE_RECEIVED`, and legacy blocks are sanitized from Chat Completion prompt copies.
 - Removed the incompatible `minimum_client_version: 2.5.1` manifest gate.
 
-## Validation
+## Update path\n\n- Plugin version checks use GitHub REST Contents API; they do not call SillyTavern's native Git version/update endpoints.\n- A newer version exposes the official branch ZIP for manual replacement. Browser-side extension code cannot safely overwrite the server-side extension directory, so this is a download-assisted update, not silent auto-install.\n- Native SillyTavern extension-manager Git timeouts remain outside the plugin's control.\n\n## Validation
 
 - Added regression coverage for legacy machine-block removal from text and multimodal prompt messages; CI result pending.
 - JavaScript syntax checks and manifest JSON parse passed.
