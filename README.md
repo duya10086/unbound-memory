@@ -23,7 +23,11 @@ https://github.com/duya10086/unbound-memory
 - IndexedDB 保存记忆数据库与不可变快照；聊天 metadata 保存复制继承指针。
 - 编辑、删除、swipe 变化会标记待核对事项。
 
-## 兼容设计\n\n角色卡和预设无需添加任何正则规则。插件在 `MESSAGE_RECEIVED` 阶段读取并移除模型输出的机器记忆块；在 `CHAT_COMPLETION_PROMPT_READY` 阶段再对即将发送的消息做一次兜底清理，避免旧聊天或旧 swipe 中残留的协议块重新进入模型上下文。AI 只接收插件筛选后的记忆注入，不需要看到机器协议原文。\n\n## 限制与待实机验证
+## 兼容设计
+
+角色卡和预设无需添加任何正则规则。插件在 `MESSAGE_RECEIVED` 阶段读取并移除模型输出的机器记忆块；在 `CHAT_COMPLETION_PROMPT_READY` 阶段再对即将发送的消息做一次兜底清理，避免旧聊天或旧 swipe 中残留的协议块重新进入模型上下文。AI 只接收插件筛选后的记忆注入，不需要看到机器协议原文。
+
+## 限制与待实机验证
 
 - 当前记忆注入仍只接入 Chat Completion 的 `CHAT_COMPLETION_PROMPT_READY`；Text Completion 等其他生成路径尚未覆盖。
 - 复制聊天是否保留扩展 metadata，需在 1.19.1 实例实测；若未保留，请用导入/导出显式继承。
