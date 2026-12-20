@@ -11,7 +11,7 @@ const entry = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
 test('manifest uses the SillyTavern extension entrypoint and has no incompatible version gate', () => {
     assert.equal(manifest.js, 'index.js');
     assert.equal(manifest.css, 'style.css');
-    assert.equal(manifest.version, '0.2.2-beta');
+    assert.equal(manifest.version, '0.2.3-beta');
     assert.equal('minimum_client_version' in manifest, false);
 });
 
@@ -23,11 +23,12 @@ test('adapter uses the legacy SillyTavern context and IndexedDB', () => {
 });
 
 
-test('update checker uses the SillyTavern 1.19.1 extension update API', () => {
-    assert.match(entry, /getRequestHeaders/);
-    assert.match(entry, /extensionApiRequest\('version'\)/);
-    assert.match(entry, /extensionApiRequest\('update'\)/);
-    assert.match(entry, /UPDATE_MANIFEST_URL/);
+test('update checker uses GitHub API and a ZIP instead of native Git update endpoints', () => {
+    assert.match(entry, /UPDATE_MANIFEST_API/);
+    assert.match(entry, /UPDATE_ARCHIVE_URL/);
+    assert.match(entry, /fetchLatestManifest/);
+    assert.doesNotMatch(entry, /extensionApiRequest\('(version|update)'\)/);
+    assert.equal(manifest.auto_update, false);
 });
 
 test('management panel has mobile update controls and responsive layout', () => {
