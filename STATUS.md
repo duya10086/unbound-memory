@@ -7,12 +7,12 @@ Target host: **SillyTavern 1.19.1**.
 - Replaced TauriTavern 2.5.1 ChatHandle and extension-store dependencies with a SillyTavern 1.19.1 context adapter.
 - Session databases and immutable lineage snapshots use browser IndexedDB.
 - Plugin preferences use `extensionSettings`; chat lineage pointers use `chatMetadata`.
-- Prompt injection uses `CHAT_COMPLETION_PROMPT_READY`; generated machine blocks are stripped during `MESSAGE_RECEIVED`.
+- Prompt injection uses `CHAT_COMPLETION_PROMPT_READY`; generated machine blocks are stripped during `MESSAGE_RECEIVED`, and legacy blocks are sanitized from Chat Completion prompt copies.
 - Removed the incompatible `minimum_client_version: 2.5.1` manifest gate.
 
 ## Validation
 
-- Local offline test suite: test count is determined by the current repository workflow; rerun CI after this change.
+- Added regression coverage for legacy machine-block removal from text and multimodal prompt messages; CI result pending.
 - JavaScript syntax checks and manifest JSON parse passed.
 - Official 1.19.1 source was checked for context properties, prompt-ready event payload, and message event arguments.
 
