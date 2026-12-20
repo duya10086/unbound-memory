@@ -11,7 +11,7 @@ const entry = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
 test('manifest uses the SillyTavern extension entrypoint and has no incompatible version gate', () => {
     assert.equal(manifest.js, 'index.js');
     assert.equal(manifest.css, 'style.css');
-    assert.equal(manifest.version, '0.2.1-beta');
+    assert.equal(manifest.version, '0.2.2-beta');
     assert.equal('minimum_client_version' in manifest, false);
 });
 
@@ -36,4 +36,10 @@ test('management panel has mobile update controls and responsive layout', () => 
     assert.match(entry, /ubm-install-update/);
     assert.match(css, /@media \(max-width: 600px\)/);
     assert.match(css, /min-height: 44px/);
+});
+
+
+test('memory protocol is sanitized independently of Regex scripts', () => {
+    assert.match(entry, /stripMemoryBlocksFromPrompt\(eventData\.chat\)/);
+    assert.match(entry, /MESSAGE_RECEIVED/);
 });
