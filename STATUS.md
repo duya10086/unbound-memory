@@ -1,25 +1,26 @@
 # Repository status
 
-Canonical source repository for the Unbound Memory TauriTavern extension.
+Target host: **SillyTavern 1.19.1**.
 
-## Source synchronization
+## Adaptation completed in source
 
-The tracked runtime files (`index.js`, `memory-core.js`, `protocol.js`, `snapshot-chain.js`, `manifest.json`, `package.json`, `style.css`, README and API audit) were byte-for-byte checked against the packaged Beta v0.1 archive before this repository update.
+- Replaced TauriTavern 2.5.1 ChatHandle and extension-store dependencies with a SillyTavern 1.19.1 context adapter.
+- Session databases and immutable lineage snapshots use browser IndexedDB.
+- Plugin preferences use `extensionSettings`; chat lineage pointers use `chatMetadata`.
+- Prompt injection uses `CHAT_COMPLETION_PROMPT_READY`; generated machine blocks are stripped during `MESSAGE_RECEIVED`.
+- Removed the incompatible `minimum_client_version: 2.5.1` manifest gate.
 
 ## Validation
 
-- Packaged Beta v0.1: 28 offline Node tests passed.
-- Repository CI suite: focused smoke/regression tests for session isolation, snapshot fork/replay, POV filtering, state projection and protocol stripping.
-- Syntax and manifest checks run by `npm run check`.
-- GitHub Actions runs on pushes to main and pull requests.
+- Local offline test suite: 30 tests passed.
+- JavaScript syntax checks and manifest JSON parse passed.
+- Official 1.19.1 source was checked for context properties, prompt-ready event payload, and message event arguments.
 
-## Not yet verified
+## Still requires the user's live 1.19.1 environment
 
-These require the user's actual TauriTavern 2.5.1 + Gemini environment and cannot be inferred from offline tests:
+- Install/load smoke test.
+- Whether native chat duplication preserves the extension metadata lineage pointer.
+- Gemini adherence to the memory increment protocol.
+- Long-chat, swipe, edit/delete and browser storage behavior.
 
-- Extension loading and host API behavior.
-- Gemini compliance with the hidden memory-increment protocol.
-- Whether native chat duplication preserves extension metadata.
-- Long-chat, multi-swipe, edit/delete and mobile behavior.
-
-Agent Mode is not supported by this Beta. Do not describe this repository as a fully accepted production release until the runtime checks above are completed.
+This is a compatibility Beta, not a fully accepted release. The offline tests do not substitute for an actual install test.
