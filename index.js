@@ -1,7 +1,6 @@
 import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, rebuildStateIndex } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
-import { getRequestHeaders } from '../../../../script.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
