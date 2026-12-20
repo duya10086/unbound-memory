@@ -574,7 +574,9 @@ async function checkForUpdates() {
             extensionIsGlobal = true;
             localInfo = await extensionApiRequest('version');
         }
-        const remote = String(localInfo.remoteUrl || '').toLowerCase().replace(/\\.git$/, '').replace(/\\/$/, '');
+        const remoteValue = String(localInfo.remoteUrl || '').toLowerCase();
+        const remoteWithoutGit = remoteValue.endsWith('.git') ? remoteValue.slice(0, -4) : remoteValue;
+        const remote = remoteWithoutGit.endsWith('/') ? remoteWithoutGit.slice(0, -1) : remoteWithoutGit;
         const expected = UPDATE_REPOSITORY.toLowerCase();
         if (remote !== expected) throw new Error('当前安装来源与无界官方仓库不一致，已停止自动更新以避免更新错仓库。');
         const manifestResponse = await fetch(UPDATE_MANIFEST_URL, { cache: 'no-store' });
