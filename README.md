@@ -4,16 +4,16 @@
 
 ## 更新
 
-插件设置面板中的“检查更新”通过 GitHub REST API 查询版本，不调用酒馆的 \`/api/extensions/version\` 或 \`/api/extensions/update\` Git 更新接口。发现新版本后可下载官方仓库 ZIP。
+插件设置面板中的“检查更新”通过 GitHub REST API 查询版本，不调用酒馆的 `/api/extensions/version` 或 `/api/extensions/update` Git 更新接口。发现新版本后可下载官方仓库 ZIP。
 
 **当前浏览器扩展 API 无权安全地覆盖酒馆服务器上的插件目录，因此 ZIP 更新需要手动安装：**
 
 1. 下载更新 ZIP 并解压。
-2. 打开酒馆安装目录下的 \`data/<用户目录>/extensions/third-party/unbound-memory/\`（全局安装则位于 \`public/scripts/extensions/third-party/\`，以实际安装位置为准）。
+2. 打开酒馆安装目录下的 `data/<用户目录>/extensions/third-party/unbound-memory/`（全局安装则位于 `public/scripts/extensions/third-party/`，以实际安装位置为准）。
 3. 备份旧目录，将 ZIP 解压出的项目文件复制覆盖到原插件目录；不要删除浏览器中的 IndexedDB 数据。
 4. 刷新酒馆页面，重新检查版本。
 
-此方式绕过 Git \`git-upload-pack\` 通信，但不会修复酒馆扩展管理器自身的 Git 更新超时。
+此方式绕过 Git `git-upload-pack` 通信，但不会修复酒馆扩展管理器自身的 Git 更新超时。
 n## 安装
 
 在 SillyTavern「扩展」→「安装扩展」中输入：
