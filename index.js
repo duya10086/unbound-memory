@@ -1,10 +1,16 @@
 import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, rebuildStateIndex } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
+import { getRequestHeaders } from '../../../../script.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
+const CURRENT_VERSION = '0.2.1-beta';
+const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
+const UPDATE_MANIFEST_URL = 'https://raw.githubusercontent.com/duya10086/unbound-memory/main/manifest.json';
+let extensionIsGlobal = false;
+let updateAvailable = false;
 const DEFAULT_SETTINGS = {
     enabled: true,
     autoInject: true,
@@ -530,6 +536,92 @@ function addText(parent, tag, text, className = '') {
     return el;
 }
 
+async function extensionApiRequest(endpoint) {
+    const response = await fetch('/api/extensions/' + endpoint, {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ extensionName: 'unbound-memory', global: extensionIsGlobal }),
+    });
+    if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        const error = new Error(detail || ('酒馆扩展接口请求失败（' + response.status + '）'));
+        error.status = response.status;
+        throw error;
+    }
+    return response.json();
+}
+
+function setUpdateInfo(message, state = 'neutral') {
+    const info = panel?.querySelector('#ubm-update-info');
+    if (!info) return;
+    info.textContent = message;
+    info.dataset.state = state;
+}
+
+async function checkForUpdates() {
+    const checkButton = panel?.querySelector('#ubm-check-updates');
+    const updateButton = panel?.querySelector('#ubm-install-update');
+    if (!checkButton || !updateButton) return;
+    checkButton.disabled = true;
+    updateButton.hidden = true;
+    setUpdateInfo('正在检查 GitHub 版本和本地安装状态……');
+    try {
+        let localInfo;
+        try {
+            localInfo = await extensionApiRequest('version');
+        } catch (error) {
+            if (error.status !== 404) throw error;
+            extensionIsGlobal = true;
+            localInfo = await extensionApiRequest('version');
+        }
+        const remote = String(localInfo.remoteUrl || '').toLowerCase().replace(/\\.git$/, '').replace(/\\/$/, '');
+        const expected = UPDATE_REPOSITORY.toLowerCase();
+        if (remote !== expected) throw new Error('当前安装来源与无界官方仓库不一致，已停止自动更新以避免更新错仓库。');
+        const manifestResponse = await fetch(UPDATE_MANIFEST_URL, { cache: 'no-store' });
+        if (!manifestResponse.ok) throw new Error('无法读取 GitHub 最新版本清单（HTTP ' + manifestResponse.status + '）');
+        const remoteManifest = await manifestResponse.json();
+        const latestVersion = String(remoteManifest.version || '未知');
+        const installedCommit = String(localInfo.currentCommitHash || '').slice(0, 7) || '未知';
+        updateAvailable = localInfo.isUpToDate === false || latestVersion !== CURRENT_VERSION;
+        if (updateAvailable) {
+            setUpdateInfo('发现可用更新：当前 ' + CURRENT_VERSION + '（' + installedCommit + '） → 最新 ' + latestVersion + '。点击“立即更新”由酒馆服务器执行 Git 更新。', 'update');
+            updateButton.hidden = false;
+            updateButton.disabled = false;
+        } else {
+            setUpdateInfo('已是最新版本：' + CURRENT_VERSION + '（' + installedCommit + '）。', 'good');
+        }
+    } catch (error) {
+        updateAvailable = false;
+        setUpdateInfo('检查更新失败：' + error.message, 'bad');
+    } finally {
+        checkButton.disabled = false;
+    }
+}
+
+async function installAvailableUpdate() {
+    const updateButton = panel?.querySelector('#ubm-install-update');
+    const checkButton = panel?.querySelector('#ubm-check-updates');
+    if (!updateButton || !updateAvailable) return;
+    updateButton.disabled = true;
+    if (checkButton) checkButton.disabled = true;
+    setUpdateInfo('正在通过酒馆扩展更新接口拉取更新，请不要关闭页面……');
+    try {
+        const result = await extensionApiRequest('update');
+        if (result.isUpToDate) {
+            updateAvailable = false;
+            updateButton.hidden = true;
+            setUpdateInfo('酒馆返回：当前已经是最新版本。', 'good');
+            return;
+        }
+        setUpdateInfo('更新已完成（提交 ' + (result.shortCommitHash || '已更新') + '），页面将在 1.5 秒后重新加载。', 'good');
+        window.setTimeout(() => window.location.reload(), 1500);
+    } catch (error) {
+        setUpdateInfo('更新失败：' + error.message, 'bad');
+        updateButton.disabled = false;
+        if (checkButton) checkButton.disabled = false;
+    }
+}
+
 function mountPanel() {
     if (document.getElementById('ubm-extension-root')) return;
     const settingsHost = document.querySelector('#extensions_settings');
@@ -546,6 +638,14 @@ function mountPanel() {
       <div class="inline-drawer-content ubm-drawer-content">
         <section id="ubm-panel">
           <div id="ubm-status" data-state="good"></div>
+          <section class="ubm-update-section" aria-label="插件更新">
+            <div class="ubm-update-heading">插件版本</div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.2.1-beta。点击检查更新以查询 GitHub。</div>
+            <div class="ubm-actions ubm-update-actions">
+              <button id="ubm-check-updates" type="button">检查更新</button>
+              <button id="ubm-install-update" type="button" hidden disabled>立即更新</button>
+            </div>
+          </section>
           <div id="ubm-overview"></div>
           <div class="ubm-actions">
             <button id="ubm-toggle-inject" type="button">切换自动注入</button>
@@ -574,6 +674,8 @@ function mountPanel() {
     settingsHost.append(root);
     panel = root.querySelector('#ubm-panel');
     root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
+    root.querySelector('#ubm-check-updates').addEventListener('click', checkForUpdates);
+    root.querySelector('#ubm-install-update').addEventListener('click', installAvailableUpdate);
     root.querySelector('#ubm-search').addEventListener('input', renderRecords);
     root.querySelector('#ubm-toggle-inject').addEventListener('click', async () => { settings.autoInject = !settings.autoInject; await saveSettings(); updatePanel(); });
     root.querySelector('#ubm-toggle-capture').addEventListener('click', async () => { settings.autoCapture = !settings.autoCapture; await saveSettings(); updatePanel(); });
