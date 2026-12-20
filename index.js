@@ -531,54 +531,59 @@ function addText(parent, tag, text, className = '') {
 }
 
 function mountPanel() {
-    if (document.getElementById('ubm-launcher')) return;
-    const launcher = document.createElement('button');
-    launcher.id = 'ubm-launcher';
-    launcher.type = 'button';
-    launcher.textContent = '无界记忆';
-    launcher.addEventListener('click', () => panel?.classList.toggle('ubm-open'));
+    if (document.getElementById('ubm-extension-root')) return;
+    const settingsHost = document.querySelector('#extensions_settings');
+    if (!settingsHost) throw new Error('找不到酒馆扩展设置容器 #extensions_settings，无法挂载无界记忆管理页面');
 
-    panel = document.createElement('section');
-    panel.id = 'ubm-panel';
-    panel.innerHTML = `
-      <header><strong>无界·独立记忆插件 Beta</strong><button id="ubm-close" type="button">关闭</button></header>
-      <div id="ubm-status" data-state="good"></div>
-      <div id="ubm-overview"></div>
-      <div class="ubm-actions">
-        <button id="ubm-toggle-inject" type="button">切换自动注入</button>
-        <button id="ubm-toggle-capture" type="button">切换自动记录</button>
-        <button id="ubm-refresh" type="button">刷新</button>
+    const root = document.createElement('div');
+    root.id = 'ubm-extension-root';
+    root.className = 'inline-drawer';
+    root.innerHTML = `
+      <div class="inline-drawer-toggle inline-drawer-header">
+        <b>无界·独立记忆插件（Beta）</b>
+        <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
       </div>
-      <h4>记忆检索</h4><input id="ubm-search" placeholder="输入人物、事件、线索关键词" />
-      <div id="ubm-records"></div>
-      <h4>待核对事项</h4><div id="ubm-pending"></div>
-      <h4>待恢复的记忆增量</h4><div id="ubm-orphans"></div>
-      <h4>手动添加记忆</h4>
-      <input id="ubm-proposition" placeholder="记忆内容（简洁、可核对）" />
-      <div class="ubm-grid">
-        <select id="ubm-type"><option value="event">事件</option><option value="entity">人物/实体</option><option value="relation">关系</option><option value="knowledge">人物认知</option><option value="item">物品</option><option value="clue">线索</option><option value="state">状态</option><option value="goal">目标</option></select>
-        <select id="ubm-truth"><option value="confirmed">已确认</option><option value="disputed">有争议</option><option value="rumor">传闻</option><option value="hypothesis">推测</option><option value="plan">计划</option><option value="unknown">未知</option></select>
-        <select id="ubm-visibility"><option value="reader_known">读者已知</option><option value="author_only">作者专用</option><option value="character_scoped">人物专属认知</option></select>
+      <div class="inline-drawer-content ubm-drawer-content">
+        <section id="ubm-panel">
+          <div id="ubm-status" data-state="good"></div>
+          <div id="ubm-overview"></div>
+          <div class="ubm-actions">
+            <button id="ubm-toggle-inject" type="button">切换自动注入</button>
+            <button id="ubm-toggle-capture" type="button">切换自动记录</button>
+            <button id="ubm-refresh" type="button">刷新</button>
+          </div>
+          <h4>记忆检索</h4><input id="ubm-search" placeholder="输入人物、事件、线索关键词" />
+          <div id="ubm-records"></div>
+          <h4>待核对事项</h4><div id="ubm-pending"></div>
+          <h4>待恢复的记忆增量</h4><div id="ubm-orphans"></div>
+          <h4>手动添加记忆</h4>
+          <input id="ubm-proposition" placeholder="记忆内容（简洁、可核对）" />
+          <div class="ubm-grid">
+            <select id="ubm-type"><option value="event">事件</option><option value="entity">人物/实体</option><option value="relation">关系</option><option value="knowledge">人物认知</option><option value="item">物品</option><option value="clue">线索</option><option value="state">状态</option><option value="goal">目标</option></select>
+            <select id="ubm-truth"><option value="confirmed">已确认</option><option value="disputed">有争议</option><option value="rumor">传闻</option><option value="hypothesis">推测</option><option value="plan">计划</option><option value="unknown">未知</option></select>
+            <select id="ubm-visibility"><option value="reader_known">读者已知</option><option value="author_only">作者专用</option><option value="character_scoped">人物专属认知</option></select>
+          </div>
+          <input id="ubm-subject" placeholder="人物 ID（人物认知记录必填）" />
+          <div class="ubm-actions"><button id="ubm-add" type="button">保存记忆</button><button id="ubm-branch" type="button">创建剧情分支</button><button id="ubm-rollback" type="button">回滚到序号</button></div>
+          <div class="ubm-actions"><select id="ubm-branch-select" aria-label="当前剧情分支"></select><button id="ubm-switch-branch" type="button">切换分支</button></div>
+          <div class="ubm-actions"><button id="ubm-export" type="button">导出本会话记忆</button><label class="ubm-file">导入记忆<input id="ubm-import" type="file" accept="application/json,.json" /></label><button id="ubm-snapshot" type="button">创建继承快照</button></div>
+          <p class="ubm-note">记忆按会话独立保存。复制会话默认从复制时的快照继承，随后独立更新。人物认知与作者资料分开标记。聊天编辑、删除或切换旧 swipe 后，插件会暂时停止注入受影响楼层及其后续来源的记忆；你核对后再标记已解决。</p>
+        </section>
       </div>
-      <input id="ubm-subject" placeholder="人物 ID（人物认知记录必填）" />
-      <div class="ubm-actions"><button id="ubm-add" type="button">保存记忆</button><button id="ubm-branch" type="button">创建剧情分支</button><button id="ubm-rollback" type="button">回滚到序号</button></div>
-      <div class="ubm-actions"><select id="ubm-branch-select" aria-label="当前剧情分支"></select><button id="ubm-switch-branch" type="button">切换分支</button></div>
-      <div class="ubm-actions"><button id="ubm-export" type="button">导出本会话记忆</button><label class="ubm-file">导入记忆<input id="ubm-import" type="file" accept="application/json,.json" /></label><button id="ubm-snapshot" type="button">创建继承快照</button></div>
-      <p class="ubm-note">记忆按会话独立保存。复制会话默认从复制时的快照继承，随后独立更新。人物认知与作者资料分开标记。聊天编辑、删除或切换旧 swipe 后，插件会暂时停止注入受影响楼层及其后续来源的记忆；你核对后再标记已解决。</p>
     `;
-    document.body.append(launcher, panel);
-    panel.querySelector('#ubm-close').addEventListener('click', () => panel.classList.remove('ubm-open'));
-    panel.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
-    panel.querySelector('#ubm-search').addEventListener('input', renderRecords);
-    panel.querySelector('#ubm-toggle-inject').addEventListener('click', async () => { settings.autoInject = !settings.autoInject; await saveSettings(); updatePanel(); });
-    panel.querySelector('#ubm-toggle-capture').addEventListener('click', async () => { settings.autoCapture = !settings.autoCapture; await saveSettings(); updatePanel(); });
-    panel.querySelector('#ubm-add').addEventListener('click', addManualRecord);
-    panel.querySelector('#ubm-branch').addEventListener('click', createManualBranch);
-    panel.querySelector('#ubm-rollback').addEventListener('click', rollbackManual);
-    panel.querySelector('#ubm-switch-branch').addEventListener('click', switchBranch);
-    panel.querySelector('#ubm-export').addEventListener('click', exportDatabase);
-    panel.querySelector('#ubm-import').addEventListener('change', importDatabase);
-    panel.querySelector('#ubm-snapshot').addEventListener('click', async () => { try { await queuePersist(true); setStatus('已创建可供复制会话继承的完整检查点'); } catch (e) { setStatus(e.message, false); } });
+    settingsHost.append(root);
+    panel = root.querySelector('#ubm-panel');
+    root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
+    root.querySelector('#ubm-search').addEventListener('input', renderRecords);
+    root.querySelector('#ubm-toggle-inject').addEventListener('click', async () => { settings.autoInject = !settings.autoInject; await saveSettings(); updatePanel(); });
+    root.querySelector('#ubm-toggle-capture').addEventListener('click', async () => { settings.autoCapture = !settings.autoCapture; await saveSettings(); updatePanel(); });
+    root.querySelector('#ubm-add').addEventListener('click', addManualRecord);
+    root.querySelector('#ubm-branch').addEventListener('click', createManualBranch);
+    root.querySelector('#ubm-rollback').addEventListener('click', rollbackManual);
+    root.querySelector('#ubm-switch-branch').addEventListener('click', switchBranch);
+    root.querySelector('#ubm-export').addEventListener('click', exportDatabase);
+    root.querySelector('#ubm-import').addEventListener('change', importDatabase);
+    root.querySelector('#ubm-snapshot').addEventListener('click', async () => { try { await queuePersist(true); setStatus('已创建可供复制会话继承的完整检查点'); } catch (e) { setStatus(e.message, false); } });
     updatePanel();
 }
 
@@ -918,7 +923,7 @@ export async function activate() {
 export async function deactivate() {
     if (eventSource) for (const [eventName, handler] of listeners) eventSource.removeListener?.(eventName, handler);
     listeners = [];
-    document.getElementById('ubm-launcher')?.remove();
+    document.getElementById('ubm-extension-root')?.remove();
     document.getElementById('ubm-panel')?.remove();
     panel = null;
     activeHandle = null;
