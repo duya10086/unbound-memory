@@ -26,6 +26,11 @@ export function makeDeltaSnapshot(db, options) {
     };
 }
 
+/**
+ * Replays nodes ordered newest -> oldest, ending with one full base snapshot.
+ * Each delta is immutable and contains only additions since parentSequence plus
+ * small replaceable projections (branches and pending review state).
+ */
 export function replaySnapshotChain(newestToOldest) {
     if (!Array.isArray(newestToOldest) || !newestToOldest.length) throw new Error('snapshot chain is empty');
     const base = newestToOldest.at(-1);
@@ -34,6 +39,7 @@ export function replaySnapshotChain(newestToOldest) {
     for (const node of newestToOldest.slice(0, -1).reverse()) {
         if (node.kind !== 'delta') throw new Error('invalid snapshot node kind');
         if (node.chatId !== db.chatId && node.parentSession?.chatId !== db.chatId) {
+            // Session forks deliberately change chatId; their delta carries parentSession.
             if (!node.parentSession?.chatId) throw new Error('snapshot chain chat identity mismatch');
         }
         db.ledger.push(...(node.ledgerAppend ?? []));

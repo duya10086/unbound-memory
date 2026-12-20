@@ -1,0 +1,871 @@
+import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, rebuildStateIndex } from './memory-core.js';
+import { buildMemoryInjection, parseMemoryBlocks } from './protocol.js';
+import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
+
+const EXT_ID = 'unbound-memory';
+const STORE_NS = 'unbound-memory';
+const DB_KEY = 'database';
+const DEFAULT_SETTINGS = {
+    enabled: true,
+    autoInject: true,
+    autoCapture: true,
+    topK: 12,
+    maxInjectionChars: 6500,
+};
+
+let host;
+let ctx;
+let eventSource;
+let eventTypes;
+let activeHandle;
+let activeChatId;
+let activeDb;
+let settings = { ...DEFAULT_SETTINGS };
+let panel;
+let listeners = [];
+let loadSerial = 0;
+let saveQueue = Promise.resolve();
+const snapshotStateByChat = new Map();
+const SNAPSHOT_CHECKPOINT_INTERVAL = 50;
+let lastStatus = '等待会话';
+
+const clone = value => structuredClone(value);
+const isoNow = () => new Date().toISOString();
+const randomId = prefix => `${prefix}_${crypto.randomUUID()}`;
+
+async function sha256(text) {
+    try {
+        const bytes = new TextEncoder().encode(String(text ?? ''));
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        return [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, '0')).join('');
+    } catch {
+        return null;
+    }
+}
+
+function getGlobalStore() {
+    return host?.api?.extension?.store ?? null;
+}
+
+async function loadSettings() {
+    const store = getGlobalStore();
+    if (!store) return;
+    try {
+        const saved = await store.getJson({ namespace: STORE_NS, key: 'settings' });
+        if (saved && typeof saved === 'object') settings = { ...DEFAULT_SETTINGS, ...saved };
+    } catch { /* first run */ }
+}
+
+async function saveSettings() {
+    const store = getGlobalStore();
+    if (store) await store.setJson({ namespace: STORE_NS, key: 'settings', value: settings });
+}
+
+function metadataLineage(meta) {
+    return meta?.extensions?.[EXT_ID] ?? null;
+}
+
+async function readGlobalSnapshot(snapshotId) {
+    const store = getGlobalStore();
+    if (!store || !snapshotId) return null;
+    try {
+        return await store.getJson({ namespace: STORE_NS, key: snapshotId });
+    } catch {
+        return null;
+    }
+}
+
+async function reconstructGlobalSnapshot(snapshotId) {
+    const chain = [];
+    let cursor = snapshotId;
+    let hops = 0;
+    while (cursor) {
+        if (++hops > SNAPSHOT_CHECKPOINT_INTERVAL + 5) throw new Error('记忆继承快照链过长或缺少检查点');
+        const node = await readGlobalSnapshot(cursor);
+        if (!node) throw new Error(`继承快照不存在：${cursor}`);
+        chain.push(node);
+        if (node.kind === 'base') break;
+        if (node.kind !== 'delta' || !node.parentSnapshotId) throw new Error('继承快照链格式错误');
+        cursor = node.parentSnapshotId;
+    }
+    return replaySnapshotChain(chain);
+}
+
+async function loadCurrentChat(force = false) {
+    const serial = ++loadSerial;
+    const handle = host?.api?.chat?.current?.handle?.();
+    if (!handle) {
+        activeHandle = null;
+        activeChatId = null;
+        activeDb = null;
+        updatePanel();
+        return null;
+    }
+    const chatId = await handle.stableId();
+    if (!force && activeChatId === chatId && activeDb) return activeDb;
+
+    activeHandle = handle;
+    activeChatId = chatId;
+    activeDb = null;
+    updatePanel();
+
+    const [meta, stored] = await Promise.all([
+        handle.metadata.get(),
+        handle.store.getJson({ namespace: STORE_NS, key: DB_KEY }).catch(() => null),
+    ]);
+    if (serial !== loadSerial) return null;
+
+    const lineage = metadataLineage(meta);
+    let db = stored;
+    let inheritedCopy = false;
+
+    // Chat copy: metadata carries an immutable snapshot pointer. A new stable chat ID
+    // gets a physically independent copy of that snapshot, never a shared DB handle.
+    if (lineage?.ownerChatId && lineage.ownerChatId !== chatId) {
+        const sourceDb = await reconstructGlobalSnapshot(lineage.snapshotId);
+        if (serial !== loadSerial) return null;
+        if (sourceDb.chatId !== lineage.ownerChatId) {
+            throw new Error('复制会话继承快照的来源 ID 不匹配；已阻止创建空记忆库。');
+        }
+        db = forkSession(sourceDb, lineage.ownerChatId, chatId);
+        db.parentSession.snapshotId = lineage.snapshotId;
+        db.parentSession.snapshotLabel = '复制会话自动继承';
+        inheritedCopy = true;
+        lastStatus = '已从复制来源继承完整记忆，并建立独立副本';
+    } else if (lineage?.snapshotId && (!db || db.chatId !== chatId || (db.sequence ?? 0) < (lineage.snapshotSequence ?? 0))) {
+        const restored = await reconstructGlobalSnapshot(lineage.snapshotId);
+        if (serial !== loadSerial) return null;
+        if (restored.chatId !== chatId) throw new Error('当前会话的记忆快照归属不匹配，已拒绝加载。');
+        db = restored;
+        await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
+    } else if (db && db.chatId !== chatId) {
+        throw new Error('本地记忆库会话 ID 不匹配，已拒绝加载，防止串会话。');
+    }
+
+    if (lineage?.ownerChatId === chatId && lineage.snapshotId) {
+        snapshotStateByChat.set(chatId, { snapshotId: lineage.snapshotId, sequence: lineage.snapshotSequence ?? 0, depth: lineage.snapshotDepth ?? 0 });
+    } else {
+        snapshotStateByChat.delete(chatId);
+    }
+    if (!db) db = createDatabase(chatId);
+    if (db.chatId !== chatId) throw new Error('记忆库隔离校验失败');
+    rebuildStateIndex(db, chatId, db.activeBranchId);
+    if (serial !== loadSerial) return null;
+
+    activeHandle = handle;
+    activeChatId = chatId;
+    activeDb = db;
+    updatePanel();
+    if (inheritedCopy) await queuePersist(true); // child gets its own base checkpoint
+    return db;
+}
+
+async function persistDatabase(handle, chatId, db, commitInfo) {
+    if (!handle || !chatId || db?.chatId !== chatId) throw new Error('记忆保存被隔离校验拒绝');
+    await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
+
+    const globalStore = getGlobalStore();
+    if (!globalStore) throw new Error('缺少全局扩展存储，无法创建复制继承快照');
+    const { snapshotId, parentSnapshotId, parentSequence, forceBase } = commitInfo;
+    const snapshot = forceBase || !parentSnapshotId
+        ? makeBaseSnapshot(db, snapshotId, isoNow())
+        : makeDeltaSnapshot(db, { snapshotId, parentSnapshotId, parentSequence, parentDepth: commitInfo.parentDepth ?? 0, createdAt: isoNow() });
+    await globalStore.setJson({ namespace: STORE_NS, key: snapshotId, value: snapshot });
+    await handle.metadata.setExtension({
+        namespace: EXT_ID,
+        value: {
+            ownerChatId: chatId,
+            snapshotId,
+            snapshotSequence: db.sequence,
+            snapshotDepth: snapshot.depth ?? 0,
+            branchId: db.activeBranchId,
+            schemaVersion: db.schemaVersion,
+            parentSession: db.parentSession ?? null,
+        },
+    });
+    return { snapshotId, sequence: db.sequence, depth: snapshot.depth ?? 0 };
+}
+
+function queuePersist(forceBase = false) {
+    if (!activeHandle || !activeChatId || !activeDb) return Promise.resolve();
+    const handle = activeHandle;
+    const chatId = activeChatId;
+    const snapshot = clone(activeDb);
+    saveQueue = saveQueue.catch(() => {}).then(async () => {
+        const parent = snapshotStateByChat.get(chatId) ?? { snapshotId: null, sequence: 0 };
+        const checkpointDue = (parent.depth ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL - 1 || snapshot.sequence - (parent.sequence ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL;
+        const snapshotId = randomId('snap');
+        const result = await persistDatabase(handle, chatId, snapshot, {
+            snapshotId,
+            parentSnapshotId: forceBase || checkpointDue ? null : parent.snapshotId,
+            parentSequence: parent.sequence ?? 0,
+            parentDepth: parent.depth ?? 0,
+            forceBase: forceBase || checkpointDue || !parent.snapshotId,
+        });
+        snapshotStateByChat.set(chatId, result);
+        if (activeChatId === chatId && activeHandle === handle) {
+            // Current metadata pointer is now advanced to this immutable snapshot.
+            lastStatus = lastStatus || '记忆已保存';
+        }
+        return result;
+    });
+    return saveQueue;
+}
+
+function addPending(reason, messageIndex = null, swipeId = null, detail = null) {
+    if (!activeDb || !activeChatId) return;
+    activeDb.pending.push({
+        pendingId: randomId('pending'),
+        reason,
+        messageIndex,
+        swipeId,
+        detail,
+        branchId: activeDb.activeBranchId,
+        createdAt: isoNow(),
+        status: 'needs_review',
+    });
+    lastStatus = `记忆待核对：${reason}`;
+    queuePersist().catch(error => setStatus(`待核对记录保存失败：${error.message}`, false));
+}
+
+function contentToText(content) {
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) return content.map(part => typeof part === 'string' ? part : (part?.text ?? '')).join('\n');
+    return String(content ?? '');
+}
+
+function sourceRef(messageIndex, swipeId, contentHash) {
+    return { chatId: activeChatId, messageIndex, swipeId, contentHash };
+}
+
+async function onUserMessage(messageIndex) {
+    if (!settings.enabled || !settings.autoCapture) return;
+    const chatIdAtStart = activeChatId;
+    const message = ctx.chat?.[messageIndex];
+    const db = await loadCurrentChat();
+    if (chatIdAtStart && activeChatId !== chatIdAtStart) return;
+    if (!db || !message) return;
+    const hash = await sha256(message.mes ?? '');
+    appendTurn(db, activeChatId, {
+        role: 'user', messageIndex, swipeId: null, contentHash: hash,
+        content: '', source: 'chat_message_reference',
+    });
+    await queuePersist();
+    lastStatus = '已记录用户消息场记';
+    updatePanel();
+}
+
+function attachSourceRefs(ops, ref) {
+    return ops.map(operation => {
+        if (!operation || typeof operation !== 'object') return operation;
+        if (operation.op === 'add_record' || operation.op === 'supersede_record') {
+            const data = { ...(operation.data ?? {}) };
+            data.sourceRefs = [...(Array.isArray(data.sourceRefs) ? data.sourceRefs : []), ref];
+            return { ...operation, data };
+        }
+        return operation;
+    });
+}
+
+async function saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, contentHash = null, chatIdOverride = null) {
+    if (!parsed?.blocks?.length) return;
+    try {
+        const handle = host?.api?.chat?.current?.handle?.();
+        const chatId = chatIdOverride ?? (handle ? await handle.stableId() : 'unknown-chat');
+        const store = getGlobalStore();
+        if (!store) return;
+        const chatKey = (await sha256(chatId))?.slice(0, 24) ?? 'unknown';
+        const key = `orphan-${chatKey}-${messageIndex}-${crypto.randomUUID()}`;
+        await store.setJson({
+            namespace: STORE_NS,
+            key,
+            value: {
+                kind: 'orphaned_memory_increment',
+                chatId,
+                messageIndex,
+                swipeId,
+                blocks: parsed.blocks,
+                parseableOps: parsed.ops,
+                contentHash,
+                error: String(error?.message ?? error ?? 'memory database unavailable'),
+                createdAt: isoNow(),
+            },
+        });
+        const indexKey = `orphan-index-${chatKey}`;
+        const index = await store.getJson({ namespace: STORE_NS, key: indexKey }).catch(() => []);
+        await store.setJson({ namespace: STORE_NS, key: indexKey, value: [...new Set([...(Array.isArray(index) ? index : []), key])] });
+    } catch (saveError) {
+        console.error('[Unbound Memory] failed to preserve orphaned memory block', saveError);
+    }
+}
+
+async function onAssistantMessage(messageIndex, generationType = 'normal') {
+    const chatIdAtStart = activeChatId;
+    const message = ctx.chat?.[messageIndex];
+    if (!message) return;
+
+    const swipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+    const originalText = String(message.mes ?? '');
+    const parsed = parseMemoryBlocks(originalText);
+    const hash = await sha256(parsed.clean);
+
+    // Strip before touching storage. A broken/missing memory database must never
+    // cause machine protocol text to appear in the reader-facing message.
+    if (parsed.blocks.length) {
+        message.mes = parsed.clean;
+        if (Array.isArray(message.swipes) && Number.isInteger(swipeId)) message.swipes[swipeId] = parsed.clean;
+        if (Array.isArray(message.swipe_info) && message.swipe_info[swipeId]?.extra) {
+            message.swipe_info[swipeId].extra.unboundMemoryBlockStripped = true;
+        }
+    }
+
+    if (!settings.enabled) return;
+    let db;
+    try {
+        db = await loadCurrentChat();
+        if (chatIdAtStart && activeChatId !== chatIdAtStart) {
+            await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, 'chat changed while handling assistant response', hash, chatIdAtStart);
+            return;
+        }
+    } catch (error) {
+        await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, hash, chatIdAtStart);
+        setStatus(`记忆库不可用；正文已清理，增量已尽力暂存：${error.message}`, false);
+        return;
+    }
+    if (!db) {
+        await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, 'current chat database unavailable', hash, chatIdAtStart);
+        return;
+    }
+
+    if (settings.autoCapture) {
+        appendTurn(db, activeChatId, {
+            role: 'assistant', messageIndex, swipeId, contentHash: hash,
+            content: '', source: `chat_message_reference:${generationType}`,
+        });
+    } else if (parsed.blocks.length) {
+        db.pending.push({ pendingId: randomId('pending'), reason: '自动记忆记录已关闭；本轮机器增量未自动应用', raw: parsed.blocks.map(x => x.raw).join('\n'), messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
+    }
+
+    if (settings.autoCapture && parsed.blocks.length) {
+        for (const block of parsed.blocks.filter(x => !x.ok)) {
+            db.pending.push({ pendingId: randomId('pending'), reason: `记忆增量解析失败：${block.error}`, raw: block.raw, messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
+        }
+        const ref = sourceRef(messageIndex, swipeId, hash);
+        const ops = attachSourceRefs(parsed.ops, ref);
+        if (ops.length) {
+            const results = applyOperations(db, activeChatId, ops, {
+                source: { chatId: activeChatId, messageIndex, swipeId, contentHash: hash, generationType },
+            });
+            const failures = results.filter(x => !x.ok);
+            if (failures.length) {
+                db.pending.push({ pendingId: randomId('pending'), reason: '部分记忆增量未通过校验', detail: failures, messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
+            }
+            lastStatus = `已处理记忆增量：${ops.length - failures.length} 项成功`;
+        } else if (parsed.blocks.some(x => x.ok)) {
+            lastStatus = '本轮没有需要保存的语义变化';
+        }
+    }
+
+    await queuePersist();
+    updatePanel();
+}
+
+async function onPromptReady(eventData) {
+    const initialChatId = activeChatId;
+    const initialHandle = activeHandle;
+    if (!settings.enabled || !settings.autoInject || eventData?.dryRun === true || !Array.isArray(eventData?.chat)) return;
+    const db = await loadCurrentChat();
+    const targetChatId = initialChatId ?? activeChatId;
+    const targetHandle = initialHandle ?? activeHandle;
+    if (!db || db.chatId !== targetChatId || activeChatId !== targetChatId || activeHandle !== targetHandle) return;
+    const lastUserIndex = eventData.chat.reduce((last, item, index) => item?.role === 'user' ? index : last, -1);
+    const query = lastUserIndex >= 0 ? contentToText(eventData.chat[lastUserIndex]?.content) : '';
+    const retrievedRecords = retrieve(db, targetChatId, query, {
+        audience: 'author',
+        branchId: db.activeBranchId,
+        topK: settings.topK,
+    });
+    const unresolvedIndices = db.pending.filter(item => item.status !== 'resolved' && Number.isInteger(item.messageIndex)).map(item => item.messageIndex);
+    const earliestDirtyIndex = unresolvedIndices.length ? Math.min(...unresolvedIndices) : null;
+    // Until a user reviews a changed/deleted/swiped source, hide records from that
+    // point onward rather than inject potentially stale downstream conclusions.
+    const records = earliestDirtyIndex == null ? retrievedRecords : retrievedRecords.filter(record =>
+        !(record.sourceRefs ?? []).some(ref => Number.isInteger(ref.messageIndex) && ref.messageIndex >= earliestDirtyIndex));
+    let historyHits = [];
+    const searchHandle = targetHandle;
+    if (query.trim().length >= 2 && typeof searchHandle?.searchMessages === 'function') {
+        try {
+            let historyEndIndex = Math.max(-1, (ctx.chat?.length ?? 0) - 2);
+            try {
+                const windowInfo = await host.api.chat.current.windowInfo();
+                historyEndIndex = (windowInfo.windowStartIndex ?? 0) + (windowInfo.windowLength ?? 0) - 2;
+            } catch { /* use current context length as a conservative fallback */ }
+            const hits = historyEndIndex >= 0 ? await searchHandle.searchMessages({ query: query.slice(0, 180), limit: 5, filters: { endIndex: historyEndIndex, scanLimit: 1800 } }) : [];
+            historyHits = (Array.isArray(hits) ? hits : []).filter(hit => String(hit.text ?? '').trim() && String(hit.text ?? '').trim() !== query.trim()).slice(0, 5);
+        } catch (error) {
+            console.warn('[Unbound Memory] historical search failed', error);
+        }
+    }
+    if (activeChatId !== targetChatId || activeHandle !== targetHandle) return;
+    const liveState = getLiveState(db, targetChatId, db.activeBranchId);
+    const injection = buildMemoryInjection(records, db.pending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState });
+    const marker = '[UNBOUND MEMORY SYSTEM v1]';
+    if (eventData.chat.some(item => typeof item?.content === 'string' && item.content.includes(marker))) return;
+    const systemMessage = { role: 'system', content: injection };
+    if (lastUserIndex >= 0) eventData.chat.splice(lastUserIndex, 0, systemMessage);
+    else eventData.chat.push(systemMessage);
+    lastStatus = `已注入 ${records.length} 条相关记忆`;
+    updatePanel();
+}
+
+function eventIndex(args) {
+    if (Number.isInteger(args?.[0])) return args[0];
+    if (Number.isInteger(args?.[0]?.messageId)) return args[0].messageId;
+    if (Number.isInteger(args?.[0]?.index)) return args[0].index;
+    return null;
+}
+
+async function onSourceChanged(...args) {
+    try {
+        const chatIdAtStart = activeChatId;
+        const index = eventIndex(args);
+        const type = args[1] ?? 'message_changed';
+        await loadCurrentChat();
+        if (!activeDb || (chatIdAtStart && activeChatId !== chatIdAtStart)) return;
+        addPending(`聊天记录发生${type}变化，相关记忆需要重新核对`, index, null, { eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) });
+    } catch (error) {
+        setStatus(`处理聊天记录变更失败：${error.message}`, false);
+    }
+}
+
+function bindEvent(name, handler) {
+    const eventName = eventTypes?.[name];
+    if (!eventName) return;
+    eventSource.on(eventName, handler);
+    listeners.push([eventName, handler]);
+}
+
+function setStatus(message, good = true) {
+    lastStatus = message;
+    if (panel) {
+        const el = panel.querySelector('#ubm-status');
+        if (el) {
+            el.textContent = message;
+            el.dataset.state = good ? 'good' : 'bad';
+        }
+    }
+}
+
+function addText(parent, tag, text, className = '') {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    if (className) el.className = className;
+    parent.append(el);
+    return el;
+}
+
+function mountPanel() {
+    if (document.getElementById('ubm-launcher')) return;
+    const launcher = document.createElement('button');
+    launcher.id = 'ubm-launcher';
+    launcher.type = 'button';
+    launcher.textContent = '无界记忆';
+    launcher.addEventListener('click', () => panel?.classList.toggle('ubm-open'));
+
+    panel = document.createElement('section');
+    panel.id = 'ubm-panel';
+    panel.innerHTML = `
+      <header><strong>无界·独立记忆插件 Beta</strong><button id="ubm-close" type="button">关闭</button></header>
+      <div id="ubm-status" data-state="good"></div>
+      <div id="ubm-overview"></div>
+      <div class="ubm-actions">
+        <button id="ubm-toggle-inject" type="button">切换自动注入</button>
+        <button id="ubm-toggle-capture" type="button">切换自动记录</button>
+        <button id="ubm-refresh" type="button">刷新</button>
+      </div>
+      <h4>记忆检索</h4><input id="ubm-search" placeholder="输入人物、事件、线索关键词" />
+      <div id="ubm-records"></div>
+      <h4>待核对事项</h4><div id="ubm-pending"></div>
+      <h4>待恢复的记忆增量</h4><div id="ubm-orphans"></div>
+      <h4>手动添加记忆</h4>
+      <input id="ubm-proposition" placeholder="记忆内容（简洁、可核对）" />
+      <div class="ubm-grid">
+        <select id="ubm-type"><option value="event">事件</option><option value="entity">人物/实体</option><option value="relation">关系</option><option value="knowledge">人物认知</option><option value="item">物品</option><option value="clue">线索</option><option value="state">状态</option><option value="goal">目标</option></select>
+        <select id="ubm-truth"><option value="confirmed">已确认</option><option value="disputed">有争议</option><option value="rumor">传闻</option><option value="hypothesis">推测</option><option value="plan">计划</option><option value="unknown">未知</option></select>
+        <select id="ubm-visibility"><option value="reader_known">读者已知</option><option value="author_only">作者专用</option><option value="character_scoped">人物专属认知</option></select>
+      </div>
+      <input id="ubm-subject" placeholder="人物 ID（人物认知记录必填）" />
+      <div class="ubm-actions"><button id="ubm-add" type="button">保存记忆</button><button id="ubm-branch" type="button">创建剧情分支</button><button id="ubm-rollback" type="button">回滚到序号</button></div>
+      <div class="ubm-actions"><select id="ubm-branch-select" aria-label="当前剧情分支"></select><button id="ubm-switch-branch" type="button">切换分支</button></div>
+      <div class="ubm-actions"><button id="ubm-export" type="button">导出本会话记忆</button><label class="ubm-file">导入记忆<input id="ubm-import" type="file" accept="application/json,.json" /></label><button id="ubm-snapshot" type="button">创建继承快照</button></div>
+      <p class="ubm-note">记忆按会话独立保存。复制会话默认从复制时的快照继承，随后独立更新。人物认知与作者资料分开标记。聊天编辑、删除或切换旧 swipe 后，插件会暂时停止注入受影响楼层及其后续来源的记忆；你核对后再标记已解决。</p>
+    `;
+    document.body.append(launcher, panel);
+    panel.querySelector('#ubm-close').addEventListener('click', () => panel.classList.remove('ubm-open'));
+    panel.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
+    panel.querySelector('#ubm-search').addEventListener('input', renderRecords);
+    panel.querySelector('#ubm-toggle-inject').addEventListener('click', async () => { settings.autoInject = !settings.autoInject; await saveSettings(); updatePanel(); });
+    panel.querySelector('#ubm-toggle-capture').addEventListener('click', async () => { settings.autoCapture = !settings.autoCapture; await saveSettings(); updatePanel(); });
+    panel.querySelector('#ubm-add').addEventListener('click', addManualRecord);
+    panel.querySelector('#ubm-branch').addEventListener('click', createManualBranch);
+    panel.querySelector('#ubm-rollback').addEventListener('click', rollbackManual);
+    panel.querySelector('#ubm-switch-branch').addEventListener('click', switchBranch);
+    panel.querySelector('#ubm-export').addEventListener('click', exportDatabase);
+    panel.querySelector('#ubm-import').addEventListener('change', importDatabase);
+    panel.querySelector('#ubm-snapshot').addEventListener('click', async () => { try { await queuePersist(true); setStatus('已创建可供复制会话继承的完整检查点'); } catch (e) { setStatus(e.message, false); } });
+    updatePanel();
+}
+
+function updatePanel() {
+    if (!panel) return;
+    setStatus(lastStatus, !/失败|拒绝|不存在|不匹配/.test(lastStatus));
+    const overview = panel.querySelector('#ubm-overview');
+    if (overview) {
+        overview.replaceChildren();
+        if (!activeDb || !activeChatId) {
+            addText(overview, 'p', '当前没有已加载的聊天记忆。');
+        } else {
+            const stats = getStats(activeDb, activeChatId);
+            addText(overview, 'p', `会话：${activeChatId}`);
+            addText(overview, 'p', `记录 ${stats.records} 条 · 场记 ${stats.turns} 条 · 当前状态 ${stats.liveStateRecords} 项 · 分支 ${stats.branches} 个 · 待核对 ${stats.pending} 项`);
+            addText(overview, 'p', `当前分支：${stats.activeBranchId} · 版本序号：${stats.sequence}`);
+        }
+    }
+    const inject = panel.querySelector('#ubm-toggle-inject');
+    const capture = panel.querySelector('#ubm-toggle-capture');
+    if (inject) inject.textContent = `自动注入：${settings.autoInject ? '开' : '关'}`;
+    if (capture) capture.textContent = `自动记录：${settings.autoCapture ? '开' : '关'}`;
+    const branchSelect = panel.querySelector('#ubm-branch-select');
+    if (branchSelect && activeDb) {
+        branchSelect.replaceChildren();
+        for (const branch of Object.values(activeDb.branches)) {
+            const option = document.createElement('option');
+            option.value = branch.id;
+            option.textContent = `${branch.label ?? branch.id} (${branch.id})`;
+            branchSelect.append(option);
+        }
+        branchSelect.value = activeDb.activeBranchId;
+    }
+    renderRecords();
+    renderPending();
+    void renderOrphans();
+}
+
+function renderRecords() {
+    if (!panel) return;
+    const container = panel.querySelector('#ubm-records');
+    if (!container) return;
+    container.replaceChildren();
+    if (!activeDb || !activeChatId) return;
+    const query = panel.querySelector('#ubm-search')?.value ?? '';
+    const results = retrieve(activeDb, activeChatId, query, { audience: 'author', topK: 50 });
+    if (!results.length) addText(container, 'p', '没有匹配的记忆记录。', 'ubm-note');
+    for (const record of results) {
+        const card = document.createElement('article');
+        card.className = 'ubm-record';
+        addText(card, 'div', `${record.recordType} · ${record.truthStatus} · ${record.visibility}`, 'ubm-meta');
+        addText(card, 'div', record.proposition, 'ubm-proposition');
+        if (record.subjectId) addText(card, 'div', `认知主体：${record.subjectId}`, 'ubm-meta');
+        if (record.sourceRefs?.length) addText(card, 'div', `来源：${record.sourceRefs.map(x => `#${x.messageIndex ?? '?'}/swipe ${x.swipeId ?? '?'}`).join('、')}`, 'ubm-meta');
+        const actions = document.createElement('div');
+        actions.className = 'ubm-actions';
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.textContent = '修正';
+        edit.addEventListener('click', () => editRecord(record));
+        const retract = document.createElement('button');
+        retract.type = 'button';
+        retract.textContent = '撤销';
+        retract.addEventListener('click', () => retractRecord(record));
+        actions.append(edit, retract);
+        card.append(actions);
+        container.append(card);
+    }
+}
+
+function renderPending() {
+    const container = panel?.querySelector('#ubm-pending');
+    if (!container) return;
+    container.replaceChildren();
+    const pending = (activeDb?.pending ?? []).filter(x => x.status !== 'resolved');
+    if (!pending.length) return addText(container, 'p', '没有待核对事项。', 'ubm-note');
+    for (const item of pending.slice(-12).reverse()) {
+        const card = document.createElement('article');
+        card.className = 'ubm-record';
+        addText(card, 'div', item.reason ?? '待核对事项');
+        if (item.messageIndex != null) addText(card, 'div', `来源消息 #${item.messageIndex}`, 'ubm-meta');
+        const resolve = document.createElement('button');
+        resolve.type = 'button';
+        resolve.textContent = '标记已核对';
+        resolve.addEventListener('click', async () => {
+            item.status = 'resolved';
+            item.resolvedAt = isoNow();
+            await queuePersist();
+            updatePanel();
+        });
+        card.append(resolve);
+        container.append(card);
+    }
+}
+
+async function editRecord(record) {
+    try {
+        const proposition = window.prompt('修正这条记忆（旧版本会保留在历史记录中）：', record.proposition);
+        if (proposition === null || proposition.trim() === '' || proposition.trim() === record.proposition) return;
+        const data = {
+            recordType: record.recordType,
+            proposition: proposition.trim(),
+            truthStatus: record.truthStatus,
+            knowledgeStatus: record.knowledgeStatus,
+            visibility: record.visibility,
+            subjectId: record.subjectId,
+            objectId: record.objectId,
+            confidence: record.confidence,
+            sourceRefs: record.sourceRefs ?? [],
+            tags: record.tags ?? [],
+            supersedes: record.recordId,
+        };
+        const result = applyOperations(activeDb, activeChatId, [{ op: 'supersede_record', data }]);
+        if (!result[0]?.ok) throw new Error(result[0]?.error ?? '修正失败');
+        await queuePersist();
+        setStatus('已修正记忆；旧版本仍保留');
+        updatePanel();
+    } catch (error) { setStatus(error.message, false); }
+}
+
+async function retractRecord(record) {
+    try {
+        if (!window.confirm(`确定撤销这条记忆？\n\n${record.proposition}\n\n原始记录不会被物理删除。`)) return;
+        const result = applyOperations(activeDb, activeChatId, [{ op: 'retract_record', recordId: record.recordId }]);
+        if (!result[0]?.ok) throw new Error(result[0]?.error ?? '撤销失败');
+        await queuePersist();
+        setStatus('已撤销该记忆；原始证据仍保留');
+        updatePanel();
+    } catch (error) { setStatus(error.message, false); }
+}
+
+async function renderOrphans() {
+    const container = panel?.querySelector('#ubm-orphans');
+    if (!container) return;
+    container.replaceChildren();
+    if (!activeChatId) return;
+    const chatId = activeChatId;
+    const chatKey = (await sha256(chatId))?.slice(0, 24) ?? 'unknown';
+    const store = getGlobalStore();
+    if (!store?.getJson) return addText(container, 'p', '全局存储不可用，无法检查暂存增量。', 'ubm-note');
+    try {
+        const index = await store.getJson({ namespace: STORE_NS, key: `orphan-index-${chatKey}` }).catch(() => []);
+        if (activeChatId !== chatId) return;
+        const orphanKeys = (Array.isArray(index) ? index : []).slice(-20);
+        if (!orphanKeys.length) return addText(container, 'p', '没有待恢复的增量。', 'ubm-note');
+        for (const key of orphanKeys) {
+            const orphan = await store.getJson({ namespace: STORE_NS, key });
+            if (activeChatId !== chatId) return;
+            const card = document.createElement('article');
+            card.className = 'ubm-record';
+            addText(card, 'div', `消息 #${orphan.messageIndex ?? '?'} · swipe ${orphan.swipeId ?? '?'}`, 'ubm-meta');
+            addText(card, 'div', orphan.error ?? '记忆库暂不可用时暂存的增量');
+            addText(card, 'div', `${orphan.parseableOps?.length ?? 0} 条可解析操作；${orphan.blocks?.filter(x => !x.ok).length ?? 0} 条解析失败`, 'ubm-meta');
+            const apply = document.createElement('button');
+            apply.type = 'button';
+            apply.textContent = '应用到当前会话';
+            apply.addEventListener('click', () => applyOrphan(key, orphan));
+            card.append(apply);
+            container.append(card);
+        }
+    } catch (error) {
+        addText(container, 'p', `暂存区读取失败：${error.message}`, 'ubm-note');
+    }
+}
+
+async function applyOrphan(key, orphan) {
+    try {
+        const db = await loadCurrentChat();
+        if (!db || db.chatId !== orphan.chatId || db.chatId !== activeChatId) throw new Error('暂存增量与当前会话不匹配');
+        const ref = sourceRef(orphan.messageIndex, orphan.swipeId, orphan.contentHash);
+        const ops = attachSourceRefs(orphan.parseableOps ?? [], ref);
+        const results = ops.length ? applyOperations(db, activeChatId, ops, { source: { chatId: activeChatId, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, contentHash: orphan.contentHash } }) : [];
+        const failures = results.filter(x => !x.ok);
+        for (const block of (orphan.blocks ?? []).filter(x => !x.ok)) {
+            db.pending.push({ pendingId: randomId('pending'), reason: `暂存增量解析失败：${block.error}`, raw: block.raw, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, createdAt: isoNow(), status: 'needs_review' });
+        }
+        if (failures.length) db.pending.push({ pendingId: randomId('pending'), reason: '暂存增量应用失败', detail: failures, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, createdAt: isoNow(), status: 'needs_review' });
+        await queuePersist();
+        const store = getGlobalStore();
+        await store.deleteJson({ namespace: STORE_NS, key });
+        const chatKey = (await sha256(activeChatId))?.slice(0, 24) ?? 'unknown';
+        const indexKey = `orphan-index-${chatKey}`;
+        const index = await store.getJson({ namespace: STORE_NS, key: indexKey }).catch(() => []);
+        await store.setJson({ namespace: STORE_NS, key: indexKey, value: (Array.isArray(index) ? index : []).filter(item => item !== key) });
+        setStatus(`已恢复 ${results.length - failures.length} 条记忆增量`);
+        updatePanel();
+    } catch (error) { setStatus(`恢复失败：${error.message}`, false); }
+}
+
+async function addManualRecord() {
+    try {
+        if (!activeDb || !activeChatId) throw new Error('当前没有活动会话');
+        const proposition = panel.querySelector('#ubm-proposition').value.trim();
+        if (!proposition) throw new Error('记忆内容不能为空');
+        const recordType = panel.querySelector('#ubm-type').value;
+        const visibility = panel.querySelector('#ubm-visibility').value;
+        const subjectId = panel.querySelector('#ubm-subject').value.trim();
+        if (visibility === 'character_scoped' && !subjectId) throw new Error('人物专属认知必须填写人物 ID');
+        const result = applyOperations(activeDb, activeChatId, [{
+            op: 'add_record',
+            data: {
+                recordType,
+                proposition,
+                truthStatus: panel.querySelector('#ubm-truth').value,
+                visibility,
+                subjectId: subjectId || null,
+                confidence: 1,
+                sourceRefs: [],
+                tags: ['manual'],
+            },
+        }]);
+        if (!result[0]?.ok) throw new Error(result[0]?.error ?? '保存失败');
+        panel.querySelector('#ubm-proposition').value = '';
+        await queuePersist();
+        setStatus('已添加记忆记录');
+        updatePanel();
+    } catch (error) { setStatus(error.message, false); }
+}
+
+async function createManualBranch() {
+    try {
+        if (!activeDb) throw new Error('当前没有活动会话');
+        const label = window.prompt('给新剧情分支起个名字：', '剧情分支');
+        if (!label) return;
+        forkBranch(activeDb, activeChatId, randomId('branch'), label);
+        await queuePersist();
+        setStatus(`已创建分支：${label}`);
+        updatePanel();
+    } catch (error) { setStatus(error.message, false); }
+}
+
+async function rollbackManual() {
+    try {
+        if (!activeDb) throw new Error('当前没有活动会话');
+        const raw = window.prompt(`输入要回滚到的记忆序号（0–${activeDb.sequence}）：`, String(activeDb.sequence));
+        if (raw === null) return;
+        const sequence = Number(raw);
+        rollbackTo(activeDb, activeChatId, sequence, `回滚到序号 ${sequence}`);
+        await queuePersist();
+        setStatus(`已创建回滚分支，旧记录仍保留`);
+        updatePanel();
+    } catch (error) { setStatus(error.message, false); }
+}
+
+async function switchBranch() {
+    try {
+        if (!activeDb) throw new Error('当前没有活动会话');
+        const branchId = panel.querySelector('#ubm-branch-select')?.value;
+        if (!branchId || !activeDb.branches[branchId]) throw new Error('目标分支不存在');
+        activeDb.activeBranchId = branchId;
+        rebuildStateIndex(activeDb, activeChatId, branchId);
+        await queuePersist();
+        setStatus(`已切换到分支：${activeDb.branches[branchId].label ?? branchId}`);
+        updatePanel();
+    } catch (error) { setStatus(error.message, false); }
+}
+
+function downloadJson(filename, value) {
+    const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    URL.revokeObjectURL(url);
+}
+
+function exportDatabase() {
+    if (!activeDb || !activeChatId) return setStatus('当前没有活动会话', false);
+    downloadJson(`unbound-memory-${activeChatId}.json`, activeDb);
+    setStatus('已导出当前会话记忆');
+}
+
+async function importDatabase(event) {
+    const file = event.target.files?.[0];
+    if (!file || !activeChatId) return;
+    try {
+        const imported = JSON.parse(await file.text());
+        if (!imported?.chatId || !imported?.branches || !Array.isArray(imported?.journal)) throw new Error('文件不是有效的无界记忆数据库');
+        const importedId = imported.chatId;
+        const newDb = forkSession(imported, importedId, activeChatId);
+        activeDb = newDb;
+        await queuePersist();
+        setStatus(`已导入并独立继承 ${importedId} 的记忆`);
+        updatePanel();
+    } catch (error) { setStatus(`导入失败：${error.message}`, false); }
+    finally { event.target.value = ''; }
+}
+
+function bindEvents() {
+    bindEvent('CHAT_CHANGED', async () => {
+        try { await loadCurrentChat(true); lastStatus = '已切换并加载当前会话记忆'; updatePanel(); }
+        catch (error) { setStatus(error.message, false); }
+    });
+    bindEvent('CHAT_CREATED', async () => {
+        try { await loadCurrentChat(true); updatePanel(); }
+        catch (error) { setStatus(error.message, false); }
+    });
+    bindEvent('MESSAGE_SENT', async (messageIndex) => {
+        try { await onUserMessage(messageIndex); }
+        catch (error) { setStatus(`用户场记保存失败：${error.message}`, false); }
+    });
+    bindEvent('MESSAGE_RECEIVED', async (messageIndex, generationType) => {
+        try { await onAssistantMessage(messageIndex, generationType); }
+        catch (error) { setStatus(`AI 回复记忆处理失败：${error.message}`, false); }
+    });
+    bindEvent('CHAT_COMPLETION_PROMPT_READY', async (eventData) => {
+        try { await onPromptReady(eventData); }
+        catch (error) { setStatus(`记忆注入失败：${error.message}`, false); }
+    });
+    bindEvent('MESSAGE_EDITED', onSourceChanged);
+    bindEvent('MESSAGE_UPDATED', onSourceChanged);
+    bindEvent('MESSAGE_DELETED', onSourceChanged);
+    bindEvent('MESSAGE_SWIPED', onSourceChanged);
+    bindEvent('MESSAGE_SWIPE_DELETED', onSourceChanged);
+}
+
+export async function activate() {
+    if (document.readyState === 'loading') await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+    host = window.__TAURITAVERN__;
+    if (!host) {
+        console.error('[Unbound Memory] TauriTavern host API is required.');
+        return;
+    }
+    await (host.ready ?? window.__TAURITAVERN_MAIN_READY__);
+    ctx = globalThis.SillyTavern?.getContext?.();
+    eventSource = ctx?.eventSource;
+    eventTypes = ctx?.event_types ?? ctx?.eventTypes;
+    if (!eventSource || !eventTypes) throw new Error('SillyTavern event API unavailable');
+    if (!host.api?.chat?.current?.handle || !host.api?.extension?.store) throw new Error('TauriTavern Chat/Extension Store API unavailable');
+    await loadSettings();
+    mountPanel();
+    bindEvents();
+    try {
+        await loadCurrentChat(true);
+        lastStatus = '记忆插件已启动；当前会话已隔离加载';
+    } catch (error) {
+        lastStatus = error.message;
+    }
+    updatePanel();
+}
+
+export async function deactivate() {
+    if (eventSource) for (const [eventName, handler] of listeners) eventSource.removeListener?.(eventName, handler);
+    listeners = [];
+    document.getElementById('ubm-launcher')?.remove();
+    document.getElementById('ubm-panel')?.remove();
+    panel = null;
+    activeHandle = null;
+    activeChatId = null;
+    activeDb = null;
+}
+
+// TauriTavern loads the manifest JS as an ES module; bootstrap on import.
+void activate().catch(error => console.error('[Unbound Memory] bootstrap failed', error));
+window.addEventListener('pagehide', () => { void deactivate(); }, { once: true });

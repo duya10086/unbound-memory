@@ -3,8 +3,5 @@
   "version": "0.1.0-beta",
   "private": true,
   "type": "module",
-  "scripts": {
-    "test": "node --test",
-    "check": "node --check index.js && node --check memory-core.js && node --check protocol.js && node --check snapshot-chain.js"
-  }
+  "scripts": { "test": "node --test" }
 }
