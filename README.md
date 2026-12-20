@@ -4,7 +4,7 @@
 
 ## 更新
 
-插件设置面板中的“检查更新”通过 GitHub REST API 查询版本，不调用酒馆的 `/api/extensions/version` 或 `/api/extensions/update` Git 更新接口。发现新版本后可下载官方仓库 ZIP。
+已将清单中的 `auto_update` 设为 `false`，避免 SillyTavern 1.19.1 对本插件执行原生 Git 自动版本检查/自动更新。插件设置面板中的“检查更新”改为通过 GitHub REST API 查询版本，不调用酒馆的 `/api/extensions/version` 或 `/api/extensions/update` Git 更新接口。发现新版本后可下载官方仓库 ZIP。
 
 **当前浏览器扩展 API 无权安全地覆盖酒馆服务器上的插件目录，因此 ZIP 更新需要手动安装：**
 
