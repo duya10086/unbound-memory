@@ -1,12 +1,12 @@
 import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, rebuildStateIndex } from './memory-core.js';
-import { buildMemoryInjection, parseMemoryBlocks } from './protocol.js';
+import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { getRequestHeaders } from '../../../../script.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
-const CURRENT_VERSION = '0.2.1-beta';
+const CURRENT_VERSION = '0.2.2-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_URL = 'https://raw.githubusercontent.com/duya10086/unbound-memory/main/manifest.json';
 let extensionIsGlobal = false;
@@ -443,9 +443,13 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
 }
 
 async function onPromptReady(eventData) {
+    if (!Array.isArray(eventData?.chat)) return;
+    // Defense in depth: never send machine memory blocks back to the model,
+    // even if an older chat/swipe or another extension left one in the prompt.
+    stripMemoryBlocksFromPrompt(eventData.chat);
     const initialChatId = activeChatId;
     const initialHandle = activeHandle;
-    if (!settings.enabled || !settings.autoInject || eventData?.dryRun === true || !Array.isArray(eventData?.chat)) return;
+    if (!settings.enabled || !settings.autoInject || eventData?.dryRun === true) return;
     const db = await loadCurrentChat();
     const targetChatId = initialChatId ?? activeChatId;
     const targetHandle = initialHandle ?? activeHandle;
@@ -642,7 +646,7 @@ function mountPanel() {
           <div id="ubm-status" data-state="good"></div>
           <section class="ubm-update-section" aria-label="插件更新">
             <div class="ubm-update-heading">插件版本</div>
-            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.2.1-beta。点击检查更新以查询 GitHub。</div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.2.2-beta。点击检查更新以查询 GitHub。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
               <button id="ubm-install-update" type="button" hidden disabled>立即更新</button>
