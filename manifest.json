@@ -5,6 +5,6 @@
   "js": "index.js",
   "css": "style.css",
   "homePage": "https://github.com/duya10086/unbound-memory",
-  "auto_update": true,
+  "auto_update": false,
   "dependencies": []
 }
