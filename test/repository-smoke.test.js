@@ -70,7 +70,7 @@ test('delta snapshots replay to the latest database', () => {
 test('legacy machine blocks are removed from text and multimodal prompt content', async () => {
   const { stripMemoryBlocksFromPrompt } = await import('../protocol.js');
   const chat = [
-    { role: 'assistant', content: 'visible prose\\n<UNBOUND_MEMORY_V1>{"ops":[]}</UNBOUND_MEMORY_V1>' },
+    { role: 'assistant', content: 'visible prose\n<UNBOUND_MEMORY_V1>{"ops":[]}</UNBOUND_MEMORY_V1>' },
     { role: 'user', content: [
       { type: 'text', text: 'question <UNBOUND_MEMORY_V1>{bad}</UNBOUND_MEMORY_V1>' },
       { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } },
