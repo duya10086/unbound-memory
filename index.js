@@ -115,9 +115,6 @@ function getLegacyHandle() {
     };
 }
 
-    return host?.api?.extension?.store ?? null;
-}
-
 async function loadSettings() {
     const saved = ctx?.extensionSettings?.[EXT_ID];
     if (saved && typeof saved === 'object') settings = { ...DEFAULT_SETTINGS, ...saved };
