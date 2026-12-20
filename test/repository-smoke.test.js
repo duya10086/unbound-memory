@@ -65,3 +65,21 @@ test('delta snapshots replay to the latest database', () => {
   const restored=replaySnapshotChain([delta,base]);
   assert.ok(retrieve(restored,'a','new fact',{audience:'author'}).some(x=>x.proposition==='new fact'));
 });
+
+
+test('legacy machine blocks are removed from text and multimodal prompt content', async () => {
+  const { stripMemoryBlocksFromPrompt } = await import('../protocol.js');
+  const chat = [
+    { role: 'assistant', content: 'visible prose\\n<UNBOUND_MEMORY_V1>{"ops":[]}</UNBOUND_MEMORY_V1>' },
+    { role: 'user', content: [
+      { type: 'text', text: 'question <UNBOUND_MEMORY_V1>{bad}</UNBOUND_MEMORY_V1>' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } },
+    ] },
+    { role: 'assistant', content: 'ordinary text remains' },
+  ];
+  assert.equal(stripMemoryBlocksFromPrompt(chat), 2);
+  assert.equal(chat[0].content, 'visible prose');
+  assert.equal(chat[1].content[0].text, 'question');
+  assert.deepEqual(chat[1].content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } });
+  assert.equal(chat[2].content, 'ordinary text remains');
+});
