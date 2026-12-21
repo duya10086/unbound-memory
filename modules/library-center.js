@@ -253,7 +253,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         const version = uploadVersion.value.trim();
         if (!accessToken) throw new Error('请先填写 GitHub Fine-grained Token。');
         if (!file || !name) throw new Error('请填写资源名称并选择文件。');
-        if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error('版本号请使用 x.y.z 或 x.y.z-beta 格式。');
+        if (!isValidResourceVersion(version)) throw new Error('版本号请使用 x.y.z 或 x.y.z-beta 格式。');
         if (file.size > 20 * 1024 * 1024) throw new Error('单文件暂限 20 MB。');
         const extension = file.name.toLowerCase().endsWith('.png') ? 'png' : file.name.toLowerCase().endsWith('.json') ? 'json' : '';
         if (!extension) throw new Error('目前只接受 PNG 或 JSON 文件。');
