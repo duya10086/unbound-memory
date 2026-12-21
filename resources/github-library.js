@@ -1,8 +1,8 @@
 const GITHUB_API = 'https://api.github.com';
 
 export function parseRepositoryInput(input) {
-    const value = String(input ?? '').trim().replace(/\\.git$/i, '').replace(/\\/$/, '');
-    const match = value.match(/^(?:https?:\\/\\/github\\.com\\/)?([A-Za-z0-9_.-]+)\\/([A-Za-z0-9_.-]+)$/);
+    const value = String(input ?? '').trim().replace(/\.git$/i, '').replace(/\/$/, '');
+    const match = value.match(/^(?:https?:\/\/github\.com\/)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
     if (!match) throw new Error('仓库地址应为 owner/repository 或 https://github.com/owner/repository');
     return { owner: match[1], name: match[2], fullName: `${match[1]}/${match[2]}` };
 }
@@ -59,7 +59,7 @@ export async function fetchLibraryCatalog(repository, { branch = 'main', fetchIm
     }
     const file = await response.json();
     if (file.type !== 'file' || typeof file.content !== 'string') throw new Error('GitHub 返回的 catalog.json 内容无效。');
-    const binary = atob(file.content.replace(/\\s/g, ''));
+    const binary = atob(file.content.replace(/\s/g, ''));
     const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
     const catalog = JSON.parse(new TextDecoder().decode(bytes));
     return { repository: typeof repository === 'string' ? parseRepositoryInput(repository) : repository, catalog: validateCatalog(catalog) };
