@@ -1,0 +1,66 @@
+const STATE_LAYERS = new Set(['stable', 'adaptive', 'context']);
+
+function isExpired(record, now) {
+    if (!record.expiresAt) return false;
+    const expiresAt = Date.parse(record.expiresAt);
+    return Number.isFinite(expiresAt) && expiresAt <= now;
+}
+
+/**
+ * Project the existing state records into a character-oriented view.
+ * This is a read-only projection: it does not mutate or persist the database.
+ */
+export function projectCharacterStates(records, options = {}) {
+    const now = options.now ?? Date.now();
+    const latest = new Map();
+
+    for (const record of Array.isArray(records) ? records : []) {
+        if (!record || record.recordType !== 'state' || record.retracted || isExpired(record, now)) continue;
+        const key = record.logicalId ?? record.recordId;
+        if (!key) continue;
+        const previous = latest.get(key);
+        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
+    }
+
+    const characters = new Map();
+    for (const record of latest.values()) {
+        const characterId = typeof record.subjectId === 'string' && record.subjectId.trim()
+            ? record.subjectId.trim()
+            : '未归属人物';
+        if (!characters.has(characterId)) {
+            characters.set(characterId, {
+                characterId,
+                stable: [],
+                adaptive: [],
+                context: [],
+                unclassified: [],
+            });
+        }
+        const layer = STATE_LAYERS.has(record.stateLayer) ? record.stateLayer : 'unclassified';
+        characters.get(characterId)[layer].push({
+            recordId: record.recordId,
+            logicalId: record.logicalId ?? record.recordId,
+            stateKey: typeof record.stateKey === 'string' && record.stateKey.trim() ? record.stateKey.trim() : '未分类状态',
+            stateValue: typeof record.stateValue === 'string' && record.stateValue.trim()
+                ? record.stateValue.trim()
+                : String(record.proposition ?? ''),
+            proposition: String(record.proposition ?? ''),
+            truthStatus: record.truthStatus ?? 'unknown',
+            confidence: record.confidence ?? null,
+            knowledgeStatus: record.knowledgeStatus ?? 'unknown',
+            visibility: record.visibility ?? 'author_only',
+            expiresAt: record.expiresAt ?? null,
+            sourceRefs: Array.isArray(record.sourceRefs) ? record.sourceRefs : [],
+            seq: record.seq ?? 0,
+        });
+    }
+
+    return [...characters.values()]
+        .map(character => {
+            for (const layer of [...STATE_LAYERS, 'unclassified']) {
+                character[layer].sort((a, b) => a.seq - b.seq);
+            }
+            return character;
+        })
+        .sort((a, b) => a.characterId.localeCompare(b.characterId, 'zh-CN'));
+}
