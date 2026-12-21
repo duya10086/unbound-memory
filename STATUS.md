@@ -41,3 +41,13 @@ Current version: **0.3.0-beta**
 
 - CI runs `npm test` and `npm run check`.
 - Live installation and UI verification in the user's SillyTavern 1.19.1 environment are still required.
+
+
+## Resource center progress
+
+- Connected public library: `duya10086/u-assets-7f3c2`.
+- Catalog browsing, search, type filtering, and file downloads are integrated.
+- Personal uploads support JSON/PNG files, SHA-256 metadata, and catalog registration under `user-modifications/` only.
+- Upload token is runtime-only; recommend a fine-grained PAT limited to this repository with Contents read/write.
+- Not yet implemented: native SillyTavern preset/character import, editing/revision comparison UI, and full browser-side verification against the resource SHA-256 field.
+- Public GitHub repo remains discoverable in principle; low-profile naming/metadata only reduces casual discovery.
