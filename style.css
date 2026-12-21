@@ -203,3 +203,12 @@
 .ubt-library-empty { grid-column: 1/-1; padding: 1rem; text-align: center; opacity: .65; border: 1px dashed var(--SmartThemeBorderColor, rgba(128,128,128,.3)); border-radius: 10px; }
 .ubt-library-footnote { margin-top: .75rem; line-height: 1.5; }
 @media (max-width: 560px) { .ubt-library-toolbar { grid-template-columns: 1fr; } .ubt-library-header { align-items: flex-start; } }
+
+.ubt-library-upload { margin-top: .9rem; border-top: 1px solid var(--SmartThemeBorderColor, rgba(128,128,128,.25)); padding-top: .7rem; }
+.ubt-library-upload summary { cursor: pointer; font-weight: 600; padding: .35rem 0; }
+.ubt-library-upload-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem; margin-top: .65rem; }
+.ubt-library-upload-fields input, .ubt-library-upload-fields select { min-width: 0; width: 100%; box-sizing: border-box; padding: .55rem .65rem; border: 1px solid var(--SmartThemeBorderColor, rgba(128,128,128,.35)); border-radius: 8px; color: var(--SmartThemeBodyColor); background: var(--SmartThemeBlurTintColor, rgba(0,0,0,.08)); }
+.ubt-library-upload-fields input[type="file"], .ubt-library-upload-fields p, .ubt-resource-upload-button { grid-column: 1/-1; }
+.ubt-resource-upload-button { justify-self: end; border: 1px solid var(--SmartThemeBorderColor, rgba(128,128,128,.35)); border-radius: 8px; padding: .48rem .8rem; color: var(--SmartThemeBodyColor); background: var(--SmartThemeQuoteColor, rgba(128,128,128,.16)); cursor: pointer; }
+.ubt-resource-upload-button:disabled { opacity: .55; cursor: wait; }
+@media (max-width: 560px) { .ubt-library-upload-fields { grid-template-columns: 1fr; } }
