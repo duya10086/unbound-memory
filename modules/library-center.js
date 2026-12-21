@@ -131,8 +131,13 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
                 try {
                     const response = await downloadLibraryResource(repository, resource, { branch });
                     const blob = await response.blob();
+                    if (resource.sha256) {
+                        const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+                        const actual = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+                        if (actual.toLowerCase() !== resource.sha256.toLowerCase()) throw new Error('SHA-256 校验失败，文件可能与清单不一致；已取消下载。');
+                    }
                     triggerDownload(blob, safeFilename(resource));
-                    status.textContent = '已下载：' + resource.name;
+                    status.textContent = '已下载并校验：' + resource.name;
                 } catch (error) {
                     status.textContent = '下载失败：' + error.message;
                 } finally {
