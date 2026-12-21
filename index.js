@@ -2,6 +2,7 @@ import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, r
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
+import { searchChatMessages } from './modules/history-search.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -110,6 +111,8 @@ function getLegacyHandle() {
             getJson: ({ namespace, key }) => idbGet(`${namespace}:${chatId}:${key}`),
             setJson: ({ namespace, key, value }) => idbSet(`${namespace}:${chatId}:${key}`, value),
         },
+        searchMessages: async ({ query, limit = 5, filters = {} } = {}) =>
+            searchChatMessages(globalThis.SillyTavern?.getContext?.()?.chat ?? ctx?.chat, query, { limit, filters }),
         metadata: {
             get: async () => ctx.chatMetadata ?? {},
             setExtension: async ({ namespace, value }) => {
