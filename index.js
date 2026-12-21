@@ -6,7 +6,7 @@ import { mountLibraryCenter } from './modules/library-center.js';
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
-const CURRENT_VERSION = '0.3.0-beta';
+const CURRENT_VERSION = '0.4.0-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
 const UPDATE_ARCHIVE_URL = 'https://github.com/duya10086/unbound-memory/archive/refs/heads/main.zip';
