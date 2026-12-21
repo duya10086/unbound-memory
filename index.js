@@ -3,6 +3,7 @@ import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } 
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
 import { searchChatMessages } from './modules/history-search.js';
+import { assertChatScope } from './core/session-guard.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -114,8 +115,14 @@ function getLegacyHandle() {
         searchMessages: async ({ query, limit = 5, filters = {} } = {}) =>
             searchChatMessages(globalThis.SillyTavern?.getContext?.()?.chat ?? ctx?.chat, query, { limit, filters }),
         metadata: {
-            get: async () => ctx.chatMetadata ?? {},
+            get: async () => {
+                assertChatScope(currentStableChatId, chatId);
+                return ctx.chatMetadata ?? {};
+            },
             setExtension: async ({ namespace, value }) => {
+                // A queued save may outlive the chat that created this handle.
+                // Never write its snapshot pointer into whichever chat is active later.
+                assertChatScope(currentStableChatId, chatId);
                 const metadata = ctx.chatMetadata ?? {};
                 metadata.extensions ??= {};
                 metadata.extensions[namespace] = value;
