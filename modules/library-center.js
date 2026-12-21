@@ -7,6 +7,14 @@ registerPlatformAdapter(createSillyTavernAdapter());
 const DEFAULT_REPOSITORY = 'https://github.com/duya10086/u-assets-7f3c2';
 const DEFAULT_BRANCH = 'main';
 
+export function isValidResourceVersion(value) {
+    return /^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(String(value ?? ''));
+}
+
+export function repositoryApiRoot(repository) {
+    return 'https://api.github.com/repos/' + parseRepositoryInput(repository).fullName;
+}
+
 function element(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -259,7 +267,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         const id = slug + '-' + Date.now().toString(36);
         const directory = type === 'preset' ? 'presets' : 'characters';
         const path = 'user-modifications/' + directory + '/' + id + '-v' + version + '.' + extension;
-        const apiRoot = 'https://api.github.com/repos/' + parseRepositoryInput(repository).fullName;
+        const apiRoot = repositoryApiRoot(repository);
         const encoded = bytesToBase64(bytes);
 
         await githubRequest(apiRoot + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), 'PUT', {
