@@ -2,13 +2,12 @@ import { fetchLibraryCatalog, downloadLibraryResource, validateCatalog, parseRep
 import { registerPlatformAdapter, getPlatformAdapter } from '../adapters/registry.js';
 import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
 
-registerPlatformAdapter(createSillyTavernAdapter());
 
 const DEFAULT_REPOSITORY = 'https://github.com/duya10086/u-assets-7f3c2';
 const DEFAULT_BRANCH = 'main';
 
 export function isValidResourceVersion(value) {
-    return /^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(String(value ?? ''));
+    return /^[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z.-]+)?$/.test(String(value ?? ''));
 }
 
 export function repositoryApiRoot(repository) {
@@ -44,6 +43,7 @@ function safeFilename(resource) {
 
 export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY, branch = DEFAULT_BRANCH } = {}) {
     if (!container) throw new Error('资源中心容器不存在。');
+    if (!getPlatformAdapter('sillytavern-1.19.1')) registerPlatformAdapter(createSillyTavernAdapter());
     container.replaceChildren();
 
     const header = element('div', 'ubt-library-header');
