@@ -288,6 +288,10 @@ function tokenize(text) {
     return tokens;
 }
 
+export function tokenizeText(text) {
+    return tokenize(text);
+}
+
 export function retrieve(db, chatId, query, options = {}) {
     assertSession(db, chatId);
     const branchId = options.branchId ?? db.activeBranchId;

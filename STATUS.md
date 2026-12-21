@@ -9,6 +9,7 @@ Current version: **0.4.0-beta**
 - Existing memory engine remains in `index.js` and `memory-core.js`.
 - Per-chat IndexedDB storage, chat lineage, immutable base/delta snapshots, branches, rollback, pending increments, and export/import remain in place.
 - Memory protocol parsing, prompt injection, and protocol sanitization remain connected to the Chat Completion prompt lifecycle.
+- Local raw-history retrieval is connected to the same prompt lifecycle: it searches the already-loaded SillyTavern chat array with bounded lexical matching, runtime-only per-message clean-text/token caching, and edit/swipe cache invalidation. It does not use a separate AI endpoint, embeddings, network requests, or a persistent raw-text index.
 - GitHub resource center is mounted in the main panel. It supports catalog browsing, search, type filtering, downloads, SHA-256 verification, and personal-resource uploads.
 - Platform adapter registry exists, and the SillyTavern 1.19.1 adapter exposes native character-card and preset import operations.
 - Preset and character-card JSON/PNG parsers exist and preserve source fields.
@@ -21,7 +22,7 @@ Current version: **0.4.0-beta**
 - Preset import depends on the current SillyTavern API type and the host's native save endpoint. The supported API ID list still needs source-level confirmation and real-instance testing.
 - Native character-card and preset imports have automated contract tests, but have not yet passed live installation testing in the user's SillyTavern 1.19.1 instance.
 - Memory capture/injection currently covers Chat Completion only; Text Completion and other request paths are not covered.
-- The memory retrieval path still relies primarily on local lexical matching; there is no dedicated persistent raw-history chunk index or embedding/reranking pipeline yet.
+- Structured memory and raw-history retrieval both currently use local lexical matching. Raw history is scanned on demand (bounded to 1,800 recent messages by default) and cached in memory only; there is no persistent chunk index, embedding, or reranking pipeline.
 - PNG compressed iTXt metadata and broader third-party preset compatibility remain incomplete.
 
 ## Data preservation
