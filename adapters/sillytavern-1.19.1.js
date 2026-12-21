@@ -4,7 +4,7 @@ const SUPPORTED_PRESET_API_IDS = new Set([
 ]);
 
 async function loadSillyTavernRuntime() {
-    const moduleUrl = new URL('../../../../../script.js', import.meta.url);
+    const moduleUrl = new URL('../../../../script.js', import.meta.url);
     return import(moduleUrl.href);
 }
 
