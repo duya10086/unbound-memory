@@ -245,7 +245,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         const version = uploadVersion.value.trim();
         if (!accessToken) throw new Error('请先填写 GitHub Fine-grained Token。');
         if (!file || !name) throw new Error('请填写资源名称并选择文件。');
-        if (!/^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error('版本号请使用 x.y.z 或 x.y.z-beta 格式。');
+        if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error('版本号请使用 x.y.z 或 x.y.z-beta 格式。');
         if (file.size > 20 * 1024 * 1024) throw new Error('单文件暂限 20 MB。');
         const extension = file.name.toLowerCase().endsWith('.png') ? 'png' : file.name.toLowerCase().endsWith('.json') ? 'json' : '';
         if (!extension) throw new Error('目前只接受 PNG 或 JSON 文件。');
@@ -269,7 +269,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         }, accessToken);
 
         const catalogFile = await githubRequest(apiRoot + '/contents/catalog.json?ref=' + encodeURIComponent(branch), 'GET', null, accessToken);
-        const catalogText = new TextDecoder().decode(Uint8Array.from(atob(catalogFile.content.replace(/\\s/g, '')), char => char.charCodeAt(0)));
+        const catalogText = new TextDecoder().decode(Uint8Array.from(atob(catalogFile.content.replace(/\s/g, '')), char => char.charCodeAt(0)));
         const catalog = JSON.parse(catalogText);
         const checked = validateCatalog(catalog);
         if (checked.resources.some(item => item.id === id)) throw new Error('资源 ID 冲突；文件已上传但尚未登记，请刷新后重试。');
@@ -281,7 +281,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         catalog.updatedAt = new Date().toISOString();
         await githubRequest(apiRoot + '/contents/catalog.json', 'PUT', {
             message: 'Register personal resource: ' + name + ' v' + version,
-            content: bytesToBase64(new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\\n')),
+            content: bytesToBase64(new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\n')),
             sha: catalogFile.sha,
             branch,
         }, accessToken);
