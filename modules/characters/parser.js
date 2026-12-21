@@ -1,5 +1,5 @@
 function decodeBase64Utf8(value) {
-    const binary = atob(String(value).replace(/\\s/g, ''));
+    const binary = atob(String(value).replace(/\s/g, ''));
     const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
     return new TextDecoder().decode(bytes);
 }
@@ -13,7 +13,7 @@ function parseCharacterPayload(value, filename) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('角色卡数据格式无效。');
     const spec = data.spec ?? (data.data ? 'chara-card-v2' : 'legacy');
     const character = data.data && typeof data.data === 'object' ? data.data : data;
-    const name = String(character.name ?? data.name ?? filename.replace(/\\.(png|json)$/i, '') ?? '未命名角色');
+    const name = String(character.name ?? data.name ?? filename.replace(/\.(png|json)$/i, '') ?? '未命名角色');
     return {
         name, spec,
         description: String(character.description ?? ''),
