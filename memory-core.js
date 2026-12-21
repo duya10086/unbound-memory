@@ -120,7 +120,7 @@ export function applyOperations(db, chatId, operations, context = {}) {
                     const prior = db.records[data.supersedes];
                     if (!prior) throw new Error(`superseded record not found: ${data.supersedes}`);
                     record.supersedes = prior.recordId;
-                    record.logicalId = prior.logicalId;
+                    record.logicalId = prior.logicalId ?? prior.recordId;
                 }
                 const journalResult = appendJournal(db, branchId, { ...op, data: record }, context.source ?? {});
                 if (!journalResult.duplicate) { record.seq = journalResult.seq; db.records[recordId] = record; }
@@ -193,15 +193,21 @@ function getRecordTokens(record) {
 }
 export function rebuildStateIndex(db, chatId, branchId = db.activeBranchId) {
     assertSession(db, chatId);
-    const retracted = new Set(Object.values(db.records).filter(r => r.retracted).map(r => r.retracts));
+    const visibleRecords = Object.values(db.records).filter(record => visibleAtBranch(db, record, branchId));
+    const retracted = new Set(visibleRecords.filter(record => record.retracted && record.retracts).map(record => record.retracts));
     const latest = new Map();
-    for (const record of Object.values(db.records)) {
-        if (record.recordType !== 'state' || record.retracted || retracted.has(record.recordId)) continue;
-        if (!visibleAtBranch(db, record, branchId)) continue;
-        const previous = latest.get(record.logicalId);
-        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(record.logicalId, record);
+    for (const record of visibleRecords) {
+        if (record.recordType !== 'state' || record.retracted) continue;
+        const key = record.logicalId ?? record.recordId;
+        if (!key) continue;
+        const previous = latest.get(key);
+        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
     }
-    db.stateIndex = Object.fromEntries([...latest.entries()].map(([key, value]) => [key, clone(value)]));
+    // Apply retractions after selecting the latest version. Otherwise retracting
+    // the newest state can accidentally resurrect an older version.
+    db.stateIndex = Object.fromEntries([...latest.entries()]
+        .filter(([, record]) => !retracted.has(record.recordId))
+        .map(([key, value]) => [key, clone(value)]));
     db.stateIndexBranchId = branchId;
     return clone(db.stateIndex);
 }
@@ -306,23 +312,27 @@ export function retrieve(db, chatId, query, options = {}) {
         const recordId = entry.operation?.data?.recordId;
         if (recordId && !journalSeqByRecord.has(recordId)) journalSeqByRecord.set(recordId, entry.seq);
     }
-    const retracted = new Set();
-    for (const record of Object.values(db.records)) {
-        if (record.retracted && record.retracts) retracted.add(record.retracts);
-    }
+    const visibleRecords = Object.values(db.records)
+        .filter(record => visibleAtBranchPath(db, record, path, journalSeqByRecord));
+    const retracted = new Set(visibleRecords.filter(record => record.retracted && record.retracts).map(record => record.retracts));
     const latest = new Map();
-    for (const record of Object.values(db.records)) {
-        if (!visibleAtBranchPath(db, record, path, journalSeqByRecord)) continue;
-        if (record.retracted || retracted.has(record.recordId)) continue;
-        if (record.visibility === 'system_only') continue;
-        if (audience !== 'author' && record.visibility === 'author_only') continue;
-        if (record.visibility === 'character_scoped' && audience !== 'author' && record.subjectId !== povCharacterId) continue;
-        const previous = latest.get(record.logicalId);
-        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(record.logicalId, record);
+    for (const record of visibleRecords) {
+        if (record.retracted) continue;
+        const key = record.logicalId ?? record.recordId;
+        if (!key) continue;
+        const previous = latest.get(key);
+        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
     }
+    // Visibility and retraction are applied to the latest version, not before
+    // version selection, so hidden/retracted updates cannot reveal stale content.
+    const eligible = [...latest.values()].filter(record =>
+        !retracted.has(record.recordId)
+        && record.visibility !== 'system_only'
+        && !(audience !== 'author' && record.visibility === 'author_only')
+        && !(record.visibility === 'character_scoped' && audience !== 'author' && record.subjectId !== povCharacterId));
     const entityIds = options.entityIds ?? [];
     const recordTypes = options.recordTypes ?? [];
-    const ranked = [...latest.values()].map(record => {
+    const ranked = eligible.map(record => {
         const haystack = getRecordTokens(record);
         const overlap = haystack.reduce((n, term) => n + (terms.has(term) ? 1 : 0), 0);
         const exactSubject = entityIds.includes(record.subjectId) || entityIds.includes(record.objectId) ? 4 : 0;
