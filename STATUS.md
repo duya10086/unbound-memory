@@ -1,63 +1,49 @@
 # Repository status
 
-Product: **无界·创作工具箱**  
-Target host: **SillyTavern 1.19.1**  
-Current version: **0.3.0-beta**
+Product: **无界·创作工具箱**
+Target host: **SillyTavern 1.19.1**
+Current version: **0.4.0-beta**
 
-## Preserved existing capability
+## Current implementation
 
-- Existing memory engine, per-chat IndexedDB database, immutable snapshots, and chat metadata lineage remain in place.
-- The memory namespace and database key are intentionally unchanged to preserve existing user data.
-- Chat Completion prompt injection and memory protocol sanitization remain in the existing entrypoint.
+- Existing memory engine remains in `index.js` and `memory-core.js`.
+- Per-chat IndexedDB storage, chat lineage, immutable base/delta snapshots, branches, rollback, pending increments, and export/import remain in place.
+- Memory protocol parsing, prompt injection, and protocol sanitization remain connected to the Chat Completion prompt lifecycle.
+- GitHub resource center is mounted in the main panel. It supports catalog browsing, search, type filtering, downloads, SHA-256 verification, and personal-resource uploads.
+- Platform adapter registry exists, and the SillyTavern 1.19.1 adapter exposes native character-card and preset import operations.
+- Preset and character-card JSON/PNG parsers exist and preserve source fields.
 
-## Modular foundation added
+## Important boundaries
 
-- `core/module-manager.js`: independent module lifecycle registry; one module startup failure does not block other modules.
-- `resources/github-library.js`: repository parsing, catalog validation, GitHub catalog reading, and safe raw-file URL construction.
-- `modules/presets/parser.js`: JSON preset inspection, prompt-field and variable discovery, with original object preserved.
-- `modules/characters/parser.js`: JSON card inspection and PNG chara/ccv3 metadata extraction.
-- `test/module-foundation.test.js`: initial automated tests for the new foundation.
-- Updated visual styling with layered surfaces, cards, focus states, responsive controls, and subtle interaction feedback.
+- `core/module-manager.js` is currently a foundation only. The main entrypoint does not yet register and manage all modules through it.
+- The resource center currently mounts directly from the main entrypoint; it is not yet a fully independent module with persisted enable/disable settings.
+- The second host application has not yet been identified in this development context; no dedicated adapter has been claimed.
+- Preset import depends on the current SillyTavern API type and the host's native save endpoint. The supported API ID list still needs source-level confirmation and real-instance testing.
+- Native character-card and preset imports have automated contract tests, but have not yet passed live installation testing in the user's SillyTavern 1.19.1 instance.
+- Memory capture/injection currently covers Chat Completion only; Text Completion and other request paths are not covered.
+- The memory retrieval path still relies primarily on local lexical matching; there is no dedicated persistent raw-history chunk index or embedding/reranking pipeline yet.
+- PNG compressed iTXt metadata and broader third-party preset compatibility remain incomplete.
 
-## Not yet implemented
+## Data preservation
 
-- Full workspace navigation and dedicated module pages.
-- Resource center UI and local resource inventory.
-- GitHub upload/write authorization.
-- Official vs user-modification upload channels and three-way version comparison.
-- SillyTavern native character import and preset installation adapters.
-- Full compressed iTXt PNG metadata handling and wider third-party preset compatibility.
-- Narrative module.
+- Do not change the IndexedDB database name, namespace, per-chat key, or chat metadata lineage format without an explicit migration plan.
+- Never clear browser site data during an upgrade; that can delete the local IndexedDB memory store.
+- Keep raw source material and structured memory separate when adding historical retrieval.
+- New modules must be independently disableable and must not mutate another module's data directly.
+- Resource uploads must remain restricted to `user-modifications/`; they must never overwrite `official/`.
+- Keep imported resource contents as data; never execute scripts embedded in resource files.
+- GitHub write tokens must not be committed or persisted in extension settings/localStorage.
 
-## Preservation and safety
+## Next P0 work
 
-- Do not change the existing memory IndexedDB name, namespace, or chat database key without a migration plan.
-- Resource uploads must never target the official directory when the user selects personal modifications.
-- Unknown preset/card fields must be preserved.
-- Imported resource content is data only; never execute scripts from resource files.
-- GitHub write credentials must not be committed or exposed to page scripts.
+1. Complete source-level audit of the main entrypoint and resource upload/import paths.
+2. Integrate the module manager without moving or rewriting the memory database.
+3. Add automated tests for resource upload validation, repository URL normalization, and import failure handling.
+4. Reconcile README/STATUS with the code after each milestone.
+5. Perform live SillyTavern 1.19.1 install/import verification before declaring native import complete.
 
-## Validation
+## CI and validation
 
 - CI runs `npm test` and `npm run check`.
-- Live installation and UI verification in the user's SillyTavern 1.19.1 environment are still required.
-
-
-## Resource center progress
-
-- Connected public library: `duya10086/u-assets-7f3c2`.
-- Catalog browsing, search, type filtering, and file downloads are integrated.
-- Personal uploads support JSON/PNG files, SHA-256 metadata, and catalog registration under `user-modifications/` only.
-- Upload token is runtime-only; recommend a fine-grained PAT limited to this repository with Contents read/write.
-- Not yet implemented: native SillyTavern preset/character import, editing/revision comparison UI, and full browser-side verification against the resource SHA-256 field.
-- Public GitHub repo remains discoverable in principle; low-profile naming/metadata only reduces casual discovery.
-
-
-## 本轮新增：平台适配与原生导入
-
-- 新增平台适配器注册表，资源中心不再直接绑定某一个宿主软件的导入逻辑。
-- 新增 SillyTavern 1.19.1 适配器：角色卡使用 multipart 原生导入接口；预设使用原生保存接口。
-- 资源卡片增加“导入酒馆”操作，导入前仍执行 SHA-256 校验。
-- 角色卡导入不指定既有文件名；预设以带时间戳的新名称保存，避免覆盖和自动切换。
-- 另一个用户正在使用的软件尚未确认准确名称，暂不伪造专用适配；后续按同一适配器契约接入。
-- 以上通过自动化单元测试覆盖协议调用；尚未在用户本机 SillyTavern 1.19.1 实测。
+- The latest known workflow run for commit `5d4812c2d81afd4701a2e5173b2fd2765d8e3e1a` completed successfully.
+- CI success is not equivalent to live host compatibility or user-data migration acceptance.
