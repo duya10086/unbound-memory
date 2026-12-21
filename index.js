@@ -1,6 +1,7 @@
 import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, rebuildStateIndex } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
+import { mountLibraryCenter } from './modules/library-center.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -663,6 +664,7 @@ function mountPanel() {
             <div class="ubt-module-desc">正式版与个人修改版分离</div><span class="ubt-module-state ubt-state-planned">待接入</span>
           </div>
         </div>
+        <section id="ubt-library-center" class="ubt-library-center"></section>
         <div class="ubt-section-caption"><span>工作区</span><span>MEMORY WORKSPACE</span></div>
         <section id="ubm-panel">
           <div id="ubm-status" data-state="good"></div>
@@ -702,6 +704,8 @@ function mountPanel() {
     `;
     settingsHost.append(root);
     panel = root.querySelector('#ubm-panel');
+    try { mountLibraryCenter(root.querySelector('#ubt-library-center')); }
+    catch (error) { console.error('[Unbound Toolbox] resource center failed to mount', error); }
     root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
     root.querySelector('#ubm-check-updates').addEventListener('click', checkForUpdates);
     
