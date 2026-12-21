@@ -61,13 +61,13 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         ];
         for (const character of groups) {
             const heading = `【${safeText(character.characterId, 80)}】`;
-            if (lines.join('\\n').length + heading.length > maxChars) break;
+            if (lines.join('\n').length + heading.length > maxChars) break;
             lines.push(heading);
             for (const [layer, label] of layerLabels) {
                 for (const state of character[layer]) {
                     if (emitted >= 30) break;
                     const line = `- [${label}|ID:${state.recordId}|键:${safeText(state.stateKey, 80)}|${state.truthStatus}|置信度:${state.confidence ?? '未知'}|认知:${state.knowledgeStatus}] ${safeText(state.stateValue, 320)}`;
-                    if (lines.join('\\n').length + line.length > maxChars) break;
+                    if (lines.join('\n').length + line.length > maxChars) break;
                     lines.push(line);
                     emitted++;
                 }
