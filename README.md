@@ -61,3 +61,8 @@ npm run check
 ## Plugin integration
 
 The Unbound creative toolbox reads this catalog from its resource center. Public browsing and downloading require no token. Uploading personal variants uses a GitHub fine-grained personal access token limited to this repository with Contents read/write permission. The plugin keeps the token in page memory only and writes uploads exclusively under `user-modifications/`.
+
+
+## GitHub resource center
+
+The resource center is connected to the separate public library at `https://github.com/duya10086/u-assets-7f3c2`. It reads `catalog.json`, filters preset/character resources, and downloads catalogued files. Personal uploads use a repository-scoped fine-grained token entered at runtime; the token is not saved in extension settings or browser storage. Uploads are restricted by the UI to `user-modifications/`; official resources are kept separate. Current scope does not yet perform native SillyTavern installation/import or visual version-diff review.
