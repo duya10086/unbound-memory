@@ -60,9 +60,37 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     const status = element('div', 'ubt-library-status', '正在连接资源库……');
     status.setAttribute('aria-live', 'polite');
     const list = element('div', 'ubt-library-list');
-    const footer = element('p', 'ubt-library-footnote', '资源下载为本地文件，不会自动覆盖酒馆中的现有预设或角色卡。安装/导入将通过酒馆原生接口单独接入。');
+    const upload = element('details', 'ubt-library-upload');
+    const uploadSummary = element('summary', '', '上传个人修改版');
+    const uploadFields = element('div', 'ubt-library-upload-fields');
+    const token = document.createElement('input');
+    token.type = 'password';
+    token.autocomplete = 'off';
+    token.placeholder = 'GitHub Fine-grained Token（仅本次页面会话使用）';
+    token.setAttribute('aria-label', 'GitHub 上传令牌');
+    const uploadType = document.createElement('select');
+    uploadType.setAttribute('aria-label', '上传资源类型');
+    for (const [value, label] of [['preset', '预设'], ['character', '角色卡']]) {
+        const option = document.createElement('option'); option.value = value; option.textContent = label; uploadType.append(option);
+    }
+    const uploadName = document.createElement('input');
+    uploadName.placeholder = '资源名称';
+    const uploadDescription = document.createElement('input');
+    uploadDescription.placeholder = '简短描述（可选）';
+    const uploadVersion = document.createElement('input');
+    uploadVersion.value = '1.0.0';
+    uploadVersion.placeholder = '版本号，例如 1.0.0';
+    const uploadFile = document.createElement('input');
+    uploadFile.type = 'file';
+    uploadFile.accept = '.json,.png,application/json,image/png';
+    const uploadButton = element('button', 'ubt-resource-upload-button', '上传到个人修改区');
+    uploadButton.type = 'button';
+    const uploadNote = element('p', 'ubt-library-footnote', '需要仅授予此资源仓库 Contents: Read and write 的 Fine-grained PAT。令牌不会写入插件设置或浏览器存储；关闭页面后需重新输入。正式资源目录不可通过此入口写入。');
+    uploadFields.append(token, uploadType, uploadName, uploadDescription, uploadVersion, uploadFile, uploadButton, uploadNote);
+    upload.append(uploadSummary, uploadFields);
 
-    container.append(header, toolbar, status, list, footer);
+    const footer = element('p', 'ubt-library-footnote', '资源下载为本地文件；上传只写入 user-modifications/，不会覆盖 official/。当前版本不会自动覆盖酒馆中的现有预设或角色卡。');
+    container.append(header, toolbar, status, list, upload, footer);
 
     let resources = [];
     let loading = false;
@@ -137,6 +165,95 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
             refresh.disabled = false;
         }
     }
+
+    async function githubRequest(url, method, body, accessToken) {
+        const response = await fetch(url, {
+            method,
+            headers: {
+                Accept: 'application/vnd.github+json',
+                Authorization: 'Bearer ' + accessToken,
+                'X-GitHub-Api-Version': '2022-11-28',
+                ...(body ? { 'Content-Type': 'application/json' } : {}),
+            },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+        if (!response.ok) {
+            let detail = '';
+            try { detail = (await response.json()).message || ''; } catch {}
+            throw new Error('GitHub API HTTP ' + response.status + (detail ? '：' + detail : ''));
+        }
+        return response.status === 204 ? null : response.json();
+    }
+
+    function bytesToBase64(bytes) {
+        let binary = '';
+        const chunkSize = 0x8000;
+        for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+            binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+        }
+        return btoa(binary);
+    }
+
+    async function uploadPersonalResource() {
+        const accessToken = token.value.trim();
+        const file = uploadFile.files?.[0];
+        const type = uploadType.value;
+        const name = uploadName.value.trim();
+        const version = uploadVersion.value.trim();
+        if (!accessToken) throw new Error('请先填写 GitHub Fine-grained Token。');
+        if (!file || !name) throw new Error('请填写资源名称并选择文件。');
+        if (!/^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error('版本号请使用 x.y.z 或 x.y.z-beta 格式。');
+        if (file.size > 20 * 1024 * 1024) throw new Error('单文件暂限 20 MB。');
+        const extension = file.name.toLowerCase().endsWith('.png') ? 'png' : file.name.toLowerCase().endsWith('.json') ? 'json' : '';
+        if (!extension) throw new Error('目前只接受 PNG 或 JSON 文件。');
+        if (type === 'preset' && extension !== 'json') throw new Error('预设请上传 JSON 文件。');
+        if (type === 'character' && !['json', 'png'].includes(extension)) throw new Error('角色卡请上传 JSON 或 PNG 文件。');
+
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        const sha256 = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+        const slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'resource';
+        const id = slug + '-' + Date.now().toString(36);
+        const directory = type === 'preset' ? 'presets' : 'characters';
+        const path = 'user-modifications/' + directory + '/' + id + '-v' + version + '.' + extension;
+        const apiRoot = 'https://api.github.com/repos/' + repository.split('/').map(encodeURIComponent).join('/');
+        const encoded = bytesToBase64(bytes);
+
+        await githubRequest(apiRoot + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), 'PUT', {
+            message: 'Upload personal ' + type + ': ' + name + ' v' + version,
+            content: encoded,
+            branch,
+        }, accessToken);
+
+        const catalogFile = await githubRequest(apiRoot + '/contents/catalog.json?ref=' + encodeURIComponent(branch), 'GET', null, accessToken);
+        const catalogText = new TextDecoder().decode(Uint8Array.from(atob(catalogFile.content.replace(/\\s/g, '')), char => char.charCodeAt(0)));
+        const catalog = JSON.parse(catalogText);
+        const checked = validateCatalog(catalog);
+        if (checked.resources.some(item => item.id === id)) throw new Error('资源 ID 冲突；文件已上传但尚未登记，请刷新后重试。');
+        catalog.resources.push({
+            id, type, name, description: uploadDescription.value.trim(),
+            version, path, format: extension,
+            baseVersion: null, updatedAt: new Date().toISOString(), sha256,
+        });
+        catalog.updatedAt = new Date().toISOString();
+        await githubRequest(apiRoot + '/contents/catalog.json', 'PUT', {
+            message: 'Register personal resource: ' + name + ' v' + version,
+            content: bytesToBase64(new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\\n')),
+            sha: catalogFile.sha,
+            branch,
+        }, accessToken);
+        uploadFile.value = '';
+        status.textContent = '上传完成：' + name + ' 已登记在个人修改区。';
+        await load();
+    }
+
+    uploadButton.addEventListener('click', async () => {
+        uploadButton.disabled = true;
+        uploadButton.textContent = '上传中…';
+        try { await uploadPersonalResource(); }
+        catch (error) { status.textContent = '上传失败：' + error.message; }
+        finally { uploadButton.disabled = false; uploadButton.textContent = '上传到个人修改区'; }
+    });
 
     refresh.addEventListener('click', load);
     search.addEventListener('input', render);
