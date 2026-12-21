@@ -25,8 +25,8 @@ test('GitHub repository input accepts owner/name and URL forms', () => {
 test('resource catalog rejects unsafe paths and duplicate IDs', () => {
     assert.throws(() => validateCatalog({ resources: [{ id: 'x', type: 'preset', path: '../secret' }] }), /路径无效/);
     assert.throws(() => validateCatalog({ resources: [
-        { id: 'x', type: 'preset', path: 'presets/a.json' },
-        { id: 'x', type: 'character', path: 'characters/a.png' },
+        { id: 'x', type: 'preset', path: 'official/presets/a.json' },
+        { id: 'x', type: 'character', path: 'official/characters/a.png' },
     ] }), /重复/);
 });
 
