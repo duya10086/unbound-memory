@@ -4,6 +4,7 @@ import { createModuleManager } from '../core/module-manager.js';
 import { parseRepositoryInput, validateCatalog, rawFileUrl } from '../resources/github-library.js';
 import { parsePresetText } from '../modules/presets/parser.js';
 import { parseCharacterJson } from '../modules/characters/parser.js';
+import { isValidResourceVersion, repositoryApiRoot } from '../modules/library-center.js';
 
 test('module manager isolates module startup failures', async () => {
     const errors = [];
@@ -114,4 +115,14 @@ test('SillyTavern preset import rejects unsupported API ids', async () => {
     });
     const file = { name: 'preset.json', text: async () => '{}' };
     await assert.rejects(adapter.importPreset(file), /不支持/);
+});
+
+
+test('resource upload validates semantic versions and normalizes GitHub repository URLs', () => {
+    assert.equal(isValidResourceVersion('1.0.0'), true);
+    assert.equal(isValidResourceVersion('2.3.4-beta.1'), true);
+    assert.equal(isValidResourceVersion('v1.0.0'), false);
+    assert.equal(isValidResourceVersion('1.0'), false);
+    assert.equal(repositoryApiRoot('https://github.com/duya10086/u-assets-7f3c2'), 'https://api.github.com/repos/duya10086/u-assets-7f3c2');
+    assert.equal(repositoryApiRoot('duya10086/u-assets-7f3c2'), 'https://api.github.com/repos/duya10086/u-assets-7f3c2');
 });
