@@ -47,3 +47,20 @@ Current version: **0.4.0-beta**
 - CI runs `npm test` and `npm run check`.
 - The latest known workflow run for commit `5d4812c2d81afd4701a2e5173b2fd2765d8e3e1a` completed successfully.
 - CI success is not equivalent to live host compatibility or user-data migration acceptance.
+
+## AI 接口依赖政策
+
+本项目不提供、也不要求用户单独配置第二套 AI 接口。不得引入需要独立 API Key、独立模型服务、额外模型额度或后台独立模型请求才能运行的模块。
+
+允许的实现方式：
+- 本地规则、状态机、索引、关键词检索和确定性算法。
+- 使用 SillyTavern 当前会话已经配置的主模型，但必须走宿主正常生成流程，不得私自另发模型请求。
+- 将 AI 辅助能力设计为可选增强；关闭后核心功能仍须完整可用，且不得要求用户配置另一套接口。
+
+模块处理原则：
+- 记忆、原始历史检索、人物档案与关系、人物状态演化、世界模拟、剧情导演均保留为产品方向。
+- 摘要、向量化、重排序、人物分析、事件生成等若依赖独立 AI 服务，则不采用该依赖；优先改成本地实现或复用主模型的正常会话流程。
+- 不因移除独立 AI 接口而删除上述模块的核心功能。
+- GitHub REST API 仅用于资源目录、下载、上传和版本检查，不属于 AI 接口。
+
+当前代码审计：主入口中的网络请求命中为 GitHub 版本检查；memory-core.js 与 protocol.js 未发现独立 AI 请求调用。该结论仅针对当前仓库代码，不代表未来模块已实现。
