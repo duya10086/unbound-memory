@@ -204,7 +204,8 @@ function getRecordTokens(record) {
 }
 export function rebuildStateIndex(db, chatId, branchId = db.activeBranchId) {
     assertSession(db, chatId);
-    const visibleRecords = Object.values(db.records).filter(record => visibleAtBranch(db, record, branchId));
+    const path = branchPath(db, branchId);
+    const visibleRecords = Object.values(db.records).filter(record => visibleAtBranchPath(db, record, path));
     const retracted = new Set(visibleRecords.filter(record => record.retracted && record.retracts).map(record => record.retracts));
     const latest = new Map();
     for (const record of visibleRecords) {
