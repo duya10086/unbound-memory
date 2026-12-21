@@ -15,7 +15,7 @@ export function projectCharacterStates(records, options = {}) {
     const latest = new Map();
 
     for (const record of Array.isArray(records) ? records : []) {
-        if (!record || record.recordType !== 'state' || record.retracted || isExpired(record, now)) continue;
+        if (!record || record.recordType !== 'state' || record.retracted || record.visibility === 'system_only' || isExpired(record, now)) continue;
         const key = record.logicalId ?? record.recordId;
         if (!key) continue;
         const previous = latest.get(key);
