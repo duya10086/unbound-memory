@@ -69,8 +69,19 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         '记忆可能被纠错或存在争议；truthStatus 与 confidence 必须一并考虑。不得为了填充记忆而强行制造事件。',
         '',
     ];
+    // Track the accumulated prompt length incrementally. Repeatedly joining the
+    // whole line array for every candidate made budget checks quadratic.
+    let currentLength = lines.join('\n').length;
+    const appendLines = (...items) => {
+        for (const item of items) {
+            const line = String(item);
+            currentLength += (lines.length ? 1 : 0) + line.length;
+            lines.push(line);
+        }
+    };
+    const exceedsBudget = line => currentLength + String(line).length > maxChars;
     if (projectedStates.length) {
-        lines.push('', '【人物当前状态】', '按人物区分稳定性格、适应性变化和当前情境。旧版或未分类状态单独列出；这些记录是作者参考，不代表所有人物都知情。');
+        appendLines('', '【人物当前状态】', '按人物区分稳定性格、适应性变化和当前情境。旧版或未分类状态单独列出；这些记录是作者参考，不代表所有人物都知情。');
         const groups = projectedStates;
         let emitted = 0;
         const layerLabels = [
@@ -81,14 +92,14 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         ];
         for (const character of groups) {
             const heading = `【${safeText(character.characterId, 80)}】`;
-            if (lines.join('\n').length + heading.length > maxChars) break;
-            lines.push(heading);
+            if (exceedsBudget(heading)) break;
+            appendLines(heading);
             for (const [layer, label] of layerLabels) {
                 for (const state of character[layer]) {
                     if (emitted >= 30) break;
                     const line = `- [${label}|ID:${state.recordId}|键:${safeText(state.stateKey, 80)}|${state.truthStatus}|置信度:${state.confidence ?? '未知'}|认知:${state.knowledgeStatus}|控制:${state.actorControl ?? 'unknown'}] ${safeText(state.stateValue, 320)}`;
-                    if (lines.join('\n').length + line.length > maxChars) break;
-                    lines.push(line);
+                    if (exceedsBudget(line)) break;
+                    appendLines(line);
                     emitted++;
                 }
             }
@@ -96,7 +107,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         }
     }
     if (goalsByCharacter.length) {
-        lines.push('', '【人物当前目标】', '目标属于 subjectId 指定的人物。作者知道某人的目标，不代表其他角色知道；人物可以有彼此冲突、互不相助甚至互相妨碍的目标。不要把所有目标改写成服务主角的任务。');
+        appendLines('', '【人物当前目标】', '目标属于 subjectId 指定的人物。作者知道某人的目标，不代表其他角色知道；人物可以有彼此冲突、互不相助甚至互相妨碍的目标。不要把所有目标改写成服务主角的任务。');
         let goalCount = 0;
         for (const character of goalsByCharacter) {
             for (const goal of character.goals) {
@@ -106,15 +117,15 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
                     ? `${item.role}:${item.recordId}(${item.retracted ? '来源已撤销；' : ''}${item.goalStatus})`
                     : `${item.role}:${item.recordId}(未解析)`).join('; ') ?? '';
                 const line = `- [持有人:${safeText(character.characterId, 80)}|状态:${goal.goalStatus}|ID:${goal.recordId}|真伪:${goal.truthStatus}|置信度:${goal.confidence ?? '未知'}|控制:${goal.actorControl ?? 'unknown'}${target}${links ? `|目标关联:${links}` : ''}] ${safeText(goal.proposition, 300)}`;
-                if (lines.join('\n').length + line.length > maxChars) break;
-                lines.push(line);
+                if (exceedsBudget(line)) break;
+                appendLines(line);
                 goalCount++;
             }
             if (goalCount >= 18) break;
         }
     }
     if (worldEvents.length) {
-        lines.push('', '【持续中的世界事件】', '事件可以在主角不在场时继续发展；planned 尚未发生，paused 暂停推进，active 正在进行。不要为了展示事件而强行切入当前场景，也不要把作者知道的事件自动变成人物所知。');
+        appendLines('', '【持续中的世界事件】', '事件可以在主角不在场时继续发展；planned 尚未发生，paused 暂停推进，active 正在进行。不要为了展示事件而强行切入当前场景，也不要把作者知道的事件自动变成人物所知。');
         for (const event of worldEvents.slice(0, 14)) {
             const subject = event.subjectId ? `|主体:${safeText(event.subjectId, 70)}` : '';
             const object = event.objectId ? `|对象:${safeText(event.objectId, 70)}` : '';
@@ -124,39 +135,39 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
                 ? `${item.role}:${item.recordId}(${item.retracted ? '来源已撤销；' : ''}${item.eventStatus})`
                 : `${item.role}:${item.recordId}(未解析)`).join('; ') ?? '';
             const line = `- [${event.eventStatus}|ID:${event.recordId}|真伪:${event.truthStatus}|控制:${event.actorControl}${subject}${object}${location}${participants}${links ? `|事件关联:${links}` : ''}] ${safeText(event.proposition, 300)}`;
-            if (lines.join('\n').length + line.length > maxChars) break;
-            lines.push(line);
+            if (exceedsBudget(line)) break;
+            appendLines(line);
         }
     }
     if (narrativePressures.length) {
-        lines.push('', '【现有剧情压力线（仅依据明确关联）】', '这些是已经记录的目标冲突、阻碍和事件依赖，不是剧情命令。无需每轮解决，也不要为了兑现它们而强行安排场景；只在具有叙事价值时推进。');
+        appendLines('', '【现有剧情压力线（仅依据明确关联）】', '这些是已经记录的目标冲突、阻碍和事件依赖，不是剧情命令。无需每轮解决，也不要为了兑现它们而强行安排场景；只在具有叙事价值时推进。');
         for (const pressure of narrativePressures.slice(0, 12)) {
             const line = `- [${pressure.kind}|${pressure.role}|ID:${pressure.fromId}→${pressure.toId}|${safeText(pressure.fromLabel, 60)}→${safeText(pressure.toLabel, 60)}] ${safeText(pressure.description, 120)}`;
-            if (lines.join('\n').length + line.length > maxChars) break;
-            lines.push(line);
+            if (exceedsBudget(line)) break;
+            appendLines(line);
         }
     }
     if (relations.length) {
-        lines.push('', '【人物之间的关系（有方向，不自动对称）】', '以下每条只描述 from 对 to 的态度或关系；没有反向记录就不能推断对方也有相同态度。关系记录是作者参考，不代表对方已经知情。');
+        appendLines('', '【人物之间的关系（有方向，不自动对称）】', '以下每条只描述 from 对 to 的态度或关系；没有反向记录就不能推断对方也有相同态度。关系记录是作者参考，不代表对方已经知情。');
         for (const relation of relations.slice(0, 20)) {
             const evidence = relation.evidence?.slice(0, 2).map(item => item.resolved
                 ? `${item.role}:${item.recordId}(${item.retracted ? '来源已撤销；' : ''}${safeText(item.proposition, 100)})`
                 : `${item.role}:${item.recordId}(未解析)`).join('; ') ?? '';
             const line = `- [${safeText(relation.fromCharacterId, 80)} → ${safeText(relation.toCharacterId, 80)}|ID:${relation.recordId}|真伪:${relation.truthStatus}|认知:${relation.knowledgeStatus}|置信度:${relation.confidence ?? '未知'}|控制:${relation.actorControl ?? 'unknown'}${evidence ? `|事件依据:${evidence}` : ''}] ${safeText(relation.proposition, 320)}`;
-            if (lines.join('\n').length + line.length > maxChars) break;
-            lines.push(line);
+            if (exceedsBudget(line)) break;
+            appendLines(line);
         }
     }
     if (knowledgeByCharacter.length) {
-        lines.push('', '【人物认知账本】', '每条信息归属于明确的知情者。rumor 是传闻，hypothesis 是推测，told 是听说，inferred 是推断；不得把作者知道的内容自动变成其他人物的知识，也不得把传闻或猜测写成事实。');
+        appendLines('', '【人物认知账本】', '每条信息归属于明确的知情者。rumor 是传闻，hypothesis 是推测，told 是听说，inferred 是推断；不得把作者知道的内容自动变成其他人物的知识，也不得把传闻或猜测写成事实。');
         let knowledgeCount = 0;
         for (const character of knowledgeByCharacter) {
             for (const item of character.knownItems) {
                 if (knowledgeCount >= 24) break;
                 const about = item.about ? `|关于:${safeText(item.about, 80)}` : '';
                 const line = `- [知情者:${safeText(character.characterId, 80)}${about}|ID:${item.recordId}|真伪:${item.truthStatus}|来源方式:${item.knowledgeStatus}|置信度:${item.confidence ?? '未知'}|控制:${item.actorControl ?? 'unknown'}] ${safeText(item.proposition, 300)}`;
-                if (lines.join('\n').length + line.length > maxChars) break;
-                lines.push(line);
+                if (exceedsBudget(line)) break;
+                appendLines(line);
                 knowledgeCount++;
             }
             if (knowledgeCount >= 24) break;
@@ -164,39 +175,39 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
     }
     const transfers = projectKnowledgeTransfers(records, { now: options.now });
     if (transfers.length) {
-        lines.push('', '【已记录的信息传播路径】', '这里只显示有明确来源记录的传播链。普通消息来源、同场出现或作者推测不构成传播证据。来源与接收者的真假判断可以不同；不要自动纠正人物的错误认知。');
+        appendLines('', '【已记录的信息传播路径】', '这里只显示有明确来源记录的传播链。普通消息来源、同场出现或作者推测不构成传播证据。来源与接收者的真假判断可以不同；不要自动纠正人物的错误认知。');
         for (const transfer of transfers.slice(0, 16)) {
             const line = `- [${safeText(transfer.fromCharacterId, 80)} → ${safeText(transfer.toCharacterId, 80)}|方式:${transfer.channel}|来源记录:${transfer.sourceRecordId}|接收记录:${transfer.recipientRecordId}|传播前:${transfer.sourceTruthStatus}/传播后:${transfer.recipientTruthStatus}|来源后来撤销:${transfer.sourceRetracted ? '是' : '否'}] ${safeText(transfer.proposition, 260)}`;
-            if (lines.join('\n').length + line.length > maxChars) break;
-            lines.push(line);
+            if (exceedsBudget(line)) break;
+            appendLines(line);
         }
     }
     if (options.historyHits?.length) {
-        lines.push('', '【历史原文检索片段】', '以下是同一会话历史中的原文命中，用于核对上下文；它们不是自动确认为真的事实。');
+        appendLines('', '【历史原文检索片段】', '以下是同一会话历史中的原文命中，用于核对上下文；它们不是自动确认为真的事实。');
         for (const hit of options.historyHits.slice(0, 5)) {
             const line = `- [历史消息 #${hit.index ?? '?'} | ${hit.role ?? 'unknown'} | 匹配度 ${hit.score ?? '?'}] ${safeText(hit.text ?? hit.snippet, 520)}`;
-            if (lines.join('\n').length + line.length > maxChars) break;
-            lines.push(line);
+            if (exceedsBudget(line)) break;
+            appendLines(line);
         }
     }
     const unresolved = (pending ?? []).filter(item => item.status !== 'resolved');
     if (unresolved.length) {
-        lines.push('', '【待核对事项】');
-        for (const item of unresolved.slice(-5)) lines.push(`- ${safeText(item.reason ?? item.message ?? '存在待核对记忆', 220)}`);
-        lines.push('待核对事项不是已证实事实；必要时降低相关记忆的确定性。');
+        appendLines('', '【待核对事项】');
+        for (const item of unresolved.slice(-5)) appendLines(`- ${safeText(item.reason ?? item.message ?? '存在待核对记忆', 220)}`);
+        appendLines('待核对事项不是已证实事实；必要时降低相关记忆的确定性。');
     }
     const otherRecords = (records ?? []).filter(record =>
         !specializedKeys.has(`${record.recordType}:${record.logicalId ?? record.recordId}`));
     if (otherRecords.length) {
-        lines.push('', '【其他检索记录】');
+        appendLines('', '【其他检索记录】');
         for (const record of otherRecords) {
             const line = `- [ID:${record.recordId}|${record.recordType}|${record.truthStatus}|${record.visibility}|置信度:${record.confidence ?? '未知'}|主体:${record.subjectId ?? '无'}|控制:${record.actorControl ?? 'unknown'}] ${safeText(record.proposition)}`;
-            if (lines.join('\n').length + line.length > maxChars) break;
-            lines.push(line);
+            if (exceedsBudget(line)) break;
+            appendLines(line);
         }
     }
     if (options.autoCapture !== false) {
-        lines.push(
+        appendLines(
             '',
             '【记忆更新协议】',
             '先正常完成小说正文。若本轮产生值得长期保存的新事件、人物经历/目标变化、关系变化、人物新获知的信息、物品转移、线索状态变化或重要状态变化，在正文最后追加一个机器数据块；没有值得保存的变化则不输出数据块。每轮最多 6 项，陈述尽量简洁，不复制长段正文。',
