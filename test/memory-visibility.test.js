@@ -129,3 +129,18 @@ test('a child-branch state retraction remains isolated from the parent state ind
     assert.equal(getLiveState(db, 'chat-1', 'main').length, 1);
     assert.equal(getLiveState(db, 'chat-1', 'child').length, 0);
 });
+
+test('superseding a legacy record without logicalId preserves its logical identity', () => {
+    const db = createDatabase('chat-1');
+    const oldId = addRecord(db, 'chat-1', {
+        recordType: 'event', logicalId: 'legacy-logical', proposition: 'legacy version',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    delete db.records[oldId].logicalId;
+    const latestId = supersedeRecord(db, 'chat-1', oldId, {
+        recordType: 'event', proposition: 'corrected legacy version',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    assert.equal(db.records[latestId].logicalId, oldId);
+    assert.deepEqual(retrieve(db, 'chat-1', 'legacy', { audience: 'author', topK: 20 }).map(record => record.recordId), [latestId]);
+});
