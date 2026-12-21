@@ -39,11 +39,13 @@ export function createSillyTavernAdapter({
             if (!['json', 'png'].includes(format)) {
                 throw new Error('当前适配器只导入 JSON 或 PNG 角色卡。');
             }
+            const host = await runtime();
             const form = new FormDataCtor();
             form.append('avatar', file, file.name || `character.${format}`);
             form.append('file_type', format);
             const response = await fetchImpl('/api/characters/import', {
                 method: 'POST',
+                headers: host.getRequestHeaders({ omitContentType: true }),
                 body: form,
             });
             assertResponse(response, '角色卡导入');

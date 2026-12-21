@@ -73,6 +73,7 @@ test('SillyTavern character import uses the native multipart contract', async ()
     let request;
     const adapter = createSillyTavernAdapter({
         FormDataCtor: FakeFormData,
+        getRuntime: async () => ({ getRequestHeaders: ({ omitContentType } = {}) => omitContentType ? { 'X-CSRF-Token': 'test' } : { 'Content-Type': 'application/json', 'X-CSRF-Token': 'test' } }),
         fetchImpl: async (url, options) => {
             request = { url, options };
             return { ok: true, json: async () => ({ file_name: 'Imported.png' }) };
@@ -82,6 +83,7 @@ test('SillyTavern character import uses the native multipart contract', async ()
     const result = await adapter.importCharacter(file);
     assert.equal(request.url, '/api/characters/import');
     assert.equal(request.options.method, 'POST');
+    assert.deepEqual(request.options.headers, { 'X-CSRF-Token': 'test' });
     assert.deepEqual(appended.map(row => row[0]), ['avatar', 'file_type']);
     assert.equal(appended[1][1], 'png');
     assert.equal(result.fileName, 'Imported.png');
