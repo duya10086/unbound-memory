@@ -11,7 +11,7 @@ const entry = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
 test('manifest uses the SillyTavern extension entrypoint and has no incompatible version gate', () => {
     assert.equal(manifest.js, 'index.js');
     assert.equal(manifest.css, 'style.css');
-    assert.equal(manifest.version, '0.2.3-beta');
+    assert.equal(manifest.version, '0.3.0-beta');
     assert.equal('minimum_client_version' in manifest, false);
 });
 
