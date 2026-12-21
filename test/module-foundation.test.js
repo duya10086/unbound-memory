@@ -54,3 +54,64 @@ test('character parser recognizes V2-style data without discarding raw fields', 
     assert.equal(parsed.spec, 'chara_card_v2');
     assert.equal(parsed.raw.data.extensions.custom, true);
 });
+
+import { registerPlatformAdapter, getPlatformAdapter, listPlatformAdapters } from '../adapters/registry.js';
+import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
+
+test('platform adapter registry stores independent host adapters', () => {
+    const adapter = { id: 'test-host', label: 'Test Host', importCharacter() {}, importPreset() {} };
+    registerPlatformAdapter(adapter);
+    assert.equal(getPlatformAdapter('test-host'), adapter);
+    assert.deepEqual(listPlatformAdapters(), [{ id: 'test-host', label: 'Test Host' }]);
+    assert.equal(getPlatformAdapter('missing'), null);
+});
+
+test('SillyTavern character import uses the native multipart contract', async () => {
+    const appended = [];
+    class FakeFormData { append(...args) { appended.push(args); } }
+    let request;
+    const adapter = createSillyTavernAdapter({
+        FormDataCtor: FakeFormData,
+        fetchImpl: async (url, options) => {
+            request = { url, options };
+            return { ok: true, json: async () => ({ file_name: 'Imported.png' }) };
+        },
+    });
+    const file = { name: 'card.png' };
+    const result = await adapter.importCharacter(file);
+    assert.equal(request.url, '/api/characters/import');
+    assert.equal(request.options.method, 'POST');
+    assert.deepEqual(appended.map(row => row[0]), ['avatar', 'file_type']);
+    assert.equal(appended[1][1], 'png');
+    assert.equal(result.fileName, 'Imported.png');
+});
+
+test('SillyTavern preset import saves under a new name and uses native headers', async () => {
+    let request;
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ main_api: 'openai', getRequestHeaders: () => ({ 'X-CSRF-Token': 'test' }) }),
+        fetchImpl: async (url, options) => {
+            request = { url, options };
+            const body = JSON.parse(options.body);
+            return { ok: true, json: async () => ({ name: body.name }) };
+        },
+    });
+    const file = { name: 'preset.json', text: async () => JSON.stringify({ temperature: 0.7 }) };
+    const result = await adapter.importPreset(file, { name: 'My Preset' });
+    const body = JSON.parse(request.options.body);
+    assert.equal(request.url, '/api/presets/save');
+    assert.equal(request.options.headers['X-CSRF-Token'], 'test');
+    assert.equal(body.apiId, 'openai');
+    assert.equal(body.preset.temperature, 0.7);
+    assert.match(body.name, /^My Preset - 导入 /);
+    assert.equal(result.name, body.name);
+});
+
+test('SillyTavern preset import rejects unsupported API ids', async () => {
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ main_api: 'unsupported', getRequestHeaders: () => ({}) }),
+        fetchImpl: async () => { throw new Error('must not fetch'); },
+    });
+    const file = { name: 'preset.json', text: async () => '{}' };
+    await assert.rejects(adapter.importPreset(file), /不支持/);
+});
