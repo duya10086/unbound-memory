@@ -1,3 +1,5 @@
+import { projectCharacterStates } from './modules/character-state.js';
+
 export const MEMORY_OPEN = '<UNBOUND_MEMORY_V1>';
 export const MEMORY_CLOSE = '</UNBOUND_MEMORY_V1>';
 
@@ -48,11 +50,29 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         lines.push(line);
     }
     if (options.liveState?.length) {
-        lines.push('', '【当前状态索引】');
-        for (const state of options.liveState.slice(0, 20)) {
-            const line = `- [${state.recordId}|${state.truthStatus}|置信度:${state.confidence ?? '未知'}] ${safeText(state.proposition, 360)}`;
-            if (lines.join('\n').length + line.length > maxChars) break;
-            lines.push(line);
+        lines.push('', '【人物当前状态】', '按人物区分稳定性格、适应性变化和当前情境。旧版或未分类状态单独列出；这些记录是作者参考，不代表所有人物都知情。');
+        const groups = projectCharacterStates(options.liveState, { now: options.now });
+        let emitted = 0;
+        const layerLabels = [
+            ['stable', '稳定性格与长期倾向'],
+            ['adaptive', '适应性状态与关系变化'],
+            ['context', '当前情境状态'],
+            ['unclassified', '尚未分类的旧状态'],
+        ];
+        for (const character of groups) {
+            const heading = `【${safeText(character.characterId, 80)}】`;
+            if (lines.join('\\n').length + heading.length > maxChars) break;
+            lines.push(heading);
+            for (const [layer, label] of layerLabels) {
+                for (const state of character[layer]) {
+                    if (emitted >= 30) break;
+                    const line = `- [${label}|ID:${state.recordId}|键:${safeText(state.stateKey, 80)}|${state.truthStatus}|置信度:${state.confidence ?? '未知'}|认知:${state.knowledgeStatus}] ${safeText(state.stateValue, 320)}`;
+                    if (lines.join('\\n').length + line.length > maxChars) break;
+                    lines.push(line);
+                    emitted++;
+                }
+            }
+            if (emitted >= 30) break;
         }
     }
     if (options.historyHits?.length) {
@@ -76,9 +96,9 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
             '先正常完成小说正文。若本轮产生值得长期保存的新事件、人物经历/目标变化、关系变化、人物新获知的信息、物品转移、线索状态变化或重要状态变化，在正文最后追加一个机器数据块；没有值得保存的变化则不输出数据块。每轮最多 6 项，陈述尽量简洁，不复制长段正文。',
             '数据块必须严格为：',
             '<UNBOUND_MEMORY_V1>',
-            '{"ops":[{"op":"add_record","data":{"recordType":"event","proposition":"简洁且可核对的陈述","truthStatus":"confirmed","knowledgeStatus":"observed","visibility":"reader_known","subjectId":"林","objectId":"密道钥匙","confidence":0.8,"actorControl":"ai_authored","tags":[]}},{"op":"supersede_record","data":{"supersedes":"已有记录ID","recordType":"event","proposition":"修正后的陈述","truthStatus":"confirmed","visibility":"reader_known","confidence":0.8}},{"op":"retract_record","recordId":"已有记录ID"},{"op":"append_archive","data":{"proposition":"阶段归档","tags":[]}}]}',
+            '{"ops":[{"op":"add_record","data":{"recordType":"event","proposition":"简洁且可核对的陈述","truthStatus":"confirmed","knowledgeStatus":"observed","visibility":"reader_known","subjectId":"林","objectId":"密道钥匙","confidence":0.8,"actorControl":"ai_authored","tags":[]}},{"op":"add_record","data":{"recordType":"state","proposition":"林对掌柜的态度从信任转为戒备","stateLayer":"adaptive","stateKey":"对掌柜的态度","stateValue":"开始戒备掌柜，但尚未决定是否翻脸","truthStatus":"confirmed","knowledgeStatus":"observed","visibility":"author_only","subjectId":"林","confidence":0.85}},{"op":"supersede_record","data":{"supersedes":"已有状态记录ID","recordType":"state","proposition":"林对掌柜的态度进一步变化","stateLayer":"adaptive","stateKey":"对掌柜的态度","stateValue":"已不再信任掌柜，开始暗中调查","truthStatus":"confirmed","knowledgeStatus":"observed","visibility":"author_only","subjectId":"林","confidence":0.9}},{"op":"retract_record","recordId":"已有记录ID"},{"op":"append_archive","data":{"proposition":"阶段归档","tags":[]}}]}',
             '</UNBOUND_MEMORY_V1>',
-            'actorControl 可选 user_directed/ai_authored/world_autonomous/unknown：用户明确接管角色并决定的行动标为 user_directed；AI 自主写出的角色行动标为 ai_authored；场外世界自行发生的事件标为 world_autonomous；无法判断时标为 unknown。只输出合法 JSON，不要 Markdown 代码围栏。不要输出整份人物表或世界摘要，只输出本轮发生的增量。人物知道的信息用 recordType=knowledge、visibility=character_scoped，并明确 subjectId；角色推测不能标成 confirmed。修正旧记录时使用 supersede_record 并引用检索记录的 ID；确认旧记录错误且应撤销时使用 retract_record。不要删除或改写聊天原文。',
+            'actorControl 可选 user_directed/ai_authored/world_autonomous/unknown：用户明确接管角色并决定的行动标为 user_directed；AI 自主写出的角色行动标为 ai_authored；场外世界自行发生的事件标为 world_autonomous；无法判断时标为 unknown。只输出合法 JSON，不要 Markdown 代码围栏。不要输出整份人物表或世界摘要，只输出本轮发生的增量。人物知道的信息用 recordType=knowledge、visibility=character_scoped，并明确 subjectId；人物状态用 recordType=state，必须填写 subjectId、stateLayer（stable/adaptive/context）、stateKey 和自然语言 stateValue。stable 只记录长期稳定的性格底色/价值观，除非有持续且强烈的经历证据，不要轻易改变；adaptive 记录关系、目标、态度、信念等逐渐变化的状态；context 记录短期情绪、压力、注意力或身体状态，可填写 expiresAt（ISO 8601）标记失效时间。状态变化应 supersede 对应旧状态记录，沿用同一逻辑状态，不要每轮重复新增；没有实质变化就不更新。不要把人物复杂心理简化成数值。角色推测不能标成 confirmed。修正旧记录时使用 supersede_record 并引用检索记录的 ID；确认旧记录错误且应撤销时使用 retract_record。不要删除或改写聊天原文。',
         );
     }
     return lines.join('\n');
