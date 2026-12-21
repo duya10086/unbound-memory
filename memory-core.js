@@ -120,7 +120,7 @@ export function applyOperations(db, chatId, operations, context = {}) {
                     const prior = db.records[data.supersedes];
                     if (!prior) throw new Error(`superseded record not found: ${data.supersedes}`);
                     record.supersedes = prior.recordId;
-                    record.logicalId = prior.logicalId;
+                    record.logicalId = prior.logicalId ?? prior.recordId;
                 }
                 const journalResult = appendJournal(db, branchId, { ...op, data: record }, context.source ?? {});
                 if (!journalResult.duplicate) { record.seq = journalResult.seq; db.records[recordId] = record; }
