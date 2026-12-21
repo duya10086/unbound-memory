@@ -66,3 +66,13 @@ The Unbound creative toolbox reads this catalog from its resource center. Public
 ## GitHub resource center
 
 The resource center is connected to the separate public library at `https://github.com/duya10086/u-assets-7f3c2`. It reads `catalog.json`, filters preset/character resources, and downloads catalogued files. Personal uploads use a repository-scoped fine-grained token entered at runtime; the token is not saved in extension settings or browser storage. Uploads are restricted by the UI to `user-modifications/`; official resources are kept separate. Current scope does not yet perform native SillyTavern installation/import or visual version-diff review.
+
+
+## 多软件适配与酒馆导入
+
+资源中心现在通过平台适配器注册表与具体软件交互。已实现 SillyTavern 1.19.1 适配器：
+- 角色卡：调用酒馆原生 `/api/characters/import`，使用 multipart 字段 `avatar` 和 `file_type`；不传固定文件名，让酒馆自行分配名称。
+- 预设：调用 `/api/presets/save`，读取当前 API 类型并使用酒馆请求头；以带导入时间的新名称保存，不覆盖原预设，也不自动切换当前预设。
+- 当前适配器仅接受 JSON/PNG 角色卡与 JSON 预设。其他软件尚未接入，注册接口已预留。
+
+导入能力依赖酒馆当前页面会话和 1.19.1 的接口，尚待用户本机实测验收。
