@@ -19,7 +19,12 @@ export function validateCatalog(value) {
         const path = String(item.path ?? '').trim();
         if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id)) throw new Error(`第 ${index + 1} 个资源 ID 无效。`);
         if (!['character', 'preset'].includes(type)) throw new Error(`资源 ${id} 的 type 必须是 character 或 preset。`);
-        if (!path || path.startsWith('/') || path.split('/').includes('..')) throw new Error(`资源 ${id} 的文件路径无效。`);
+        const expectedFolders = type === 'preset'
+            ? ['official/presets/', 'user-modifications/presets/']
+            : ['official/characters/', 'user-modifications/characters/'];
+        if (!path || path.startsWith('/') || path.split('/').includes('..') || !expectedFolders.some(prefix => path.startsWith(prefix))) {
+            throw new Error(`资源 ${id} 的文件路径无效或与资源类型不匹配。`);
+        }
         if (seen.has(id)) throw new Error(`资源 ID 重复：${id}`);
         seen.add(id);
         return {
@@ -30,6 +35,7 @@ export function validateCatalog(value) {
             baseVersion: item.baseVersion == null ? null : String(item.baseVersion),
             updatedAt: item.updatedAt == null ? null : String(item.updatedAt),
             sha256: item.sha256 == null ? null : String(item.sha256),
+            tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
             preview: item.preview == null ? null : String(item.preview),
         };
     });
