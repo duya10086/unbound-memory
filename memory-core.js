@@ -193,6 +193,7 @@ function getRecordTokens(record) {
 }
 export function rebuildStateIndex(db, chatId, branchId = db.activeBranchId) {
     assertSession(db, chatId);
+    // Retraction markers are branch-local and must be evaluated with visible versions only.
     const visibleRecords = Object.values(db.records).filter(record => visibleAtBranch(db, record, branchId));
     const retracted = new Set(visibleRecords.filter(record => record.retracted && record.retracts).map(record => record.retracts));
     const latest = new Map();
