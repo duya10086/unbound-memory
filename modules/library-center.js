@@ -1,4 +1,8 @@
 import { fetchLibraryCatalog, downloadLibraryResource } from '../resources/github-library.js';
+import { registerPlatformAdapter, getPlatformAdapter } from '../adapters/registry.js';
+import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
+
+registerPlatformAdapter(createSillyTavernAdapter());
 
 const DEFAULT_REPOSITORY = 'https://github.com/duya10086/u-assets-7f3c2';
 const DEFAULT_BRANCH = 'main';
@@ -145,7 +149,41 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
                     download.textContent = previous;
                 }
             });
-            actions.append(download);
+            const importButton = element('button', 'ubt-resource-import', '导入酒馆');
+            importButton.type = 'button';
+            importButton.addEventListener('click', async () => {
+                importButton.disabled = true;
+                const previous = importButton.textContent;
+                importButton.textContent = '导入中…';
+                try {
+                    const response = await downloadLibraryResource(repository, resource, { branch });
+                    const blob = await response.blob();
+                    if (resource.sha256) {
+                        const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+                        const actual = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+                        if (actual.toLowerCase() !== resource.sha256.toLowerCase()) {
+                            throw new Error('SHA-256 校验失败，已取消导入。');
+                        }
+                    }
+                    const filename = safeFilename(resource);
+                    const file = new File([blob], filename, { type: resource.format === 'png' ? 'image/png' : 'application/json' });
+                    const adapter = getPlatformAdapter('sillytavern-1.19.1');
+                    if (!adapter) throw new Error('酒馆适配器未加载。');
+                    if (resource.type === 'character') {
+                        const result = await adapter.importCharacter(file);
+                        status.textContent = '已导入酒馆角色卡：' + result.fileName;
+                    } else {
+                        const result = await adapter.importPreset(file, { name: resource.name });
+                        status.textContent = '已导入酒馆预设：' + result.name + '（' + result.apiId + '，未切换当前预设）';
+                    }
+                } catch (error) {
+                    status.textContent = '导入失败：' + error.message;
+                } finally {
+                    importButton.disabled = false;
+                    importButton.textContent = previous;
+                }
+            });
+            actions.append(download, importButton);
             card.append(top, description, meta, actions);
             list.append(card);
         }
