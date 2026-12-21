@@ -144,3 +144,45 @@ test('superseding a legacy record without logicalId preserves its logical identi
     assert.equal(db.records[latestId].logicalId, oldId);
     assert.deepEqual(retrieve(db, 'chat-1', 'legacy', { audience: 'author', topK: 20 }).map(record => record.recordId), [latestId]);
 });
+
+test('non-state operations do not rebuild the live state index', () => {
+    const db = createDatabase('chat-1');
+    addRecord(db, 'chat-1', {
+        recordType: 'state', logicalId: 'state-x', proposition: '角色状态',
+        stateLayer: 'adaptive', stateKey: '态度', stateValue: '信任',
+        truthStatus: 'confirmed', visibility: 'author_only', subjectId: '林',
+    });
+    const cachedIndex = db.stateIndex;
+    const cachedBranch = db.stateIndexBranchId;
+
+    addRecord(db, 'chat-1', {
+        recordType: 'event', proposition: '一件新事件',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+
+    assert.equal(db.stateIndex, cachedIndex);
+    assert.equal(db.stateIndexBranchId, cachedBranch);
+    assert.equal(getLiveState(db, 'chat-1').length, 1);
+});
+
+test('state supersession and retraction still rebuild the live state index', () => {
+    const db = createDatabase('chat-1');
+    const oldId = addRecord(db, 'chat-1', {
+        recordType: 'state', logicalId: 'state-x', proposition: '旧状态',
+        stateLayer: 'adaptive', stateKey: '态度', stateValue: '信任',
+        truthStatus: 'confirmed', visibility: 'author_only', subjectId: '林',
+    });
+    const oldIndex = db.stateIndex;
+    const latestId = supersedeRecord(db, 'chat-1', oldId, {
+        recordType: 'state', proposition: '新状态',
+        stateLayer: 'adaptive', stateKey: '态度', stateValue: '戒备',
+        truthStatus: 'confirmed', visibility: 'author_only', subjectId: '林',
+    });
+    assert.notEqual(db.stateIndex, oldIndex);
+    assert.equal(getLiveState(db, 'chat-1')[0].stateValue, '戒备');
+
+    const latestIndex = db.stateIndex;
+    retractRecord(db, 'chat-1', latestId);
+    assert.notEqual(db.stateIndex, latestIndex);
+    assert.deepEqual(getLiveState(db, 'chat-1'), []);
+});

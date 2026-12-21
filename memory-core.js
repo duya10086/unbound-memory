@@ -95,6 +95,7 @@ export function applyOperations(db, chatId, operations, context = {}) {
     const branchId = context.branchId ?? db.activeBranchId;
     if (!db.branches[branchId]) throw new Error(`unknown branch: ${branchId}`);
     const results = [];
+    let stateIndexDirty = false;
     for (const op of operations) {
         if (!op || typeof op.op !== 'string') { results.push({ ok: false, error: 'invalid operation' }); continue; }
         try {
@@ -116,20 +117,27 @@ export function applyOperations(db, chatId, operations, context = {}) {
                     createdAt: now(),
                     retracted: false,
                 };
+                let affectsStateIndex = data.recordType === 'state';
                 if (op.op === 'supersede_record') {
                     const prior = db.records[data.supersedes];
                     if (!prior) throw new Error(`superseded record not found: ${data.supersedes}`);
                     record.supersedes = prior.recordId;
                     record.logicalId = prior.logicalId ?? prior.recordId;
+                    affectsStateIndex ||= prior.recordType === 'state';
                 }
                 const journalResult = appendJournal(db, branchId, { ...op, data: record }, context.source ?? {});
-                if (!journalResult.duplicate) { record.seq = journalResult.seq; db.records[recordId] = record; }
+                if (!journalResult.duplicate) {
+                    record.seq = journalResult.seq;
+                    db.records[recordId] = record;
+                    if (affectsStateIndex) stateIndexDirty = true;
+                }
                 results.push({ ok: true, ...journalResult, recordId });
             } else if (op.op === 'retract_record') {
                 const target = db.records[op.recordId];
                 if (!target) throw new Error(`record not found: ${op.recordId}`);
                 const journalResult = appendJournal(db, branchId, op, context.source ?? {});
                 if (!journalResult.duplicate) {
+                    if (target.recordType === 'state') stateIndexDirty = true;
                     const tombstoneId = id('retract');
                     db.records[tombstoneId] = {
                         recordId: tombstoneId, logicalId: target.logicalId, recordType: target.recordType,
@@ -153,7 +161,10 @@ export function applyOperations(db, chatId, operations, context = {}) {
             results.push({ ok: false, error: error.message, operation: op.op });
         }
     }
-    rebuildStateIndex(db, chatId, branchId);
+    // Most memory commits add events, knowledge, goals, or archives. They do not
+    // affect the live state projection, so avoid rescanning every record for them.
+    // Still rebuild when the requested branch differs from the cached projection.
+    if (stateIndexDirty || db.stateIndexBranchId !== branchId) rebuildStateIndex(db, chatId, branchId);
     return results;
 }
 
