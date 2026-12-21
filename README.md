@@ -57,3 +57,7 @@ npm run check
 - 角色卡 PNG 的压缩 iTXt 元数据及其他非标准扩展字段仍需补充测试。
 - 预设存在不同版本和第三方扩展结构，解析器必须保留未知字段，不能假定所有预设都采用同一格式。
 - 尚未完成用户本机 SillyTavern 1.19.1 实机验收；CI 通过不等于安装验收。
+
+## Plugin integration
+
+The Unbound creative toolbox reads this catalog from its resource center. Public browsing and downloading require no token. Uploading personal variants uses a GitHub fine-grained personal access token limited to this repository with Contents read/write permission. The plugin keeps the token in page memory only and writes uploads exclusively under `user-modifications/`.
