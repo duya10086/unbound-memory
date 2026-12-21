@@ -1,10 +1,10 @@
 {
-  "name": "unbound-memory-extension",
-  "version": "0.2.3-beta",
+  "name": "unbound-creative-toolbox",
+  "version": "0.3.0-beta",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "check": "node --check index.js && node --check memory-core.js && node --check protocol.js && node --check snapshot-chain.js && node -e \"JSON.parse(require('fs').readFileSync('manifest.json','utf8'))\""
+    "check": "node --check index.js && node --check memory-core.js && node --check protocol.js && node --check snapshot-chain.js && node --check core/module-manager.js && node --check resources/github-library.js && node --check modules/presets/parser.js && node --check modules/characters/parser.js && node -e \"JSON.parse(require('fs').readFileSync('manifest.json','utf8'))\""
   }
 }
