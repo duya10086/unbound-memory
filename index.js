@@ -5,7 +5,7 @@ import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snap
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
-const CURRENT_VERSION = '0.2.3-beta';
+const CURRENT_VERSION = '0.3.0-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
 const UPDATE_ARCHIVE_URL = 'https://github.com/duya10086/unbound-memory/archive/refs/heads/main.zip';
@@ -632,7 +632,7 @@ function mountPanel() {
     root.className = 'inline-drawer';
     root.innerHTML = `
       <div class="inline-drawer-toggle inline-drawer-header">
-        <b>无界·独立记忆插件（Beta）</b>
+        <b>无界·创作工具箱（Beta）</b>
         <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
       </div>
       <div class="inline-drawer-content ubm-drawer-content">
@@ -640,7 +640,7 @@ function mountPanel() {
           <div id="ubm-status" data-state="good"></div>
           <section class="ubm-update-section" aria-label="插件更新">
             <div class="ubm-update-heading">插件版本</div>
-            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.2.3-beta。通过 GitHub API 检查版本；更新包以 ZIP 方式下载。</div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.3.0-beta。通过 GitHub API 检查版本；更新包以 ZIP 方式下载。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
               <a id="ubm-install-update" href="#" target="_blank" rel="noopener" hidden>下载更新 ZIP</a>
