@@ -636,6 +636,34 @@ function mountPanel() {
         <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
       </div>
       <div class="inline-drawer-content ubm-drawer-content">
+        <div class="ubt-hero">
+          <div class="ubt-brand-mark" aria-hidden="true">U</div>
+          <div class="ubt-hero-copy">
+            <div class="ubt-eyebrow">UNBOUND CREATIVE TOOLBOX</div>
+            <div class="ubt-hero-title">无界 · 创作工具箱</div>
+            <div class="ubt-hero-subtitle">记忆、角色卡与预设，统一管理的创作工作台</div>
+          </div>
+          <div class="ubt-version">BETA <span>0.3.0</span></div>
+        </div>
+        <div class="ubt-module-grid" aria-label="功能模块">
+          <div class="ubt-module-tile ubt-module-active">
+            <div class="ubt-module-icon">◈</div><div class="ubt-module-name">记忆引擎</div>
+            <div class="ubt-module-desc">会话记忆 · 检索 · 继承</div><span class="ubt-module-state">运行中</span>
+          </div>
+          <div class="ubt-module-tile">
+            <div class="ubt-module-icon">▤</div><div class="ubt-module-name">预设管理</div>
+            <div class="ubt-module-desc">解析器基础已建立</div><span class="ubt-module-state ubt-state-building">接入中</span>
+          </div>
+          <div class="ubt-module-tile">
+            <div class="ubt-module-icon">▧</div><div class="ubt-module-name">角色卡管理</div>
+            <div class="ubt-module-desc">PNG / JSON 解析基础已建立</div><span class="ubt-module-state ubt-state-building">接入中</span>
+          </div>
+          <div class="ubt-module-tile">
+            <div class="ubt-module-icon">⌘</div><div class="ubt-module-name">GitHub 资源中心</div>
+            <div class="ubt-module-desc">正式版与个人修改版分离</div><span class="ubt-module-state ubt-state-planned">待接入</span>
+          </div>
+        </div>
+        <div class="ubt-section-caption"><span>工作区</span><span>MEMORY WORKSPACE</span></div>
         <section id="ubm-panel">
           <div id="ubm-status" data-state="good"></div>
           <section class="ubm-update-section" aria-label="插件更新">
