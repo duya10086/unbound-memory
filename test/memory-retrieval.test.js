@@ -40,3 +40,25 @@ test('retrieval continues to enforce character-scoped visibility', () => {
     const visible = retrieve(db, 'visibility-test', '密信 北门', { audience: 'character', povCharacterId: 'character-a' });
     assert.equal(visible.some(x => x.recordId === scoped), true);
 });
+
+test('legacy records without seq use journal sequence for fork visibility', () => {
+    const db = createDatabase('legacy-sequence-test');
+    const beforeFork = add(db, 'legacy-sequence-test', {
+        recordType: 'event', proposition: '分支创建前的旧城事件', visibility: 'reader_known',
+    });
+    delete db.records[beforeFork].seq;
+
+    forkBranch(db, 'legacy-sequence-test', 'alternate');
+    db.activeBranchId = 'main';
+    const afterFork = add(db, 'legacy-sequence-test', {
+        recordType: 'event', proposition: '分支创建后的新港事件', visibility: 'reader_known',
+    });
+    delete db.records[afterFork].seq;
+
+    const branchResults = retrieve(db, 'legacy-sequence-test', '', {
+        branchId: 'alternate', topK: 20,
+    });
+    const ids = new Set(branchResults.map(record => record.recordId));
+    assert.equal(ids.has(beforeFork), true);
+    assert.equal(ids.has(afterFork), false);
+});
