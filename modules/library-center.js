@@ -1,4 +1,4 @@
-import { fetchLibraryCatalog, downloadLibraryResource } from '../resources/github-library.js';
+import { fetchLibraryCatalog, downloadLibraryResource, validateCatalog, parseRepositoryInput } from '../resources/github-library.js';
 import { registerPlatformAdapter, getPlatformAdapter } from '../adapters/registry.js';
 import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
 
@@ -259,7 +259,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         const id = slug + '-' + Date.now().toString(36);
         const directory = type === 'preset' ? 'presets' : 'characters';
         const path = 'user-modifications/' + directory + '/' + id + '-v' + version + '.' + extension;
-        const apiRoot = 'https://api.github.com/repos/' + repository.split('/').map(encodeURIComponent).join('/');
+        const apiRoot = 'https://api.github.com/repos/' + parseRepositoryInput(repository).fullName;
         const encoded = bytesToBase64(bytes);
 
         await githubRequest(apiRoot + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), 'PUT', {
