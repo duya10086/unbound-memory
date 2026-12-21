@@ -51,3 +51,13 @@ Current version: **0.3.0-beta**
 - Upload token is runtime-only; recommend a fine-grained PAT limited to this repository with Contents read/write.
 - Not yet implemented: native SillyTavern preset/character import, editing/revision comparison UI, and full browser-side verification against the resource SHA-256 field.
 - Public GitHub repo remains discoverable in principle; low-profile naming/metadata only reduces casual discovery.
+
+
+## 本轮新增：平台适配与原生导入
+
+- 新增平台适配器注册表，资源中心不再直接绑定某一个宿主软件的导入逻辑。
+- 新增 SillyTavern 1.19.1 适配器：角色卡使用 multipart 原生导入接口；预设使用原生保存接口。
+- 资源卡片增加“导入酒馆”操作，导入前仍执行 SHA-256 校验。
+- 角色卡导入不指定既有文件名；预设以带时间戳的新名称保存，避免覆盖和自动切换。
+- 另一个用户正在使用的软件尚未确认准确名称，暂不伪造专用适配；后续按同一适配器契约接入。
+- 以上通过自动化单元测试覆盖协议调用；尚未在用户本机 SillyTavern 1.19.1 实测。
