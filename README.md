@@ -10,7 +10,7 @@
 - **资源中心**：通过独立 GitHub 资源仓库分发正式版与个人修改版。
 - **叙事模块**：预留为未来独立模块，不与记忆引擎耦合。
 
-## 当前开发基础（0.3.0-beta）
+## 当前开发基础（0.4.0-beta）
 
 本轮已加入：
 - 独立模块生命周期管理器，模块启动失败互相隔离。
@@ -20,7 +20,7 @@
 - 对应自动化测试。
 - 管理页面基础视觉升级：分层背景、卡片层次、聚焦状态、交互反馈和响应式控件。
 
-**注意：上述资源管理和解析目前是底层基础，不代表完整的资源中心 UI、GitHub 上传、酒馆自动安装流程已经完成。** 后续会逐步接通并进行 SillyTavern 1.19.1 实机验证。
+**当前边界：** 资源中心 UI、GitHub 个人修改版上传和酒馆原生导入入口已经接通；但尚未完成完整版本差异界面、独立模块启停和用户本机 SillyTavern 1.19.1 实机验收。
 
 ## GitHub 资源仓库规范（规划）
 
@@ -53,7 +53,7 @@ npm run check
 ## 已知边界
 
 - 记忆注入当前仍接入 Chat Completion 的 `CHAT_COMPLETION_PROMPT_READY`；Text Completion 等路径尚未覆盖。
-- GitHub 公共读取不需要登录；写入授权方案尚待资源中心接入，不能把 ChatGPT 的 GitHub 连接误当成酒馆浏览器里的授权。
+- GitHub 公共读取不需要登录；上传个人修改版需要在资源中心运行时输入仅限资源仓库 Contents 读写权限的 Fine-grained PAT，不能把 ChatGPT 的 GitHub 连接误当成酒馆浏览器里的授权。
 - 角色卡 PNG 的压缩 iTXt 元数据及其他非标准扩展字段仍需补充测试。
 - 预设存在不同版本和第三方扩展结构，解析器必须保留未知字段，不能假定所有预设都采用同一格式。
 - 尚未完成用户本机 SillyTavern 1.19.1 实机验收；CI 通过不等于安装验收。
@@ -65,7 +65,7 @@ The Unbound creative toolbox reads this catalog from its resource center. Public
 
 ## GitHub resource center
 
-The resource center is connected to the separate public library at `https://github.com/duya10086/u-assets-7f3c2`. It reads `catalog.json`, filters preset/character resources, and downloads catalogued files. Personal uploads use a repository-scoped fine-grained token entered at runtime; the token is not saved in extension settings or browser storage. Uploads are restricted by the UI to `user-modifications/`; official resources are kept separate. Current scope does not yet perform native SillyTavern installation/import or visual version-diff review.
+The resource center is connected to the separate public library at `https://github.com/duya10086/u-assets-7f3c2`. It reads `catalog.json`, filters preset/character resources, downloads files with SHA-256 verification, and supports personal uploads under `user-modifications/` using a repository-scoped fine-grained token entered at runtime. Native SillyTavern import actions are available through the 1.19.1 adapter. Visual version-diff review and live host acceptance remain outstanding.
 
 
 ## 多软件适配与酒馆导入
