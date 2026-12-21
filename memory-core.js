@@ -168,16 +168,29 @@ function branchPath(db, branchId) {
     return path;
 }
 
-function visibleAtBranch(db, record, branchId) {
-    const path = branchPath(db, branchId);
+function visibleAtBranchPath(db, record, path, journalSeqByRecord = null) {
     const own = path.findIndex(x => x.id === record.branchId);
     if (own < 0) return false;
     if (own === path.length - 1) return true;
     const child = path[own + 1];
-    const sourceSeq = record.seq ?? db.journal.find(x => x.operation?.data?.recordId === record.recordId)?.seq ?? 0;
+    const sourceSeq = record.seq ?? journalSeqByRecord?.get(record.recordId) ?? 0;
     return sourceSeq <= child.forkSequence;
 }
 
+function visibleAtBranch(db, record, branchId) {
+    return visibleAtBranchPath(db, record, branchPath(db, branchId));
+}
+
+// Runtime-only token cache; persisted database format remains unchanged.
+const recordTokenCache = new WeakMap();
+function getRecordTokens(record) {
+    const text = [record.proposition, record.tags?.join(' '), record.subjectId, record.objectId].join(' ');
+    const cached = recordTokenCache.get(record);
+    if (cached?.text === text) return cached.tokens;
+    const tokens = tokenize(text);
+    recordTokenCache.set(record, { text, tokens });
+    return tokens;
+}
 export function rebuildStateIndex(db, chatId, branchId = db.activeBranchId) {
     assertSession(db, chatId);
     const retracted = new Set(Object.values(db.records).filter(r => r.retracted).map(r => r.retracts));
@@ -282,10 +295,20 @@ export function retrieve(db, chatId, query, options = {}) {
     const povCharacterId = options.povCharacterId ?? null;
     const topK = Math.max(1, Math.min(options.topK ?? 12, 100));
     const terms = new Set(tokenize(query));
-    const retracted = new Set(Object.values(db.records).filter(r => r.retracted).map(r => r.retracts));
+    const path = branchPath(db, branchId);
+    const journalSeqByRecord = new Map();
+    // Build the legacy/import fallback once, not once per record.
+    for (const entry of db.journal) {
+        const recordId = entry.operation?.data?.recordId;
+        if (recordId && !journalSeqByRecord.has(recordId)) journalSeqByRecord.set(recordId, entry.seq);
+    }
+    const retracted = new Set();
+    for (const record of Object.values(db.records)) {
+        if (record.retracted && record.retracts) retracted.add(record.retracts);
+    }
     const latest = new Map();
     for (const record of Object.values(db.records)) {
-        if (!visibleAtBranch(db, record, branchId)) continue;
+        if (!visibleAtBranchPath(db, record, path, journalSeqByRecord)) continue;
         if (record.retracted || retracted.has(record.recordId)) continue;
         if (record.visibility === 'system_only') continue;
         if (audience !== 'author' && record.visibility === 'author_only') continue;
@@ -293,11 +316,13 @@ export function retrieve(db, chatId, query, options = {}) {
         const previous = latest.get(record.logicalId);
         if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(record.logicalId, record);
     }
+    const entityIds = options.entityIds ?? [];
+    const recordTypes = options.recordTypes ?? [];
     const ranked = [...latest.values()].map(record => {
-        const haystack = tokenize([record.proposition, record.tags?.join(' '), record.subjectId, record.objectId].join(' '));
+        const haystack = getRecordTokens(record);
         const overlap = haystack.reduce((n, term) => n + (terms.has(term) ? 1 : 0), 0);
-        const exactSubject = options.entityIds?.includes(record.subjectId) || options.entityIds?.includes(record.objectId) ? 4 : 0;
-        const typeBoost = options.recordTypes?.includes(record.recordType) ? 2 : 0;
+        const exactSubject = entityIds.includes(record.subjectId) || entityIds.includes(record.objectId) ? 4 : 0;
+        const typeBoost = recordTypes.includes(record.recordType) ? 2 : 0;
         const recency = Math.max(0, 1 - (Date.now() - Date.parse(record.createdAt ?? now())) / (1000 * 60 * 60 * 24 * 30));
         return { record, score: overlap + exactSubject + typeBoost + recency * 0.25 };
     }).filter(x => x.score > 0 || terms.size === 0)
@@ -305,7 +330,6 @@ export function retrieve(db, chatId, query, options = {}) {
       .slice(0, topK);
     return ranked.map(x => ({ ...x.record, retrievalScore: Number(x.score.toFixed(3)) }));
 }
-
 export function makeSnapshot(db, chatId, label = '手动快照') {
     assertSession(db, chatId);
     const snapshot = {
