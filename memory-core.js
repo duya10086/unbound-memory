@@ -138,12 +138,14 @@ export function validateDatabaseForImport(db) {
             throw new Error('导入数据库包含身份或序列不匹配的记忆记录');
         }
     }
-    for (const entry of [...db.ledger, ...db.journal]) {
+    const validateHistoryEntry = entry => {
         if (!entry || !Number.isSafeInteger(entry.seq) || entry.seq < 1 ||
             entry.seq > db.sequence || !branchIds.has(entry.branchId)) {
             throw new Error('导入数据库包含无效的历史或操作记录');
         }
-    }
+    };
+    for (const entry of db.ledger) validateHistoryEntry(entry);
+    for (const entry of db.journal) validateHistoryEntry(entry);
     return true;
 }
 
