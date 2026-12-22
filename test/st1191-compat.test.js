@@ -110,3 +110,12 @@ test('memory module disable and plugin deactivation flush queued persistence fir
     assert.match(entry, /if \(!nextEnabled && moduleId === 'memory-engine'\) await saveCoordinator\.flush\(\)/);
     assert.match(entry, /export async function deactivate\(\) \{\s*try \{ await saveCoordinator\.flush\(\); \}/);
 });
+
+
+test('deactivation invalidates stale async work and drains active host event handlers', () => {
+    assert.match(entry, /createLifecycleGuard/);
+    assert.match(entry, /eventTasks\.track\(\(\) => handler\(\.\.\.args\)\)/);
+    assert.match(entry, /await eventTasks\.flush\(\)/);
+    assert.match(entry, /lifecycle\.deactivate\(\);\s*loadSerial\+\+/);
+    assert.match(entry, /loadCurrentChat\(force = false, expectedGeneration = lifecycle\.capture\(\)\)/);
+});
