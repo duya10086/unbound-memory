@@ -13,21 +13,30 @@ function isExpired(record, now) {
 export function projectCharacterStates(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
-    const retracted = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
-    const latest = new Map();
-
-    for (const record of all) {
-        if (!record || record.retracted) continue;
-        const key = record.logicalId ?? record.recordId;
-        if (!key) continue;
-        const previous = latest.get(key);
-        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
+    let currentRecords;
+    let retracted;
+    if (options.currentProjection === true) {
+        // getLiveStateView() already resolves branch visibility, logical versions,
+        // and retractions. Avoid rebuilding those indexes for the prompt path.
+        currentRecords = all;
+        retracted = null;
+    } else {
+        retracted = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
+        const latest = new Map();
+        for (const record of all) {
+            if (!record || record.retracted) continue;
+            const key = record.logicalId ?? record.recordId;
+            if (!key) continue;
+            const previous = latest.get(key);
+            if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
+        }
+        currentRecords = [...latest.values()];
     }
 
     const characters = new Map();
-    for (const record of latest.values()) {
+    for (const record of currentRecords) {
         // Supersession replaces the logical record globally, even when its type changes.
-        if (record.recordType !== 'state' || retracted.has(record.recordId) || record.visibility === 'system_only' || isExpired(record, now)) continue;
+        if (record.recordType !== 'state' || (retracted?.has(record.recordId)) || record.visibility === 'system_only' || isExpired(record, now)) continue;
         const characterId = typeof record.subjectId === 'string' && record.subjectId.trim()
             ? record.subjectId.trim()
             : '未归属人物';
