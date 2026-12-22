@@ -86,3 +86,75 @@ test('an add_record of another type using a live state logical ID refreshes the 
     });
     assert.deepEqual(getLiveState(db, db.chatId), []);
 });
+
+
+test('record lifecycle rejects mutations of records outside the active branch lineage', () => {
+    const db = createDatabase('chat-record-lifecycle-a');
+    forkBranch(db, db.chatId, 'branch-a', '分支 A');
+    const created = add(db, db.chatId, {
+        recordType: 'relation', proposition: '只存在于分支 A 的关系',
+        subjectId: '林', objectId: '苏', visibility: 'author_only',
+    });
+    db.activeBranchId = 'main';
+    forkBranch(db, db.chatId, 'branch-b', '分支 B');
+    const supersede = applyOperations(db, db.chatId, [{
+        op: 'supersede_record',
+        data: { recordType: 'relation', supersedes: created.recordId, proposition: '跨分支修改', subjectId: '林', objectId: '苏' },
+    }]);
+    const retract = applyOperations(db, db.chatId, [{ op: 'retract_record', recordId: created.recordId }]);
+    assert.equal(supersede[0].ok, false);
+    assert.match(supersede[0].error, /outside the active branch lineage/);
+    assert.equal(retract[0].ok, false);
+    assert.match(retract[0].error, /outside the active branch lineage/);
+    assert.equal(db.records[created.recordId].proposition, '只存在于分支 A 的关系');
+});
+
+test('record lifecycle rejects superseding a stale logical version', () => {
+    const db = createDatabase('chat-record-lifecycle-b');
+    const first = add(db, db.chatId, state('初始状态'));
+    const second = add(db, db.chatId, state('更新状态', { supersedes: first.recordId }), 'supersede_record');
+    const stale = applyOperations(db, db.chatId, [{
+        op: 'supersede_record',
+        data: { ...state('从旧版本错误回滚'), supersedes: first.recordId },
+    }]);
+    assert.equal(stale[0].ok, false);
+    assert.match(stale[0].error, /stale or retracted/);
+    assert.equal(getLiveState(db, db.chatId)[0].recordId, second.recordId);
+});
+
+test('record lifecycle prevents record ID reuse from overwriting provenance history', () => {
+    const db = createDatabase('chat-record-lifecycle-c');
+    const first = add(db, db.chatId, { recordType: 'event', recordId: 'stable-id', proposition: '原始事件' });
+    const duplicate = applyOperations(db, db.chatId, [{
+        op: 'add_record',
+        data: { recordType: 'event', recordId: 'stable-id', proposition: '覆盖后的事件' },
+    }]);
+    assert.equal(first.ok, true);
+    assert.equal(duplicate[0].ok, false);
+    assert.match(duplicate[0].error, /record ID already exists/);
+    assert.equal(db.records['stable-id'].proposition, '原始事件');
+});
+
+test('record lifecycle keeps operation ID retries idempotent before record ID collision checks', () => {
+    const db = createDatabase('chat-record-lifecycle-d');
+    const operation = {
+        op: 'add_record', opId: 'stable-op',
+        data: { recordType: 'event', recordId: 'stable-id', proposition: '唯一事件' },
+    };
+    const first = applyOperations(db, db.chatId, [operation]);
+    const retry = applyOperations(db, db.chatId, [operation]);
+    assert.equal(first[0].ok, true);
+    assert.equal(retry[0].ok, true);
+    assert.equal(retry[0].duplicate, true);
+    assert.equal(Object.keys(db.records).length, 1);
+});
+
+test('record lifecycle rejects duplicate retraction in the same branch lineage', () => {
+    const db = createDatabase('chat-record-lifecycle-e');
+    const record = add(db, db.chatId, state('待撤销状态'));
+    const first = applyOperations(db, db.chatId, [{ op: 'retract_record', recordId: record.recordId }]);
+    const second = applyOperations(db, db.chatId, [{ op: 'retract_record', recordId: record.recordId }]);
+    assert.equal(first[0].ok, true);
+    assert.equal(second[0].ok, false);
+    assert.match(second[0].error, /already retracted/);
+});
