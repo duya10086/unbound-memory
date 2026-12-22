@@ -123,13 +123,23 @@ export function validateDatabaseForImport(db) {
             (branch.parentId != null && !branchIds.has(branch.parentId))) {
             throw new Error('导入数据库包含无效分支');
         }
-        const seen = new Set([key]);
-        let parentId = branch.parentId;
-        while (parentId) {
-            if (seen.has(parentId)) throw new Error('导入数据库分支关系存在循环');
-            seen.add(parentId);
-            parentId = db.branches[parentId]?.parentId ?? null;
+    }
+    // Each branch has at most one parent. A three-state iterative walk checks
+    // the whole ancestry graph in O(branches) time without recursive stack risk.
+    const branchVisitState = new Map();
+    for (const branchId of branchIds) {
+        if (branchVisitState.get(branchId) === 2) continue;
+        const path = [];
+        let currentId = branchId;
+        while (currentId) {
+            const state = branchVisitState.get(currentId) ?? 0;
+            if (state === 1) throw new Error('导入数据库分支关系存在循环');
+            if (state === 2) break;
+            branchVisitState.set(currentId, 1);
+            path.push(currentId);
+            currentId = db.branches[currentId].parentId ?? null;
         }
+        for (const visitedId of path) branchVisitState.set(visitedId, 2);
     }
     for (const [key, record] of Object.entries(db.records)) {
         if (!record || record.recordId !== key || typeof record.chatId !== 'string' || !record.chatId ||
