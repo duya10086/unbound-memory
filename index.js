@@ -6,6 +6,7 @@ import { searchChatMessages } from './modules/history-search.js';
 import { assertChatScope } from './core/session-guard.js';
 import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentMessageSnapshot, matchesCurrentSource, withoutInvalidatedRecords } from './modules/source-invalidation.js';
 import { buildProjectionContextRecords, createProjectionContextIndex } from './modules/projection-context.js';
+import { getFailedOrphanOperations, prepareOrphanOperations } from './modules/orphan-recovery.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -1051,21 +1052,60 @@ async function applyOrphan(key, orphan) {
             throw new Error('暂存增量的原始消息或 swipe 已变化；请保留暂存内容并重新核对，不能自动恢复旧来源');
         }
         const ref = sourceRef(orphan.messageIndex, orphan.swipeId, orphan.contentHash);
-        const ops = attachSourceRefs(orphan.parseableOps ?? [], ref);
+        // Stable IDs make a retry safe even if the database save succeeds but
+        // updating/deleting the orphan file fails afterward.
+        const preparedOps = prepareOrphanOperations(key, orphan.parseableOps ?? []);
+        const ops = attachSourceRefs(preparedOps, ref);
         const results = ops.length ? applyOperations(db, activeChatId, ops, { source: { chatId: activeChatId, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, contentHash: orphan.contentHash } }) : [];
-        const failures = results.filter(x => !x.ok);
-        for (const block of (orphan.blocks ?? []).filter(x => !x.ok)) {
-            db.pending.push({ pendingId: randomId('pending'), reason: `暂存增量解析失败：${block.error}`, raw: block.raw, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, createdAt: isoNow(), status: 'needs_review' });
+        const failedOps = getFailedOrphanOperations(ops, results);
+        const failures = results.map((result, index) => ({ ...result, operationData: result?.ok ? undefined : ops[index] })).filter(x => !x.ok);
+        const remainingBlocks = (orphan.blocks ?? []).filter(x => !x.ok);
+        const pendingId = `orphan-recovery:${key}`;
+        const existingPending = db.pending.find(item => item.pendingId === pendingId);
+        if (failures.length) {
+            const pendingItem = {
+                pendingId,
+                reason: '暂存增量应用失败；失败操作仍保留在暂存区，可修复后重试',
+                detail: failures,
+                messageIndex: orphan.messageIndex,
+                swipeId: orphan.swipeId,
+                createdAt: existingPending?.createdAt ?? isoNow(),
+                status: 'needs_review',
+            };
+            if (existingPending) Object.assign(existingPending, pendingItem);
+            else db.pending.push(pendingItem);
+        } else {
+            db.pending = db.pending.filter(item => item.pendingId !== pendingId);
         }
-        if (failures.length) db.pending.push({ pendingId: randomId('pending'), reason: '暂存增量应用失败', detail: failures, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, createdAt: isoNow(), status: 'needs_review' });
         await queuePersist();
+
         const store = getGlobalStore();
-        await store.deleteJson({ namespace: STORE_NS, key });
-        const chatKey = (await sha256(activeChatId))?.slice(0, 24) ?? 'unknown';
-        const indexKey = `orphan-index-${chatKey}`;
-        const index = await store.getJson({ namespace: STORE_NS, key: indexKey }).catch(() => []);
-        await store.setJson({ namespace: STORE_NS, key: indexKey, value: (Array.isArray(index) ? index : []).filter(item => item !== key) });
-        setStatus(`已恢复 ${results.length - failures.length} 条记忆增量`);
+        const remainingOps = failedOps;
+        if (remainingOps.length || remainingBlocks.length) {
+            // Keep only operations that did not commit. Successfully committed
+            // operations have stable opIds, so even a stale orphan copy is safe.
+            await store.setJson({
+                namespace: STORE_NS,
+                key,
+                value: {
+                    ...orphan,
+                    parseableOps: remainingOps,
+                    blocks: remainingBlocks,
+                    error: remainingOps.length
+                        ? `部分恢复成功；仍有 ${remainingOps.length} 条操作失败，已保留待重试`
+                        : `可解析操作已恢复；仍有 ${remainingBlocks.length} 个解析失败区块待人工处理`,
+                    lastAttemptAt: isoNow(),
+                },
+            });
+            setStatus(`恢复成功 ${ops.length - failedOps.length} 条；失败 ${failedOps.length} 条、解析异常 ${remainingBlocks.length} 块，未完成内容已保留`, failedOps.length > 0 || remainingBlocks.length > 0);
+        } else {
+            await store.deleteJson({ namespace: STORE_NS, key });
+            const chatKey = (await sha256(activeChatId))?.slice(0, 24) ?? 'unknown';
+            const indexKey = `orphan-index-${chatKey}`;
+            const index = await store.getJson({ namespace: STORE_NS, key: indexKey }).catch(() => []);
+            await store.setJson({ namespace: STORE_NS, key: indexKey, value: (Array.isArray(index) ? index : []).filter(item => item !== key) });
+            setStatus(`已恢复 ${results.length} 条记忆增量`);
+        }
         updatePanel();
     } catch (error) { setStatus(`恢复失败：${error.message}`, false); }
 }
