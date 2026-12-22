@@ -1,4 +1,4 @@
-import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getBranchVisibleRecords, rebuildStateIndex } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getBranchVisibleRecords, getBranchVisiblePending, rebuildStateIndex } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
@@ -477,8 +477,9 @@ async function onPromptReady(eventData) {
     // Source changes invalidate direct message-derived records and every record
     // that explicitly depends on them. Include superseded branch-visible records
     // when walking the dependency graph, not only the top-K retrieval result.
-    const invalidatedRecordIds = hasSourceInvalidations(db.pending)
-        ? collectInvalidatedRecordIds(getBranchVisibleRecords(db, targetChatId, db.activeBranchId), db.pending, { chatId: targetChatId })
+    const branchPending = getBranchVisiblePending(db, targetChatId, db.activeBranchId);
+    const invalidatedRecordIds = hasSourceInvalidations(branchPending)
+        ? collectInvalidatedRecordIds(getBranchVisibleRecords(db, targetChatId, db.activeBranchId), branchPending, { chatId: targetChatId })
         : new Set();
     const records = withoutInvalidatedRecords(retrievedRecords, invalidatedRecordIds);
     let historyHits = [];
@@ -498,7 +499,7 @@ async function onPromptReady(eventData) {
     }
     if (activeChatId !== targetChatId || activeHandle !== targetHandle) return;
     const liveState = withoutInvalidatedRecords(getLiveState(db, targetChatId, db.activeBranchId), invalidatedRecordIds);
-    const injection = buildMemoryInjection(records, db.pending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState });
+    const injection = buildMemoryInjection(records, branchPending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState });
     const marker = '[UNBOUND MEMORY SYSTEM v1]';
     if (eventData.chat.some(item => typeof item?.content === 'string' && item.content.includes(marker))) return;
     const systemMessage = { role: 'system', content: injection };
@@ -513,6 +514,10 @@ async function onSourceChanged(type, messageIndex = null, swipeId = null, metada
         const chatIdAtStart = activeChatId;
         await loadCurrentChat();
         if (!activeDb || (chatIdAtStart && activeChatId !== chatIdAtStart)) return;
+        // Advance the shared sequence for the source-change marker itself.
+        // This distinguishes an edit before versus after a child branch fork,
+        // even when no memory record was added between those two moments.
+        activeDb.sequence = (activeDb.sequence ?? 0) + 1;
         addPending(
             `聊天记录发生${type}变化，相关记忆及其依赖记录需要重新核对`,
             Number.isInteger(messageIndex) ? messageIndex : null,
@@ -877,10 +882,11 @@ async function editRecord(record) {
         // The manual editor carries forward the old sourceRefs unchanged. It
         // cannot prove that an invalidated record has been re-grounded in the
         // current chat, so do not let this shortcut create a fresh-looking copy.
-        if (activeDb && activeChatId && hasSourceInvalidations(activeDb.pending)) {
+        if (activeDb && activeChatId && hasSourceInvalidations(getBranchVisiblePending(activeDb, activeChatId, activeDb.activeBranchId))) {
+            const branchPending = getBranchVisiblePending(activeDb, activeChatId, activeDb.activeBranchId);
             const invalidated = collectInvalidatedRecordIds(
                 getBranchVisibleRecords(activeDb, activeChatId, activeDb.activeBranchId),
-                activeDb.pending,
+                branchPending,
                 { chatId: activeChatId },
             );
             if (invalidated.has(record.recordId)) {
