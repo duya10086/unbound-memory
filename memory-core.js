@@ -7,6 +7,19 @@ export const ACTOR_CONTROLS = new Set(['user_directed', 'ai_authored', 'world_au
 
 const now = () => new Date().toISOString();
 const clone = (v) => structuredClone(v);
+
+// Runtime-only idempotency index. The journal is append-only in normal operation;
+// array identity and length let us rebuild safely after imports/replacements or
+// direct append operations without persisting another index into the DB schema.
+const journalOperationIdCache = new WeakMap();
+function getJournalOperationIds(db) {
+    const journal = db.journal;
+    const cached = journalOperationIdCache.get(db);
+    if (cached?.journal === journal && cached.length === journal.length) return cached.ids;
+    const ids = new Set(journal.map(entry => entry?.opId).filter(value => value != null));
+    journalOperationIdCache.set(db, { journal, length: journal.length, ids });
+    return ids;
+}
 const id = (prefix = 'r') => `${prefix}_${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
 
 export function createDatabase(chatId, options = {}) {
@@ -134,9 +147,9 @@ function validateRecord(record) {
     if (record.confidence != null && (record.confidence < 0 || record.confidence > 1)) throw new TypeError('confidence must be between 0 and 1');
 }
 
-function appendJournal(db, branchId, operation, source = {}) {
+function appendJournal(db, branchId, operation, source = {}, operationIds = getJournalOperationIds(db)) {
     const opId = operation.opId ?? id('op');
-    if (db.journal.some(x => x.opId === opId)) return { duplicate: true, opId };
+    if (operationIds.has(opId)) return { duplicate: true, opId };
     const entry = {
         seq: ++db.sequence,
         opId,
@@ -146,6 +159,9 @@ function appendJournal(db, branchId, operation, source = {}) {
         createdAt: now(),
     };
     db.journal.push(entry);
+    operationIds.add(opId);
+    const cached = journalOperationIdCache.get(db);
+    if (cached?.journal === db.journal && cached.ids === operationIds) cached.length = db.journal.length;
     db.updatedAt = now();
     return { duplicate: false, opId, seq: entry.seq };
 }
@@ -157,13 +173,14 @@ export function applyOperations(db, chatId, operations, context = {}) {
     const branchId = context.branchId ?? db.activeBranchId;
     if (!db.branches[branchId]) throw new Error(`unknown branch: ${branchId}`);
     const results = [];
+    const operationIds = getJournalOperationIds(db);
     let stateIndexDirty = false;
     for (const op of operations) {
         if (!op || typeof op.op !== 'string') { results.push({ ok: false, error: 'invalid operation' }); continue; }
         try {
             // A retried operation with the same operation ID is idempotent and
             // must be recognized before checking its already-created record ID.
-            if (op.opId && db.journal.some(entry => entry.opId === op.opId)) {
+            if (op.opId && operationIds.has(op.opId)) {
                 results.push({ ok: true, duplicate: true, opId: op.opId });
                 continue;
             }
@@ -208,7 +225,7 @@ export function applyOperations(db, chatId, operations, context = {}) {
                     record.logicalId = prior.logicalId ?? prior.recordId;
                     affectsStateIndex ||= prior.recordType === 'state';
                 }
-                const journalResult = appendJournal(db, branchId, { ...op, data: record }, context.source ?? {});
+                const journalResult = appendJournal(db, branchId, { ...op, data: record }, context.source ?? {}, operationIds);
                 if (!journalResult.duplicate) {
                     record.seq = journalResult.seq;
                     db.records[recordId] = record;
@@ -225,7 +242,7 @@ export function applyOperations(db, chatId, operations, context = {}) {
                 if (visibleRecords.some(item => item.retracted && item.retracts === target.recordId)) {
                     throw new Error('record is already retracted in the active branch lineage');
                 }
-                const journalResult = appendJournal(db, branchId, op, context.source ?? {});
+                const journalResult = appendJournal(db, branchId, op, context.source ?? {}, operationIds);
                 if (!journalResult.duplicate) {
                     if (target.recordType === 'state') stateIndexDirty = true;
                     const tombstoneId = id('retract');
@@ -241,7 +258,7 @@ export function applyOperations(db, chatId, operations, context = {}) {
                 const archiveData = clone(op.data ?? {});
                 if (typeof archiveData.proposition !== 'string' || !archiveData.proposition.trim() || archiveData.proposition.length > 2000) throw new Error('archive proposition is required and must be <= 2000 characters');
                 const archive = { ...archiveData, recordId: id('archive'), logicalId: id('archive_logical'), recordType: 'archive', branchId, chatId, truthStatus: 'confirmed', visibility: 'author_only', confidence: 1, sourceRefs: context.source ? [{ chatId: context.source.chatId, messageIndex: context.source.messageIndex ?? null, swipeId: context.source.swipeId ?? null, contentHash: context.source.contentHash ?? null }] : [], createdAt: now() };
-                const journalResult = appendJournal(db, branchId, { op: 'append_archive', data: archive }, context.source ?? {});
+                const journalResult = appendJournal(db, branchId, { op: 'append_archive', data: archive }, context.source ?? {}, operationIds);
                 if (!journalResult.duplicate) { archive.seq = journalResult.seq; db.records[archive.recordId] = archive; }
                 results.push({ ok: true, ...journalResult, recordId: archive.recordId });
             } else {
