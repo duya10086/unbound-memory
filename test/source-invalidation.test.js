@@ -265,6 +265,18 @@ test('indexed swipe markers retain exact swipe and sequence behavior', () => {
     assert.deepEqual([...invalidated].sort(), ['deleted-before-marker', 'selected-old-swipe']);
 });
 
+test('incomplete swipe markers do not degrade into unknown-index deletion', () => {
+    const records = [
+        record('same-chat-source', [{ chatId: 'chat-a', messageIndex: 4, swipeId: 1 }]),
+        record('other-chat-source', [{ chatId: 'chat-b', messageIndex: 4, swipeId: 1 }]),
+    ];
+    const invalidated = collectInvalidatedRecordIds(records, [
+        { invalidatesSources: true, sourceChangeKind: 'swipe-deleted', messageIndex: null, swipeId: 1 },
+        { invalidatesSources: true, sourceChangeKind: 'swipe-selected', messageIndex: null, activeSwipeId: 2 },
+    ], { chatId: 'chat-a' });
+    assert.deepEqual([...invalidated], []);
+});
+
 test('async message processing requires the same chat, message object, swipe, and clean text', () => {
     const message = { mes: '正文', swipe_id: 2 };
     const snapshot = {
