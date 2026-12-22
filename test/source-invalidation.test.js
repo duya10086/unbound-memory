@@ -86,26 +86,30 @@ test('source invalidation pending is scoped to its branch lineage and fork seque
         { op: 'add_record', data: { recordType: 'event', proposition: 'parent evidence' } },
     ]);
     const parentRecordSeq = db.sequence;
-    forkBranch(db, 'chat-a', 'branch-before', 'fork before source edit');
+    forkBranch(db, 'chat-a', 'child-before', 'fork before source edit');
+    db.activeBranchId = 'main';
+    forkBranch(db, 'chat-a', 'edited-branch', 'branch where edit happens');
     // The marker advances sequence even if no memory record was added.
     db.sequence += 1;
     db.pending.push({
-        pendingId: 'edit-parent-after-fork',
-        branchId: 'branch-before',
+        pendingId: 'edit-after-child-fork',
+        branchId: 'edited-branch',
         invalidatesSources: true,
         invalidationSequence: db.sequence,
         messageIndex: 3,
         status: 'needs_review',
     });
-    assert.equal(getBranchVisiblePending(db, 'chat-a', 'branch-before').length, 1);
-    // A child forked before the marker must not inherit it.
-    assert.equal(getBranchVisiblePending(db, 'chat-a', 'branch-before').length, 1);
+    assert.equal(getBranchVisiblePending(db, 'chat-a', 'edited-branch').length, 1);
+    // A branch forked before the marker does not inherit a later source change.
+    assert.equal(getBranchVisiblePending(db, 'chat-a', 'child-before').length, 0);
 
-    // A sibling branch does not see a marker from branch-before.
+    // A true sibling branch does not see a marker from edited-branch.
+    db.activeBranchId = 'main';
     forkBranch(db, 'chat-a', 'sibling', 'sibling branch');
     assert.equal(getBranchVisiblePending(db, 'chat-a', 'sibling').length, 0);
 
     // A descendant forked after the marker inherits it.
+    db.activeBranchId = 'edited-branch';
     forkBranch(db, 'chat-a', 'descendant', 'descendant branch');
     assert.equal(getBranchVisiblePending(db, 'chat-a', 'descendant').length, 1);
     assert.ok(parentRecordSeq < db.sequence);
