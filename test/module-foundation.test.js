@@ -149,3 +149,64 @@ test('module manager starts independent modules with shared context and stops in
     assert.deepEqual(calls.slice(2), [['stop-resource', 'panel-root'], ['stop-memory', 'chat-a']]);
     assert.equal(manager.list().some(module => module.started), false);
 });
+
+
+test('SillyTavern character import reports HTTP and host-level failures', async () => {
+    class FakeFormData { append() {} }
+    const httpFailure = createSillyTavernAdapter({
+        FormDataCtor: FakeFormData,
+        fetchImpl: async () => ({ ok: false, status: 500 }),
+    });
+    await assert.rejects(httpFailure.importCharacter({ name: 'card.png' }), /HTTP 500/);
+
+    const hostFailure = createSillyTavernAdapter({
+        FormDataCtor: FakeFormData,
+        fetchImpl: async () => ({ ok: true, json: async () => ({ error: 'invalid card' }) }),
+    });
+    await assert.rejects(hostFailure.importCharacter({ name: 'card.png' }), /未能完成角色卡导入/);
+});
+
+test('SillyTavern preset import validates JSON and runtime before sending requests', async () => {
+    let runtimeCalls = 0;
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => {
+            runtimeCalls++;
+            return { main_api: 'openai', getRequestHeaders: () => ({}) };
+        },
+        fetchImpl: async () => { throw new Error('must not fetch'); },
+    });
+    await assert.rejects(
+        adapter.importPreset({ name: 'broken.json', text: async () => '{bad' }),
+        /无法解析/,
+    );
+    assert.equal(runtimeCalls, 0);
+
+    const missingHeaders = createSillyTavernAdapter({
+        getRuntime: async () => ({ main_api: 'openai' }),
+        fetchImpl: async () => { throw new Error('must not fetch'); },
+    });
+    await assert.rejects(
+        missingHeaders.importPreset({ name: 'preset.json', text: async () => '{}' }),
+        /无法读取 SillyTavern 请求头/,
+    );
+});
+
+test('SillyTavern preset import rejects HTTP errors and malformed success responses', async () => {
+    const httpFailure = createSillyTavernAdapter({
+        getRuntime: async () => ({ main_api: 'openai', getRequestHeaders: () => ({}) }),
+        fetchImpl: async () => ({ ok: false, status: 500 }),
+    });
+    await assert.rejects(
+        httpFailure.importPreset({ name: 'preset.json', text: async () => '{}' }),
+        /HTTP 500/,
+    );
+
+    const malformedSuccess = createSillyTavernAdapter({
+        getRuntime: async () => ({ main_api: 'openai', getRequestHeaders: () => ({}) }),
+        fetchImpl: async () => ({ ok: true, json: async () => ({}) }),
+    });
+    await assert.rejects(
+        malformedSuccess.importPreset({ name: 'preset.json', text: async () => '{}' }),
+        /未返回已保存的预设名称/,
+    );
+});
