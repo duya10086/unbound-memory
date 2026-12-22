@@ -165,3 +165,12 @@ Current version: **0.4.0-beta**
 - Added regression tests for stable keys and separation across changed payloads/swipes.
 - Full stacked CI passed via temporary validation-only PR #38, commit `a6bd3914d7a503c2b191388d13bb4d7033f55f93`, workflow run `51069479809`: `npm test` and `npm run check` both succeeded. PR #38 is temporary and must not be merged.
 - Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
+
+
+## Provenance interpretation audit (2026-12-22)
+
+- Specialized relationship, goal, and world-event projections already preserve explicit retracted links as historical references and mark them; unresolved or branch-invisible references remain unresolved. Narrative-pressure generation excludes retracted links rather than treating them as active pressure.
+- Tightened the prompt contract: a revoked source may remain as historical context, but must not be treated as current valid evidence; unresolved sources must not be guessed or completed by the model.
+- Added a regression test that checks both a retracted historical event reference and a missing reference in the final prompt text.
+- Full stacked CI passed via temporary validation-only PR #39, commit `6de0ed87f72296a9ac98af8a69299104e3eb012c`, workflow run `51069760119`: `npm test` and `npm run check` both succeeded. PR #39 is temporary and must not be merged.
+- Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
