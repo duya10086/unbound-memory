@@ -297,3 +297,13 @@ Current version: **0.4.0-beta**
 - The cache remains runtime-only and bounded to one branch view per database. No persisted schema, snapshot format, memory semantics, AI/API calls, or historical record retention changed.
 - Regression tests cover ordinary adds, cross-type supersession, retraction, archive append, and branch isolation. Full stacked CI passed via temporary validation-only PR #52, commit `32b68b44ac85a460ae37dcd02b4e0f6af74479ef`, workflow run `51107436307`: all 172 tests and `npm run check` succeeded. PR #52 is closed and must not be merged.
 - This is an algorithmic optimization; no live latency benchmark or SillyTavern 1.19.1 runtime test has been performed.
+
+
+## Snapshot persistence cost audit (2026-12-22)
+
+- Snapshot deltas are bounded by a checkpoint policy: a new base snapshot is created when the previous delta depth approaches 50 or the sequence distance reaches 50. Snapshot replay also has structural and hop validation.
+- The current persistence path still clones the entire active database synchronously in `queuePersist()`, writes the full materialized database to per-chat IndexedDB, and then creates a delta snapshot. Delta creation additionally filters the complete ledger, journal, and record collection to select entries newer than the previous snapshot sequence.
+- This means delta snapshots reduce retained snapshot payload size, but do not yet make each save proportional only to the changed records. For large histories, full-database cloning and IndexedDB serialization are likely to dominate the remaining save cost.
+- No low-risk change was made in this pass. Coalescing queued saves, deferring materialized-database writes, or introducing sequence indexes would affect crash durability, snapshot-parent ordering, and chat-switch isolation. These require a separate design with failure-injection tests before implementation.
+- Historical snapshot garbage collection remains deferred: parent-session metadata and other chat records may still reference older snapshot roots, and the current store has no authoritative cross-chat reference registry. Deleting old snapshots based only on the active chat pointer could break inherited sessions.
+- Next persistence work should first add instrumentation for clone time, IndexedDB write time, delta construction time, and snapshot replay time on representative large databases; then evaluate safe save coalescing and delta-indexing independently.
