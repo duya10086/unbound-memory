@@ -462,3 +462,11 @@ Deferred until the user can run the final host test:
 - Module manager now supports stopping a single module while leaving peers running. Added lifecycle, settings migration, UI wiring, and active-chat reload tests.
 - Full stacked CI passed via temporary validation-only PR #82, workflow run `51122763847`: 213 tests passed, 0 failed; `npm run check` succeeded. PR #82 is closed and must not be merged.
 - Module enablement is stored in SillyTavern extension settings only; it does not alter the IndexedDB memory database or make extra AI/API calls.
+
+## Module toggle lifecycle hardening (2026-12-23)
+
+- The module manager can now stop one registered module without stopping its peers. Per-module enablement is persisted in SillyTavern extension settings, with legacy settings defaulting both current modules to enabled.
+- The memory workspace is hidden while the memory engine is disabled. Re-enabling it rebinds event listeners and reloads the current chat, covering chat switches that happened while the module was stopped.
+- If memory-engine startup fails partway through event registration, partial listeners are removed before the module manager reports failure. Resource-center startup similarly clears partial UI on failure.
+- Added tests for independent stop, persisted settings defaults/merge, active-chat reload, and partial startup cleanup. Full stacked CI passed via temporary validation-only PR #83, workflow run `51123205107`: 214 tests passed, 0 failed; `npm run check` succeeded. PR #83 is closed and must not be merged.
+- Only module preferences are stored in extension settings; no memory IndexedDB schema changes.
