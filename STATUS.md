@@ -318,3 +318,14 @@ Current version: **0.4.0-beta**
 - Added five regression tests covering same-turn coalescing, force-base propagation, immutable in-flight snapshots, different-chat serialization, failure recovery, and same-chat database replacement isolation.
 - Full stacked CI passed via temporary validation-only PR #53, commit `2519f89900ac41dd3a892669cc4f355cdcec75fb`, workflow run `51110761125`: 177 tests passed, 0 failed; `npm run check` succeeded. PR #53 is closed and must not be merged.
 - This reduces redundant full database clones and writes when multiple save requests accumulate while another save is in progress. It does not yet remove the per-save full clone, full materialized IndexedDB write, or full record filtering in delta snapshot construction. No live latency benchmark or SillyTavern runtime test has been performed.
+
+
+## Journal-indexed delta record selection (2026-12-23)
+
+- Delta snapshot creation previously enumerated every record and filtered by sequence on each save. Normal record creation is already represented in the append-only journal, so the snapshot can identify newly created/updated records directly from the journal tail.
+- Added optional `tombstoneRecordId` to newly written `retract_record` journal operations. Add, supersede, archive, and retraction operations now all identify the exact record created at that operation sequence.
+- `makeDeltaSnapshot()` derives `recordsUpsert` from the new journal entries and looks up only those record IDs. It falls back to the original full record scan for legacy retraction entries, missing IDs, or unrecognized journal operations; older databases remain replay-compatible and complete.
+- No schema version bump or migration is required; the new journal field is optional and old snapshots remain readable.
+- Regression tests verify zero full-record enumeration for new add/supersede/retract/archive deltas and one conservative full scan for a legacy retraction entry.
+- Full stacked CI passed via temporary validation-only PR #54, commit `9db538da4e92ae9935264ac5557a30eb7a840cef`, workflow run `51111363998`: 179 tests passed, 0 failed; `npm run check` succeeded. PR #54 is closed and must not be merged.
+- Ledger and journal tail selection still uses full-array filtering, and each save still requires an immutable full database snapshot for the materialized IndexedDB record. These remain separate optimization candidates; no live benchmark or ST runtime test has been performed.
