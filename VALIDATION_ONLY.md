@@ -1,0 +1,1 @@
+Temporary CI trigger from the latest PR #24 head for coalesced module lifecycle operations and synchronous hook failure cleanup. Do not merge.
