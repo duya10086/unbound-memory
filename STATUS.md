@@ -124,3 +124,13 @@ Current version: **0.4.0-beta**
 - Added regression tests for sibling-branch mutation, stale supersession, record-ID overwrite, operation retry, and duplicate retraction.
 - Full stacked CI passed via temporary validation-only PR #33, commit `46d016b154ec63b5384b0bfb5b17c54ba4064bf7`, run `51036211242`: `npm test` and `npm run check` both succeeded. PR #33 is temporary and must not be merged.
 - Maintained implementation remains draft PR #24, unmerged. Live SillyTavern branch and rollback testing remains outstanding.
+
+
+## Async assistant-message capture identity audit (2026-12-22)
+
+- Assistant-message processing now captures the originating chat ID, message object identity, active swipe ID, and normalized message text before asynchronous storage loading.
+- After storage loading, all four are rechecked before any turn ledger entry or memory operations are committed. If the chat/message/swipe/text changed, the increment is preserved as an orphaned item and is not applied to the current database.
+- When the originating chat ID cannot be established, orphan data is stored under a non-restorable `unknown-chat` scope rather than falling back to whichever chat happens to be active after the async wait.
+- Added pure regression tests for chat switch, message object replacement, swipe change, text edit, and missing chat identity.
+- Full stacked CI passed via temporary validation-only PR #34, commit `a874b2e3ed9a8e7f4b979acfd6f30fabfbbcb98c`, run `51036527994`: `npm test` and `npm run check` both succeeded. PR #34 is temporary and must not be merged.
+- Maintained implementation remains draft PR #24, unmerged. Live ST event timing and swipe-switch behavior still require in-app verification.
