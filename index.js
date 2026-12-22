@@ -4,7 +4,7 @@ import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snap
 import { mountLibraryCenter } from './modules/library-center.js';
 import { searchChatMessages } from './modules/history-search.js';
 import { assertChatScope } from './core/session-guard.js';
-import { collectInvalidatedRecordIds, withoutInvalidatedRecords } from './modules/source-invalidation.js';
+import { collectInvalidatedRecordIds, hasSourceChangesPending, withoutInvalidatedRecords } from './modules/source-invalidation.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -477,8 +477,9 @@ async function onPromptReady(eventData) {
     // Source changes invalidate direct message-derived records and every record
     // that explicitly depends on them. Include superseded branch-visible records
     // when walking the dependency graph, not only the top-K retrieval result.
-    const branchRecords = getBranchVisibleRecords(db, targetChatId, db.activeBranchId);
-    const invalidatedRecordIds = collectInvalidatedRecordIds(branchRecords, db.pending, { chatId: targetChatId });
+    const invalidatedRecordIds = hasSourceChangesPending(db.pending)
+        ? collectInvalidatedRecordIds(getBranchVisibleRecords(db, targetChatId, db.activeBranchId), db.pending, { chatId: targetChatId })
+        : new Set();
     const records = withoutInvalidatedRecords(retrievedRecords, invalidatedRecordIds);
     let historyHits = [];
     const searchHandle = targetHandle;
