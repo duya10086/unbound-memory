@@ -423,3 +423,11 @@ Current version: **0.4.0-beta**
 - The management panel still displayed 0.3.0-beta while the manifest, package, and update checker were already at 0.4.0-beta.
 - Both the hero version and update-status default now interpolate the single `CURRENT_VERSION` constant, avoiding future display drift.
 - Added a regression test. Full stacked CI passed via temporary validation-only PR #75, workflow run `51119502697`: 197 tests passed, 0 failed; `npm run check` succeeded. PR #75 is closed and must not be merged.
+
+## Module lifecycle manager integration (2026-12-23)
+
+- The module manager is now connected to the main entrypoint. The memory engine's SillyTavern event bindings and the GitHub resource center are registered as separate lifecycle modules.
+- Startup is isolated: if the resource center fails to mount, the memory engine can still start. Shutdown stops modules in reverse registration order, removes event listeners, and clears the resource-center container.
+- The module tiles reflect whether the registered module actually started. Preset and character-card modules remain marked as in development; they have parsers/adapters but are not yet separate lifecycle modules.
+- Added lifecycle ordering and entrypoint-wiring regression tests. Full stacked CI passed via temporary validation-only PR #76, workflow run `51119942353`: 199 tests passed, 0 failed; `npm run check` succeeded. PR #76 is closed and must not be merged.
+- This is lifecycle/failure-isolation integration, not yet persisted user-facing per-module enable/disable settings.
