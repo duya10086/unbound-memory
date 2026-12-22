@@ -524,7 +524,8 @@ function sourceRef(messageIndex, swipeId, contentHash) {
 }
 
 async function onUserMessage(messageIndex) {
-    if (!settings.enabled || !settings.autoCapture) return;
+    if (!lifecycle.active || !settings.enabled || !settings.autoCapture) return;
+    const generation = lifecycle.capture();
     // The first user message may arrive before the initial database load has
     // populated activeChatId. Capture the host's stable chat identity directly;
     // never let a delayed load attach an earlier chat message to a new session.
@@ -534,7 +535,9 @@ async function onUserMessage(messageIndex) {
     const originalText = String(message.mes ?? '');
     const swipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
     const hash = await sha256(originalText);
-    const db = await loadCurrentChat();
+    if (!isCurrentLifecycle(generation)) return;
+    const db = await loadCurrentChat(false, generation);
+    if (!isCurrentLifecycle(generation)) return;
     const currentMessage = ctx.chat?.[messageIndex];
     const currentSwipeId = Number.isInteger(currentMessage?.swipe_id) ? currentMessage.swipe_id : 0;
     if (!db || activeDb !== db || activeChatId !== chatIdAtStart
@@ -555,7 +558,7 @@ async function onUserMessage(messageIndex) {
         content: '', source: 'chat_message_reference',
     });
     await queuePersist();
-    if (activeChatId !== chatIdAtStart) return;
+    if (!isCurrentLifecycle(generation) || activeChatId !== chatIdAtStart) return;
     lastStatus = '已记录用户消息场记';
     setStatus(lastStatus);
     updateOverview();
@@ -615,6 +618,8 @@ async function saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, con
 }
 
 async function onAssistantMessage(messageIndex, generationType = 'normal') {
+    if (!lifecycle.active) return;
+    const lifecycleToken = lifecycle.capture();
     // Capture the host's stable identity even when the first response arrives
     // before loadCurrentChat() has populated activeChatId.
     const chatIdAtStart = currentStableChatId();
@@ -636,13 +641,14 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
         }
     }
 
-    if (!settings.enabled) return;
+    if (!isCurrentLifecycle(lifecycleToken) || !settings.enabled) return;
     // With capture disabled and no machine-memory block, this response has no
     // memory-side effect. Avoid loading/cloning/saving the database needlessly.
     if (!settings.autoCapture && parsed.blocks.length === 0) return;
     let db;
     try {
-        db = await loadCurrentChat();
+        db = await loadCurrentChat(false, lifecycleToken);
+        if (!isCurrentLifecycle(lifecycleToken)) return;
         const currentMessage = ctx.chat?.[messageIndex];
         const currentSwipeId = Number.isInteger(currentMessage?.swipe_id) ? currentMessage.swipe_id : 0;
         const currentCleanText = currentMessage
@@ -666,11 +672,13 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
             return;
         }
     } catch (error) {
+        if (!isCurrentLifecycle(lifecycleToken)) return;
         await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, hash, chatIdAtStart ?? 'unknown-chat');
         setStatus(`记忆库不可用；正文已清理，增量已尽力暂存：${error.message}`, false);
         return;
     }
     if (!db) {
+        if (!isCurrentLifecycle(lifecycleToken)) return;
         await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, 'current chat database unavailable', hash, chatIdAtStart ?? 'unknown-chat');
         return;
     }
@@ -728,7 +736,7 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
     }
 
     await queuePersist();
-    if (activeChatId !== db.chatId) return;
+    if (!isCurrentLifecycle(lifecycleToken) || activeChatId !== db.chatId) return;
     if (parsed.blocks.length) updatePanel();
     else {
         setStatus(lastStatus);
@@ -791,14 +799,16 @@ function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending, bra
 }
 
 async function onPromptReady(eventData) {
-    if (!Array.isArray(eventData?.chat)) return;
+    if (!lifecycle.active || !Array.isArray(eventData?.chat)) return;
+    const generation = lifecycle.capture();
     // Defense in depth: never send machine memory blocks back to the model,
     // even if an older chat/swipe or another extension left one in the prompt.
     stripMemoryBlocksFromPrompt(eventData.chat);
     const initialChatId = currentStableChatId() ?? activeChatId;
     const initialHandle = initialChatId && initialChatId === activeChatId ? activeHandle : null;
     if (!settings.enabled || !settings.autoInject || eventData?.dryRun === true) return;
-    const db = await loadCurrentChat();
+    const db = await loadCurrentChat(false, generation);
+    if (!isCurrentLifecycle(generation)) return;
     const targetChatId = initialChatId ?? activeChatId;
     const targetHandle = initialHandle ?? activeHandle;
     if (!db || db.chatId !== targetChatId || activeChatId !== targetChatId
@@ -843,8 +853,8 @@ async function onPromptReady(eventData) {
             console.warn('[Unbound Memory] historical search failed', error);
         }
     }
-    if (activeChatId !== targetChatId || currentStableChatId() !== targetChatId
-        || activeHandle !== targetHandle) return;
+    if (!isCurrentLifecycle(generation) || activeChatId !== targetChatId
+        || currentStableChatId() !== targetChatId || activeHandle !== targetHandle) return;
     const liveState = withoutInvalidatedRecords(getLiveStateView(db, targetChatId, db.activeBranchId), invalidatedRecordIds);
     const injection = buildMemoryInjection(projectionRecords, branchPending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState, genericRecords: records, liveStateIsCurrentProjection: true, provenanceIndex });
     const marker = '[UNBOUND MEMORY SYSTEM v1]';
@@ -858,10 +868,13 @@ async function onPromptReady(eventData) {
 
 async function onSourceChanged(type, messageIndex = null, swipeId = null, metadata = {}) {
     try {
+        if (!lifecycle.active) return;
+        const generation = lifecycle.capture();
         const chatIdAtStart = currentStableChatId();
         if (!chatIdAtStart) return;
-        await loadCurrentChat();
-        if (!activeDb || activeChatId !== chatIdAtStart || currentStableChatId() !== chatIdAtStart) return;
+        await loadCurrentChat(false, generation);
+        if (!isCurrentLifecycle(generation) || !activeDb
+            || activeChatId !== chatIdAtStart || currentStableChatId() !== chatIdAtStart) return;
         // Advance the shared sequence for the source-change marker itself.
         // This distinguishes an edit before versus after a child branch fork,
         // even when no memory record was added between those two moments.
