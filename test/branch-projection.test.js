@@ -263,8 +263,6 @@ test('operation ID lookup remains idempotent within a batch without rescanning t
 
 test('branch record view cache advances incrementally after ordinary appends', () => {
     const db = createDatabase('chat-branch-view-cache');
-    assert.deepEqual(getBranchVisibleRecords(db, db.chatId), []);
-
     let enumerations = 0;
     db.records = new Proxy(db.records, {
         ownKeys(target) {
@@ -272,6 +270,8 @@ test('branch record view cache advances incrementally after ordinary appends', (
             return Reflect.ownKeys(target);
         },
     });
+    assert.deepEqual(getBranchVisibleRecords(db, db.chatId), []);
+    enumerations = 0;
     const created = add(db, db.chatId, {
         recordType: 'event', proposition: '缓存建立后新增的事件', visibility: 'reader_known',
     });
@@ -286,8 +286,6 @@ test('branch record view cache incrementally tracks supersession, retraction, an
     const first = add(db, db.chatId, {
         recordType: 'event', logicalId: 'shared', proposition: '初始事件', visibility: 'reader_known',
     });
-    assert.equal(getBranchVisibleRecords(db, db.chatId).length, 1);
-
     let enumerations = 0;
     db.records = new Proxy(db.records, {
         ownKeys(target) {
@@ -295,6 +293,8 @@ test('branch record view cache incrementally tracks supersession, retraction, an
             return Reflect.ownKeys(target);
         },
     });
+    assert.equal(getBranchVisibleRecords(db, db.chatId).length, 1);
+    enumerations = 0;
     const second = add(db, db.chatId, {
         recordType: 'relation', logicalId: 'shared', supersedes: first.recordId,
         proposition: '修订后的关系', visibility: 'reader_known',
