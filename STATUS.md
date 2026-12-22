@@ -194,3 +194,15 @@ Current version: **0.4.0-beta**
 - This is inspection only: it does not silently edit or retry operations. Existing explicit recovery action remains unchanged.
 - Full stacked CI passed via temporary validation-only PR #41, commit `0f36d7254ccb11453f9acfdd48b01e239c8a03ef`, workflow run `51070423683`: `npm test` and `npm run check` both succeeded. PR #41 is temporary and must not be merged.
 - Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
+
+
+## Latest-revision retraction and fork provenance audit (2026-12-22)
+
+- A source could be superseded by a newer logical revision and that newer revision could later be retracted. The retrieval layer correctly did not revive the older version, but provenance labels could still describe the withdrawn revision as the current version.
+- The shared provenance resolver now exposes `latestRecordRetracted` and a distinct `superseded_retracted` status. Prompt wording says the later revision was withdrawn and that no usable newer version remains; it does not claim the old source became current again.
+- Knowledge-transfer projection now separately exposes `sourceLatestRetracted`, distinguishing retraction of the exact source originally transmitted from retraction of a later sender revision. The recipient's historical belief remains unchanged.
+- Added regression coverage for relationship evidence, goal/world-event provenance resolution, knowledge-transfer history, and final prompt wording.
+- Added a fork-session snapshot integration test: parent records remain addressable as inherited provenance in the child, child writes use the child chat identity, parent writes made after the fork do not leak into the child, and the inherited reference still resolves after base+delta snapshot replay.
+- CI for the latest-revision retraction implementation passed via validation-only PR #42, commit `25d33fab9539bd52fef0ea4e12a22650bfda5c66`, workflow run `51072955603`: `npm test` and `npm run check` both succeeded.
+- The additional fork-session snapshot integration test is running in temporary validation-only PR #43 (commit `aa6e38fd509898604868e1bdcec213f9c2c0b4b4`). Do not merge validation PRs.
+- Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
