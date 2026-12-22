@@ -1,0 +1,1 @@
+Temporary CI trigger for resource upload validation and safe catalog rollback. Do not merge.
