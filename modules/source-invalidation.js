@@ -152,3 +152,30 @@ export function matchesCurrentSource(options = {}) {
         && Number.isInteger(actualSwipeId)
         && expectedSwipeId === actualSwipeId;
 }
+
+
+/**
+ * Guard async assistant-message processing against edits, swipe changes,
+ * message replacement, and chat switches that occur while storage is loading.
+ */
+export function matchesCurrentMessageSnapshot(options = {}) {
+    const {
+        expectedChatId,
+        actualChatId,
+        expectedMessage,
+        actualMessage,
+        expectedSwipeId,
+        actualSwipeId,
+        expectedCleanText,
+        actualCleanText,
+    } = options;
+    return Boolean(expectedChatId)
+        && expectedChatId === actualChatId
+        && expectedMessage != null
+        && expectedMessage === actualMessage
+        && Number.isInteger(expectedSwipeId)
+        && Number.isInteger(actualSwipeId)
+        && expectedSwipeId === actualSwipeId
+        && typeof expectedCleanText === 'string'
+        && expectedCleanText === actualCleanText;
+}
