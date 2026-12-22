@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, withoutInvalidatedRecords } from '../modules/source-invalidation.js';
-import { createDatabase, applyOperations, forkBranch, getBranchVisibleRecords } from '../memory-core.js';
+import { createDatabase, applyOperations, forkBranch, getBranchVisibleRecords, getBranchVisiblePending } from '../memory-core.js';
 
 const record = (recordId, sourceRefs = [], seq = 0) => ({ recordId, sourceRefs, seq });
 
@@ -78,6 +78,58 @@ test('ignores source references explicitly belonging to another chat', () => {
         { status: 'needs_review', invalidatesSources: true, messageIndex: 6 },
     ], { chatId: 'chat-a' });
     assert.deepEqual([...invalidated].sort(), ['legacy-ref', 'same-chat']);
+});
+
+test('source invalidation pending is scoped to its branch lineage and fork sequence', () => {
+    const db = createDatabase('chat-a');
+    applyOperations(db, 'chat-a', [
+        { op: 'add_record', data: { recordType: 'event', proposition: 'parent evidence' } },
+    ]);
+    const parentRecordSeq = db.sequence;
+    forkBranch(db, 'chat-a', 'branch-before', 'fork before source edit');
+    // The marker advances sequence even if no memory record was added.
+    db.sequence += 1;
+    db.pending.push({
+        pendingId: 'edit-parent-after-fork',
+        branchId: 'branch-before',
+        invalidatesSources: true,
+        invalidationSequence: db.sequence,
+        messageIndex: 3,
+        status: 'needs_review',
+    });
+    assert.equal(getBranchVisiblePending(db, 'chat-a', 'branch-before').length, 1);
+    // A child forked before the marker must not inherit it.
+    assert.equal(getBranchVisiblePending(db, 'chat-a', 'branch-before').length, 1);
+
+    // A sibling branch does not see a marker from branch-before.
+    forkBranch(db, 'chat-a', 'sibling', 'sibling branch');
+    assert.equal(getBranchVisiblePending(db, 'chat-a', 'sibling').length, 0);
+
+    // A descendant forked after the marker inherits it.
+    forkBranch(db, 'chat-a', 'descendant', 'descendant branch');
+    assert.equal(getBranchVisiblePending(db, 'chat-a', 'descendant').length, 1);
+    assert.ok(parentRecordSeq < db.sequence);
+});
+
+test('source invalidation created after a fork does not leak into that earlier fork', () => {
+    const db = createDatabase('chat-a');
+    applyOperations(db, 'chat-a', [
+        { op: 'add_record', data: { recordType: 'event', proposition: 'existing evidence' } },
+    ]);
+    forkBranch(db, 'chat-a', 'child', 'fork');
+    // Simulate switching back to parent and editing after the child fork.
+    db.activeBranchId = 'main';
+    db.sequence += 1;
+    db.pending.push({
+        pendingId: 'late-parent-edit',
+        branchId: 'main',
+        invalidatesSources: true,
+        invalidationSequence: db.sequence,
+        messageIndex: 2,
+        status: 'needs_review',
+    });
+    assert.equal(getBranchVisiblePending(db, 'chat-a', 'child').length, 0);
+    assert.equal(getBranchVisiblePending(db, 'chat-a', 'main').length, 1);
 });
 
 test('branch-visible dependency scan excludes records created only on sibling branches', () => {
