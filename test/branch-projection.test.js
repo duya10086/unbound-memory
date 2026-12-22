@@ -398,3 +398,35 @@ test('deep branch visibility uses ancestry cutoffs without leaking later ancesto
     assert.ok(visible.some(record => record.proposition === `深层事件 ${depth}`));
     assert.equal(visible.some(record => record.proposition === '分叉后才写入的祖先事件'), false);
 });
+
+
+test('branch projection skips full journal scans unless legacy records need sequence fallback', () => {
+    const modern = createDatabase('modern-record-sequence');
+    add(modern, modern.chatId, {
+        recordType: 'event', proposition: '现代记录带有序列号', visibility: 'reader_known',
+    });
+    let modernJournalIterations = 0;
+    modern.journal = new Proxy(modern.journal, {
+        get(target, property, receiver) {
+            if (property === Symbol.iterator) modernJournalIterations++;
+            return Reflect.get(target, property, receiver);
+        },
+    });
+    assert.equal(getBranchVisibleRecords(modern, modern.chatId).length, 1);
+    assert.equal(modernJournalIterations, 0);
+
+    const legacy = createDatabase('legacy-record-sequence');
+    const created = add(legacy, legacy.chatId, {
+        recordType: 'event', proposition: '旧记录需要日志序列回退', visibility: 'reader_known',
+    });
+    delete legacy.records[created.recordId].seq;
+    let legacyJournalIterations = 0;
+    legacy.journal = new Proxy(legacy.journal, {
+        get(target, property, receiver) {
+            if (property === Symbol.iterator) legacyJournalIterations++;
+            return Reflect.get(target, property, receiver);
+        },
+    });
+    assert.equal(getBranchVisibleRecords(legacy, legacy.chatId).length, 1);
+    assert.equal(legacyJournalIterations, 1);
+});
