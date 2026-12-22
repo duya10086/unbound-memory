@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getFailedOrphanOperations, prepareOrphanOperations } from '../modules/orphan-recovery.js';
+import { createOrphanKey, getFailedOrphanOperations, prepareOrphanOperations } from '../modules/orphan-recovery.js';
 
 test('orphan operations receive stable IDs across retries', () => {
     const source = [{ op: 'add_record', data: { recordType: 'event', proposition: '事件' } }];
@@ -28,4 +28,12 @@ test('only failed orphan operations remain eligible for retry', () => {
 test('orphan recovery helper rejects invalid inputs', () => {
     assert.throws(() => prepareOrphanOperations('', []), /orphan key/);
     assert.throws(() => getFailedOrphanOperations([], null), /arrays/);
+});
+
+test('orphan storage keys are stable for repeated captures and distinct for changed payloads', () => {
+    const base = { chatKey: 'chat-hash', messageIndex: 12, swipeId: 1, payloadHash: 'payload-a' };
+    assert.equal(createOrphanKey(base), createOrphanKey({ ...base }));
+    assert.notEqual(createOrphanKey(base), createOrphanKey({ ...base, payloadHash: 'payload-b' }));
+    assert.notEqual(createOrphanKey(base), createOrphanKey({ ...base, swipeId: 0 }));
+    assert.throws(() => createOrphanKey({ ...base, messageIndex: -1 }), /message index/);
 });
