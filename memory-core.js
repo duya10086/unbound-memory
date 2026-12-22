@@ -14,6 +14,7 @@ const clone = (v) => structuredClone(v);
 const journalOperationIdCache = new WeakMap();
 const pendingRevisionByDb = new WeakMap();
 const branchPendingViewCache = new WeakMap();
+const stateIndexValuesCache = new WeakMap();
 
 function getPendingRevision(db) {
     return pendingRevisionByDb.get(db) ?? 0;
@@ -489,9 +490,15 @@ export function rebuildStateIndex(db, chatId, branchId = db.activeBranchId) {
 export function getLiveStateView(db, chatId, branchId = db.activeBranchId) {
     assertSession(db, chatId);
     if (db.stateIndexBranchId !== branchId) rebuildStateIndex(db, chatId, branchId);
-    // Internal read-only view for prompt construction. Public callers should use
-    // getLiveState(), which returns defensive copies.
-    return Object.values(db.stateIndex ?? {});
+    // Internal read-only view for prompt construction. The index object is
+    // replaced on every supported state mutation, so this values array is safe
+    // to reuse until the next projection update.
+    const index = db.stateIndex ?? {};
+    const cached = stateIndexValuesCache.get(index);
+    if (cached) return cached;
+    const records = Object.values(index);
+    stateIndexValuesCache.set(index, records);
+    return records;
 }
 
 export function getLiveState(db, chatId, branchId = db.activeBranchId) {
