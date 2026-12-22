@@ -88,6 +88,50 @@ test('an add_record of another type using a live state logical ID refreshes the 
 });
 
 
+test('ordinary cross-type updates change only the affected live-state index entry', () => {
+    const db = createDatabase('incremental-state-index-a');
+    const original = add(db, db.chatId, state('林暂时信任苏'));
+    assert.equal(getLiveState(db, db.chatId).length, 1);
+
+    let enumerations = 0;
+    db.records = new Proxy(db.records, {
+        ownKeys(target) {
+            enumerations++;
+            return Reflect.ownKeys(target);
+        },
+    });
+    add(db, db.chatId, {
+        recordType: 'event',
+        logicalId: original.recordId,
+        proposition: '这条逻辑记录现在描述一场事件',
+        visibility: 'author_only',
+    });
+    assert.equal(enumerations, 0);
+    assert.deepEqual(getLiveState(db, db.chatId), []);
+});
+
+test('superseding a state performs one lifecycle scan and no second state-index rebuild scan', () => {
+    const db = createDatabase('incremental-state-index-b');
+    const original = add(db, db.chatId, state('林仍信任苏'));
+    let enumerations = 0;
+    db.records = new Proxy(db.records, {
+        ownKeys(target) {
+            enumerations++;
+            return Reflect.ownKeys(target);
+        },
+    });
+
+    add(db, db.chatId, {
+        recordType: 'event',
+        supersedes: original.recordId,
+        proposition: '林与苏的信任关系被事件打破',
+        visibility: 'author_only',
+    }, 'supersede_record');
+
+    assert.equal(enumerations, 1);
+    assert.deepEqual(getLiveState(db, db.chatId), []);
+});
+
 test('record lifecycle rejects mutations of records outside the active branch lineage', () => {
     const db = createDatabase('chat-record-lifecycle-a');
     forkBranch(db, db.chatId, 'branch-a', '分支 A');
