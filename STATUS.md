@@ -431,3 +431,12 @@ Current version: **0.4.0-beta**
 - The module tiles reflect whether the registered module actually started. Preset and character-card modules remain marked as in development; they have parsers/adapters but are not yet separate lifecycle modules.
 - Added lifecycle ordering and entrypoint-wiring regression tests. Full stacked CI passed via temporary validation-only PR #76, workflow run `51119942353`: 199 tests passed, 0 failed; `npm run check` succeeded. PR #76 is closed and must not be merged.
 - This is lifecycle/failure-isolation integration, not yet persisted user-facing per-module enable/disable settings.
+
+## Resource upload validation and rollback (2026-12-23)
+
+- Added local upload validation before any GitHub write: only preset/character types, supported JSON/PNG extensions, 20 MB limit, preset JSON parsing, character JSON parsing, and PNG signature validation.
+- The current catalog is fetched and validated before uploading the file, and the new resource ID is checked before any file write.
+- File upload and catalog registration remain two GitHub Contents API commits rather than one atomic Git commit. If catalog registration fails, the plugin re-reads the latest catalog: if the entry is present it treats the operation as committed; if absent it attempts to delete the just-uploaded file using its returned SHA. If the result cannot be verified, it deliberately does not delete the file and reports the uncertain path. If rollback fails, the path is shown for manual cleanup.
+- Added tests for invalid/valid files, size/type checks, successful registration, catalog conflicts, safe rollback, uncertain commit outcomes, and lost responses.
+- Full stacked CI passed via temporary validation-only PR #77, workflow run `51120870609`: 206 tests passed, 0 failed; `npm run check` succeeded. PR #77 is closed and must not be merged.
+- GitHub token remains runtime-only; no token is written to extension settings or localStorage.
