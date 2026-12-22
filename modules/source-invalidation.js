@@ -40,10 +40,10 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
         for (const record of all) {
             if (!record?.recordId) continue;
             const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
-            if (refs.some(ref => ref && (
-                Number.isInteger(ref.messageIndex)
-                || (chatId && ref.chatId === chatId)
-            ))) invalidated.add(record.recordId);
+            if (refs.some(ref => {
+                if (!ref || (chatId && ref.chatId && ref.chatId !== chatId)) return false;
+                return Number.isInteger(ref.messageIndex) || Boolean(chatId && ref.chatId === chatId);
+            })) invalidated.add(record.recordId);
         }
     }
 
