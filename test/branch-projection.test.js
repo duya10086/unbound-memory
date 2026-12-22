@@ -374,3 +374,27 @@ test('batch lifecycle index tracks successive supersessions and retractions incr
     }]);
     assert.equal(afterRetraction[0].ok, true);
 });
+
+test('deep branch visibility uses ancestry cutoffs without leaking later ancestor writes', () => {
+    const db = createDatabase('deep-branch-path');
+    const root = add(db, db.chatId, {
+        recordType: 'event', proposition: '根分支初始事件', visibility: 'author_only',
+    });
+    const depth = 80;
+    for (let index = 1; index <= depth; index++) {
+        forkBranch(db, db.chatId, `deep-${index}`, `深层分支 ${index}`);
+        add(db, db.chatId, {
+            recordType: 'event', proposition: `深层事件 ${index}`, visibility: 'author_only',
+        });
+    }
+
+    db.activeBranchId = 'deep-40';
+    add(db, db.chatId, {
+        recordType: 'event', proposition: '分叉后才写入的祖先事件', visibility: 'author_only',
+    });
+
+    const visible = getBranchVisibleRecords(db, db.chatId, `deep-${depth}`);
+    assert.ok(visible.some(record => record.recordId === root.recordId));
+    assert.ok(visible.some(record => record.proposition === `深层事件 ${depth}`));
+    assert.equal(visible.some(record => record.proposition === '分叉后才写入的祖先事件'), false);
+});
