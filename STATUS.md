@@ -470,3 +470,10 @@ Deferred until the user can run the final host test:
 - If memory-engine startup fails partway through event registration, partial listeners are removed before the module manager reports failure. Resource-center startup similarly clears partial UI on failure.
 - Added tests for independent stop, persisted settings defaults/merge, active-chat reload, and partial startup cleanup. Full stacked CI passed via temporary validation-only PR #83, workflow run `51123205107`: 214 tests passed, 0 failed; `npm run check` succeeded. PR #83 is closed and must not be merged.
 - Only module preferences are stored in extension settings; no memory IndexedDB schema changes.
+
+## Persistence flush before module shutdown (2026-12-23)
+
+- Disabling the memory engine now waits for the serialized save queue to drain before unbinding event listeners. If the flush fails, the toggle is rolled back and the engine remains enabled.
+- Plugin deactivation/pagehide now performs a best-effort save-queue flush before stopping modules and releasing the active database. Failures are logged; shutdown continues rather than hanging indefinitely.
+- Added entrypoint regression coverage. Full stacked CI passed via temporary validation-only PR #84, workflow run `51123649720`: 215 tests passed, 0 failed; `npm run check` succeeded. PR #84 is closed and must not be merged.
+- This is a best-effort lifecycle safeguard; browsers do not guarantee that asynchronous work will finish after a page is being discarded.
