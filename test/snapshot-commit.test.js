@@ -40,8 +40,9 @@ test('pending snapshot marker records the expected parent and materialized check
 test('pending snapshot marker promotes only when its expected parent is current', () => {
     const marker = createPendingSnapshotCommit({
         chatId: 'chat-a',
-        snapshot: deltaSnapshot(),
+        snapshot: deltaSnapshot({ parentSequence: 10 }),
         expectedParentSnapshotId: 'snap-parent',
+        expectedParentSequence: 10,
         materializedSnapshotId: 'snap-base',
     });
     const result = resolvePendingSnapshotCommit(marker, {
@@ -187,8 +188,9 @@ test('pending snapshot markers reject invalid node kinds, depths, and missing de
 test('recovery promotes a durable marker after a simulated metadata-write crash', async () => {
     const marker = createPendingSnapshotCommit({
         chatId: 'chat-a',
-        snapshot: deltaSnapshot(),
+        snapshot: deltaSnapshot({ parentSequence: 10 }),
         expectedParentSnapshotId: 'snap-parent',
+        expectedParentSequence: 10,
         materializedSnapshotId: 'snap-base',
     });
     const order = [];
