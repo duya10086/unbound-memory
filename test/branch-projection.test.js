@@ -135,7 +135,7 @@ test('superseding a state performs one lifecycle scan and no second state-index 
 test('incremental state projection handles stale and same-batch retractions', () => {
     const db = createDatabase('incremental-state-index-c');
     const first = add(db, db.chatId, state('初始状态', { logicalId: 'shared-state' }));
-    const latest = add(db, db.chatId, state('最新状态', { logicalId: 'shared-state' }), 'supersede_record');
+    const latest = add(db, db.chatId, state('最新状态', { logicalId: 'shared-state', supersedes: first.recordId }), 'supersede_record');
     const staleRetraction = applyOperations(db, db.chatId, [
         { op: 'retract_record', recordId: first.recordId },
     ]);
