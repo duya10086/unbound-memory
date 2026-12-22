@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDatabase, appendTurn, applyOperations, forkSession, validateDatabaseForImport } from '../memory-core.js';
-import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from '../snapshot-chain.js';
+import { assertSnapshotStorageIdentity, makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from '../snapshot-chain.js';
 
 function addRecord(db, chatId, proposition) {
     const result = applyOperations(db, chatId, [{
@@ -111,4 +111,26 @@ test('import validation rejects branch cycles and records without source identit
         recordType: 'event', proposition: 'foreign record',
     };
     assert.throws(() => validateDatabaseForImport(wrongOwner), /身份或序列不匹配/);
+});
+
+test('snapshot storage lookup rejects a node stored under another snapshot ID', () => {
+    assert.throws(
+        () => assertSnapshotStorageIdentity({ snapshotId: 'actual' }, 'expected'),
+        /ID 与存储键不匹配/,
+    );
+});
+
+test('snapshot replay rejects duplicate operation sequence numbers', () => {
+    const db = createDatabase('chat-a');
+    appendTurn(db, 'chat-a', { role: 'user', content: 'first' });
+    const base = makeBaseSnapshot(db, 'base-a');
+    appendTurn(db, 'chat-a', { role: 'assistant', content: 'second' });
+    const delta = makeDeltaSnapshot(db, {
+        snapshotId: 'delta-a',
+        parentSnapshotId: base.snapshotId,
+        parentSequence: base.sequence,
+        parentDepth: 0,
+    });
+    delta.journalAppend.push({ seq: delta.ledgerAppend[0].seq, opId: 'duplicate', branchId: 'main', operation: {} });
+    assert.throws(() => replaySnapshotChain([delta, base]), /duplicate operation sequences/);
 });
