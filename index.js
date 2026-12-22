@@ -1,4 +1,4 @@
-import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getBranchVisibleRecords, getBranchVisiblePending, rebuildStateIndex, validateDatabaseForImport } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getBranchVisibleRecords, getBranchVisiblePendingView, addPendingItem, updatePendingItem, removePendingItem, rebuildStateIndex, validateDatabaseForImport } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { assertSnapshotStorageIdentity, makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
@@ -39,6 +39,7 @@ let loadSerial = 0;
 let saveQueue = Promise.resolve();
 const snapshotStateByChat = new Map();
 const sourceInvalidationCache = new WeakMap();
+const sourceMarkerViewCache = new WeakMap();
 const branchProjectionRecordsCache = new WeakMap();
 const SNAPSHOT_CHECKPOINT_INTERVAL = 50;
 let lastStatus = '等待会话';
@@ -303,7 +304,7 @@ function queuePersist(forceBase = false) {
 
 function addPending(reason, messageIndex = null, swipeId = null, detail = null, metadata = {}) {
     if (!activeDb || !activeChatId) return;
-    activeDb.pending.push({
+    addPendingItem(activeDb, {
         pendingId: randomId('pending'),
         reason,
         messageIndex,
@@ -460,12 +461,12 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
             content: '', source: `chat_message_reference:${generationType}`,
         });
     } else if (parsed.blocks.length) {
-        db.pending.push({ pendingId: randomId('pending'), reason: '自动记忆记录已关闭；本轮机器增量未自动应用', raw: parsed.blocks.map(x => x.raw).join('\n'), messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
+        addPendingItem(db, { pendingId: randomId('pending'), reason: '自动记忆记录已关闭；本轮机器增量未自动应用', raw: parsed.blocks.map(x => x.raw).join('\n'), messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
     }
 
     if (settings.autoCapture && parsed.blocks.length) {
         for (const block of parsed.blocks.filter(x => !x.ok)) {
-            db.pending.push({ pendingId: randomId('pending'), reason: `记忆增量解析失败：${block.error}`, raw: block.raw, messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
+            addPendingItem(db, { pendingId: randomId('pending'), reason: `记忆增量解析失败：${block.error}`, raw: block.raw, messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
         }
         const ref = sourceRef(messageIndex, swipeId, hash);
         const captureKey = `capture:${activeChatId}:${messageIndex}:${swipeId}:${hash}`;
@@ -489,8 +490,8 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
                     status: 'needs_review',
                 };
                 const existingPending = db.pending.find(item => item.pendingId === pendingId);
-                if (existingPending) Object.assign(existingPending, pendingItem);
-                else db.pending.push(pendingItem);
+                if (existingPending) updatePendingItem(db, pendingId, pendingItem);
+                else addPendingItem(db, pendingItem);
                 await saveOrphanedMemoryBlock(
                     messageIndex,
                     swipeId,
@@ -526,24 +527,29 @@ function getCachedBranchProjectionRecords(db, chatId, branchId) {
     return records;
 }
 
+function getSourceMarkersForPendingView(branchPending) {
+    if (!Array.isArray(branchPending)) return [];
+    const cached = sourceMarkerViewCache.get(branchPending);
+    if (cached) return cached;
+    const markers = branchPending.filter(isSourceInvalidation);
+    sourceMarkerViewCache.set(branchPending, markers);
+    return markers;
+}
+
 function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending, branchRecords = null) {
-    const sourceMarkers = (Array.isArray(branchPending) ? branchPending : []).filter(isSourceInvalidation);
-    if (!sourceMarkers.length) return new Set();
-    // Chat turns advance db.sequence frequently, but the dependency graph only
-    // changes when memory journal entries or source markers change. Cache by
-    // branch, journal/record identity, and marker signature.
-    const markerSignature = sourceMarkers.map(item => [
-        item.pendingId ?? '', item.createdAt ?? '', item.reason ?? '',
-        item.invalidatesSources === true ? '1' : '0',
-        item.invalidationSequence ?? '', item.branchId ?? '',
-        item.messageIndex ?? '', item.swipeId ?? '', item.activeSwipeId ?? '',
-        item.sourceChangeKind ?? '',
-        Array.isArray(item.detail?.eventArgsShape) ? `array:${item.detail.eventArgsShape.join(',')}` : 'no-array',
-    ].join(':')).join('|');
+    const sourceMarkers = getSourceMarkersForPendingView(branchPending);
     const cached = sourceInvalidationCache.get(db);
     if (cached?.branchId === branchId && cached.journal === db.journal
         && cached.journalLength === (db.journal?.length ?? 0)
-        && cached.recordsObject === db.records && cached.markerSignature === markerSignature) return cached.invalidated;
+        && cached.recordsObject === db.records && cached.pendingView === branchPending) return cached.invalidated;
+    if (!sourceMarkers.length) {
+        const empty = new Set();
+        sourceInvalidationCache.set(db, {
+            branchId, journal: db.journal, journalLength: db.journal?.length ?? 0,
+            recordsObject: db.records, pendingView: branchPending, invalidated: empty,
+        });
+        return empty;
+    }
     const invalidated = collectInvalidatedRecordIds(
         Array.isArray(branchRecords) ? branchRecords : getBranchVisibleRecords(db, chatId, branchId),
         sourceMarkers, { chatId },
@@ -553,7 +559,7 @@ function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending, bra
         journal: db.journal,
         journalLength: db.journal?.length ?? 0,
         recordsObject: db.records,
-        markerSignature,
+        pendingView: branchPending,
         invalidated,
     });
     return invalidated;
@@ -581,7 +587,7 @@ async function onPromptReady(eventData) {
     // Source changes invalidate direct message-derived records and every record
     // that explicitly depends on them. Include superseded branch-visible records
     // when walking the dependency graph, not only the top-K retrieval result.
-    const branchPending = getBranchVisiblePending(db, targetChatId, db.activeBranchId);
+    const branchPending = getBranchVisiblePendingView(db, targetChatId, db.activeBranchId);
     const branchProjectionIndex = getCachedBranchProjectionRecords(db, targetChatId, db.activeBranchId);
     const invalidatedRecordIds = getInvalidatedRecordsForBranch(
         db, targetChatId, db.activeBranchId, branchPending, branchProjectionIndex.records,
@@ -1000,8 +1006,7 @@ function renderPending() {
             resolve.type = 'button';
             resolve.textContent = '标记已处理';
             resolve.addEventListener('click', async () => {
-                item.status = 'resolved';
-                item.resolvedAt = isoNow();
+                updatePendingItem(activeDb, item.pendingId, { status: 'resolved', resolvedAt: isoNow() });
                 await queuePersist();
                 updatePanel();
             });
@@ -1016,8 +1021,8 @@ async function editRecord(record) {
         // The manual editor carries forward the old sourceRefs unchanged. It
         // cannot prove that an invalidated record has been re-grounded in the
         // current chat, so do not let this shortcut create a fresh-looking copy.
-        if (activeDb && activeChatId && hasSourceInvalidations(getBranchVisiblePending(activeDb, activeChatId, activeDb.activeBranchId))) {
-            const branchPending = getBranchVisiblePending(activeDb, activeChatId, activeDb.activeBranchId);
+        if (activeDb && activeChatId && hasSourceInvalidations(getBranchVisiblePendingView(activeDb, activeChatId, activeDb.activeBranchId))) {
+            const branchPending = getBranchVisiblePendingView(activeDb, activeChatId, activeDb.activeBranchId);
             const invalidated = getInvalidatedRecordsForBranch(
                 activeDb, activeChatId, activeDb.activeBranchId, branchPending,
             );
@@ -1149,10 +1154,10 @@ async function applyOrphan(key, orphan) {
                 createdAt: existingPending?.createdAt ?? isoNow(),
                 status: 'needs_review',
             };
-            if (existingPending) Object.assign(existingPending, pendingItem);
-            else db.pending.push(pendingItem);
+            if (existingPending) updatePendingItem(db, pendingId, pendingItem);
+            else addPendingItem(db, pendingItem);
         } else {
-            db.pending = db.pending.filter(item => item.pendingId !== pendingId);
+            removePendingItem(db, pendingId);
         }
         await queuePersist();
 
