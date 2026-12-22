@@ -108,3 +108,32 @@ test('a character-scoped knowledge record superseded by another type is not a li
     };
     assert.deepEqual(projectKnowledgeTransfers([source(), oldRecipient, replacement]), []);
 });
+
+test('preserves the original transmitted belief while marking its source as superseded', () => {
+    const original = source({ logicalId: 'sender-belief', recordId: 'source-1', seq: 1 });
+    const revised = source({
+        logicalId: 'sender-belief',
+        recordId: 'source-2',
+        proposition: '苏后来发现旧城早已荒废',
+        truthStatus: 'confirmed',
+        knowledgeStatus: 'observed',
+        seq: 3,
+    });
+    const result = projectKnowledgeTransfers([original, recipient(), revised]);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].sourceRecordId, 'source-1');
+    assert.equal(result[0].sourceProposition, '苏亲眼见过北境的旧城');
+    assert.equal(result[0].sourceSuperseded, true);
+    assert.equal(result[0].sourceLatestRecordId, 'source-2');
+    assert.equal(result[0].sourceRetracted, false);
+});
+
+test('distinguishes a retracted source from a superseded source', () => {
+    const result = projectKnowledgeTransfers([
+        source(),
+        recipient(),
+        { recordType: 'knowledge', recordId: 'retraction-1', logicalId: 'source-1', retracted: true, retracts: 'source-1', seq: 3 },
+    ]);
+    assert.equal(result[0].sourceRetracted, true);
+    assert.equal(result[0].sourceSuperseded, false);
+});
