@@ -18,6 +18,30 @@ const PERSISTED_DATABASE_KEYS = new Set([
  * writers replace/add nodes rather than mutating previously committed nodes.
  * Mutable containers and review/branch metadata are detached here.
  */
+export function captureDatabaseForDelta(db, options = {}) {
+    if (!db || typeof db !== 'object' || Array.isArray(db)) {
+        throw new TypeError('database delta capture requires an object');
+    }
+    const capture = {
+        chatId: db.chatId,
+        sequence: db.sequence,
+        activeBranchId: db.activeBranchId,
+        ledger: db.ledger,
+        journal: db.journal,
+        records: db.records,
+        parentSession: db.parentSession == null ? db.parentSession : clone(db.parentSession),
+    };
+    if (options.includeBranches !== false) {
+        capture.branches = Object.fromEntries(
+            Object.entries(db.branches ?? {}).map(([id, branch]) => [id, { ...branch }]),
+        );
+    }
+    if (options.includePending !== false) {
+        capture.pending = clone(Array.isArray(db.pending) ? db.pending : []);
+    }
+    return capture;
+}
+
 export function cloneDatabaseForPersistence(db) {
     if (!db || typeof db !== 'object' || Array.isArray(db)) {
         throw new TypeError('database snapshot requires an object');
