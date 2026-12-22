@@ -144,10 +144,17 @@ export function applyOperations(db, chatId, operations, context = {}) {
     for (const op of operations) {
         if (!op || typeof op.op !== 'string') { results.push({ ok: false, error: 'invalid operation' }); continue; }
         try {
+            // A retried operation with the same operation ID is idempotent and
+            // must be recognized before checking its already-created record ID.
+            if (op.opId && db.journal.some(entry => entry.opId === op.opId)) {
+                results.push({ ok: true, duplicate: true, opId: op.opId });
+                continue;
+            }
             if (op.op === 'add_record' || op.op === 'supersede_record') {
                 const data = clone(op.data ?? {});
                 validateRecord(data);
                 const recordId = data.recordId ?? id('rec');
+                if (db.records[recordId]) throw new Error(`record ID already exists: ${recordId}`);
                 const logicalId = data.logicalId ?? recordId;
                 const record = {
                     ...data,
@@ -169,6 +176,17 @@ export function applyOperations(db, chatId, operations, context = {}) {
                 if (op.op === 'supersede_record') {
                     const prior = db.records[data.supersedes];
                     if (!prior) throw new Error(`superseded record not found: ${data.supersedes}`);
+                    if (!visibleAtBranch(db, prior, branchId)) {
+                        throw new Error('cannot supersede a record outside the active branch lineage');
+                    }
+                    const visibleRecords = Object.values(db.records).filter(item => visibleAtBranch(db, item, branchId));
+                    const retractedIds = new Set(visibleRecords.filter(item => item.retracted && item.retracts).map(item => item.retracts));
+                    const latest = visibleRecords
+                        .filter(item => !item.retracted && (item.logicalId ?? item.recordId) === (prior.logicalId ?? prior.recordId))
+                        .reduce((best, item) => !best || (item.seq ?? 0) > (best.seq ?? 0) ? item : best, null);
+                    if (retractedIds.has(prior.recordId) || latest?.recordId !== prior.recordId) {
+                        throw new Error('cannot supersede a stale or retracted logical record version');
+                    }
                     record.supersedes = prior.recordId;
                     record.logicalId = prior.logicalId ?? prior.recordId;
                     affectsStateIndex ||= prior.recordType === 'state';
@@ -183,6 +201,13 @@ export function applyOperations(db, chatId, operations, context = {}) {
             } else if (op.op === 'retract_record') {
                 const target = db.records[op.recordId];
                 if (!target) throw new Error(`record not found: ${op.recordId}`);
+                if (!visibleAtBranch(db, target, branchId)) {
+                    throw new Error('cannot retract a record outside the active branch lineage');
+                }
+                const visibleRecords = Object.values(db.records).filter(item => visibleAtBranch(db, item, branchId));
+                if (visibleRecords.some(item => item.retracted && item.retracts === target.recordId)) {
+                    throw new Error('record is already retracted in the active branch lineage');
+                }
                 const journalResult = appendJournal(db, branchId, op, context.source ?? {});
                 if (!journalResult.duplicate) {
                     if (target.recordType === 'state') stateIndexDirty = true;
