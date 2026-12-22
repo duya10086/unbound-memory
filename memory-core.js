@@ -357,10 +357,10 @@ function branchPath(db, branchId) {
     let current = db.branches[branchId];
     if (!current) throw new Error(`unknown branch: ${branchId}`);
     while (current) {
-        path.unshift(current);
+        path.push(current);
         current = current.parentId ? db.branches[current.parentId] : null;
     }
-    return path;
+    return path.reverse();
 }
 
 function indexBranchPath(path) {
