@@ -228,3 +228,68 @@ test('module manager can stop one module without stopping its peers', async () =
     assert.deepEqual(calls, ['start-memory', 'start-resource', 'stop-resource']);
     await assert.rejects(manager.stop('missing', {}), /Unknown module/);
 });
+
+
+test('module manager coalesces concurrent starts for the same module', async () => {
+    const manager = createModuleManager();
+    let releaseStart;
+    let startCalls = 0;
+    manager.register({
+        id: 'resource-center',
+        start: () => {
+            startCalls++;
+            return new Promise(resolve => { releaseStart = resolve; });
+        },
+    });
+    const first = manager.start('resource-center', {});
+    const second = manager.start('resource-center', {});
+    assert.equal(startCalls, 1);
+    assert.equal(manager.list()[0].starting, true);
+    releaseStart();
+    await Promise.all([first, second]);
+    assert.equal(manager.list()[0].started, true);
+});
+
+test('module stop waits for an in-flight start and stopAll includes starting modules', async () => {
+    const manager = createModuleManager();
+    const calls = [];
+    let releaseStart;
+    manager.register({
+        id: 'memory-engine',
+        start: () => {
+            calls.push('start');
+            return new Promise(resolve => { releaseStart = resolve; });
+        },
+        stop: async () => calls.push('stop'),
+    });
+    const start = manager.start('memory-engine', {});
+    const stopAll = manager.stopAll({});
+    await Promise.resolve();
+    assert.deepEqual(calls, ['start']);
+    releaseStart();
+    await Promise.all([start, stopAll]);
+    assert.deepEqual(calls, ['start', 'stop']);
+    assert.equal(manager.list()[0].started, false);
+});
+
+test('module manager coalesces concurrent stops for the same module', async () => {
+    const manager = createModuleManager();
+    let releaseStop;
+    let stopCalls = 0;
+    manager.register({
+        id: 'resource-center',
+        start: async () => {},
+        stop: () => {
+            stopCalls++;
+            return new Promise(resolve => { releaseStop = resolve; });
+        },
+    });
+    await manager.start('resource-center', {});
+    const first = manager.stop('resource-center', {});
+    const second = manager.stop('resource-center', {});
+    assert.equal(stopCalls, 1);
+    assert.equal(manager.list()[0].stopping, true);
+    releaseStop();
+    await Promise.all([first, second]);
+    assert.equal(manager.list()[0].started, false);
+});
