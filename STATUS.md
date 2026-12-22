@@ -49,7 +49,7 @@ Current version: **0.4.0-beta**
 
 - CI runs `npm test` and `npm run check`.
 - The latest previously confirmed workflow run for commit `5d4812c2d81afd4701a2e5173b2fd2765d8e3e1a` completed successfully.
-- The source-invalidation stack in draft PR #21 and the permanent-invalidation follow-up have not yet received a workflow run for their current heads; do not treat these changes as CI-verified.
+- The complete stacked source-invalidation implementation, including permanent invalidation and sequence cutoffs, passed the GitHub Actions workflow on commit cbda8e59b1fd3f499ea43a4a978ded0c2373e667 via validation-only PR #25. Both npm test and npm run check succeeded. The maintained implementation remains draft PR #24; validation PR #25 is not to be merged.
 - CI success is not equivalent to live host compatibility or user-data migration acceptance.
 
 ## AI 接口依赖政策
