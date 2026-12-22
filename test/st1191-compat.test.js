@@ -67,3 +67,10 @@ test('main entrypoint manages memory and resource center through independent mod
     assert.match(entry, /moduleManager\.stopAll/);
     assert.doesNotMatch(entry, /try \{ mountLibraryCenter\(/);
 });
+
+
+test('resource center uses local content validation and the tested catalog rollback helper', () => {
+    const libraryCenter = fs.readFileSync(path.join(root, 'modules/library-center.js'), 'utf8');
+    assert.match(libraryCenter, /validateResourceUploadFile/);
+    assert.match(libraryCenter, /uploadAndRegisterResource/);
+});
