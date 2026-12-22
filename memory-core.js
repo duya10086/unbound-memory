@@ -26,8 +26,8 @@ export function cloneDatabaseForPersistence(db) {
         if (!PERSISTED_DATABASE_KEYS.has(key)) extraFields[key] = clone(value);
     }
     return {
-        ...extraFields,
         ...db,
+        ...extraFields,
         parentSession: db.parentSession == null ? db.parentSession : clone(db.parentSession),
         branches: Object.fromEntries(Object.entries(db.branches ?? {}).map(([id, branch]) => [id, { ...branch }])),
         ledger: (Array.isArray(db.ledger) ? db.ledger : []).map(entry => ({ ...entry })),
