@@ -251,9 +251,9 @@ export function replaySnapshotChain(newestToOldest) {
                 value: record, enumerable: true, configurable: true, writable: true,
             });
         }
-        db.branches = clone(node.branches ?? db.branches);
+        if (node.branches != null) db.branches = clone(node.branches);
         db.activeBranchId = node.activeBranchId ?? db.activeBranchId;
-        db.pending = clone(node.pending ?? db.pending);
+        if (node.pending != null) db.pending = clone(node.pending);
         db.parentSession = clone(node.parentSession ?? db.parentSession);
         db.sequence = node.sequence;
         db.updatedAt = node.createdAt ?? db.updatedAt;
