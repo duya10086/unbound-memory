@@ -46,6 +46,22 @@ test('resolving a review does not restore invalidated source records', () => {
     assert.deepEqual(withoutInvalidatedRecords(records, invalidated).map(item => item.recordId), ['fresh-current-evidence']);
 });
 
+test('dependency invalidation traverses long chains and cycles without duplicate work', () => {
+    const records = [record('source', [{ chatId: 'chat-a', messageIndex: 2 }])];
+    for (let i = 1; i <= 250; i++) {
+        records.push(record(`node-${i}`, [{ recordId: i === 1 ? 'source' : `node-${i - 1}` }]));
+    }
+    records.push(record('cycle-a', [{ recordId: 'node-250' }, { recordId: 'cycle-b' }]));
+    records.push(record('cycle-b', [{ recordId: 'cycle-a' }]));
+    const invalidated = collectInvalidatedRecordIds(records, [
+        { invalidatesSources: true, sourceChangeKind: 'message-range', messageIndex: 2 },
+    ], { chatId: 'chat-a' });
+    assert.equal(invalidated.size, 253);
+    assert.equal(invalidated.has('node-250'), true);
+    assert.equal(invalidated.has('cycle-a'), true);
+    assert.equal(invalidated.has('cycle-b'), true);
+});
+
 test('unknown event index withholds chat-sourced records but retains manual records', () => {
     const records = [
         record('chat-source', [{ chatId: 'chat-a', messageIndex: 1 }]),
