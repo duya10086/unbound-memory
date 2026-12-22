@@ -4,6 +4,23 @@ import { createDatabase, appendTurn, applyOperations, forkSession, validateDatab
 import { projectCharacterRelations } from '../modules/character-context.js';
 import { assertSnapshotStorageIdentity, makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from '../snapshot-chain.js';
 
+
+test('base snapshot clones caller data by default but can reuse an already detached save snapshot', () => {
+    const db = createDatabase('base-snapshot-ownership');
+    appendTurn(db, db.chatId, { role: 'user', content: 'original' });
+
+    const owned = makeBaseSnapshot(db, 'base-owned');
+    assert.notEqual(owned.database, db);
+    db.ledger[0].content = 'mutated after snapshot';
+    assert.equal(owned.database.ledger[0].content, 'original');
+
+    const detached = structuredClone(db);
+    const reused = makeBaseSnapshot(detached, 'base-detached', undefined, { databaseIsDetached: true });
+    assert.equal(reused.database, detached);
+    detached.ledger[0].content = 'mutated detached input';
+    assert.equal(reused.database.ledger[0].content, 'mutated detached input');
+});
+
 function addRecord(db, chatId, proposition) {
     const result = applyOperations(db, chatId, [{
         op: 'add_record',
