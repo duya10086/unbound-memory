@@ -256,3 +256,16 @@ Current version: **0.4.0-beta**
 - Complexity changes from O(R log R) sorting and O(R) ranked-result storage to O(R log K) selection and O(K) candidate storage, followed by an O(K log K) final sort. Tokenization cache and branch projection behavior are unchanged.
 - Added a regression test for equal-score stable ordering at topK=1 and topK=2. Full stacked CI passed via temporary validation-only PR #51, commit `15b6cfe91ef4ede3e3ae985c1de22b3bbeb547c8`, workflow run `51097197853`: `npm test` and `npm run check` both succeeded.
 - No real-world latency benchmark has been run. Maintained implementation remains draft PR #24, unmerged; live SillyTavern 1.19.1 runtime verification remains outstanding.
+
+
+## Pending-view and live-state index audit (2026-12-22)
+
+- Added runtime-only pending mutation revisions and centralized pending writes through `addPendingItem`, `updatePendingItem`, and `removePendingItem`. The revision is intentionally not persisted: each restored/imported database starts with a cold cache, while the authoritative pending records and snapshot format remain unchanged.
+- Added `getBranchVisiblePendingView()` as an internal read-only, branch-scoped view cached by pending-array identity, pending revision, and branch ID. The existing `getBranchVisiblePending()` API still returns defensive copies for callers that need isolation.
+- Converted all plugin-owned pending additions, updates, and removals to the revisioned helpers. A repository scan confirms no remaining direct pending-array mutation in `index.js` or `memory-core.js`.
+- Cached the source-invalidation marker projection by the stable branch-pending view. The invalidated-record cache now keys on the branch-pending view identity instead of rebuilding a full marker signature on every prompt. Any supported pending mutation creates a new view and invalidates both caches; branch visibility is recalculated for each branch.
+- Added tests for view reuse, invalidation after add/update/remove, branch fork sequence visibility, and defensive-copy behavior of the public getter.
+- Replaced full `rebuildStateIndex()` scans after state mutations with incremental logical-ID updates. Branch changes still trigger one authoritative rebuild; normal adds/supersessions/retractions update only affected logical IDs. The index object is replaced when state changes to preserve existing reference semantics.
+- Cross-type replacement, stale-version retraction, same-batch add/retract, branch isolation, and existing state projection behaviors are covered. Proxy-based tests verify that a normal cross-type add no longer enumerates the full records object, and a state supersession performs only its required lifecycle scan rather than a second full state-index rebuild scan.
+- Full stacked CI passed via temporary validation-only PR #51, final run `51102893690`: `npm test` and `npm run check` both succeeded. Earlier failed validation attempts exposed a regression fixture issue and an existing object-identity contract; both were corrected and the final full run is green.
+- No live performance benchmark has been run. These are algorithmic and allocation reductions; actual speedup depends on history size and browser runtime. Live SillyTavern 1.19.1 verification remains outstanding.
