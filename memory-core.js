@@ -299,21 +299,53 @@ function visibleAtBranch(db, record, branchId) {
     return visibleAtBranchPath(db, record, branchPath(db, branchId));
 }
 
-/**
- * Return every record visible from a branch, including superseded versions.
- * Source-dependency checks need historical nodes as well as current projections.
- */
-export function getBranchVisibleRecords(db, chatId, branchId = db.activeBranchId) {
+// Branch-visible record projections are immutable between journal appends.
+// Cache both the full historical set and its latest-version/retraction projection
+// so prompt retrieval and specialized projections share one branch scan.
+const branchRecordViewCache = new WeakMap();
+
+function getBranchRecordView(db, chatId, branchId) {
     assertSession(db, chatId);
+    const cachedByBranch = branchRecordViewCache.get(db);
+    const cached = cachedByBranch?.get(branchId);
+    if (cached?.journal === db.journal && cached.journalLength === db.journal.length
+        && cached.recordsObject === db.records) return cached.view;
+
     const path = branchPath(db, branchId);
     const journalSeqByRecord = new Map();
     for (const entry of db.journal) {
         const recordId = entry.operation?.data?.recordId;
         if (recordId && !journalSeqByRecord.has(recordId)) journalSeqByRecord.set(recordId, entry.seq);
     }
-    return Object.values(db.records)
-        .filter(record => visibleAtBranchPath(db, record, path, journalSeqByRecord))
-        .map(clone);
+    const records = Object.values(db.records)
+        .filter(record => visibleAtBranchPath(db, record, path, journalSeqByRecord));
+    const retracted = new Set(records.filter(record => record.retracted && record.retracts).map(record => record.retracts));
+    const latest = new Map();
+    for (const record of records) {
+        if (record.retracted) continue;
+        const key = record.logicalId ?? record.recordId;
+        if (!key) continue;
+        const previous = latest.get(key);
+        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
+    }
+    const view = { records, retracted, latestRecords: [...latest.values()] };
+    const next = cachedByBranch ?? new Map();
+    next.set(branchId, {
+        journal: db.journal,
+        journalLength: db.journal.length,
+        recordsObject: db.records,
+        view,
+    });
+    if (!cachedByBranch) branchRecordViewCache.set(db, next);
+    return view;
+}
+
+/**
+ * Return every record visible from a branch, including superseded versions.
+ * Source-dependency checks need historical nodes as well as current projections.
+ */
+export function getBranchVisibleRecords(db, chatId, branchId = db.activeBranchId) {
+    return getBranchRecordView(db, chatId, branchId).records.map(clone);
 }
 
 /**
@@ -464,28 +496,11 @@ export function retrieve(db, chatId, query, options = {}) {
     const povCharacterId = options.povCharacterId ?? null;
     const topK = Math.max(1, Math.min(options.topK ?? 12, 100));
     const terms = new Set(tokenize(query));
-    const path = branchPath(db, branchId);
-    const journalSeqByRecord = new Map();
-    // Build the legacy/import fallback once, not once per record.
-    for (const entry of db.journal) {
-        const recordId = entry.operation?.data?.recordId;
-        if (recordId && !journalSeqByRecord.has(recordId)) journalSeqByRecord.set(recordId, entry.seq);
-    }
-    const visibleRecords = Object.values(db.records)
-        .filter(record => visibleAtBranchPath(db, record, path, journalSeqByRecord));
-    const retracted = new Set(visibleRecords.filter(record => record.retracted && record.retracts).map(record => record.retracts));
-    const latest = new Map();
-    for (const record of visibleRecords) {
-        if (record.retracted) continue;
-        const key = record.logicalId ?? record.recordId;
-        if (!key) continue;
-        const previous = latest.get(key);
-        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
-    }
+    const branchView = getBranchRecordView(db, chatId, branchId);
     // Visibility and retraction are applied to the latest version, not before
     // version selection, so hidden/retracted updates cannot reveal stale content.
-    const eligible = [...latest.values()].filter(record =>
-        !retracted.has(record.recordId)
+    const eligible = branchView.latestRecords.filter(record =>
+        !branchView.retracted.has(record.recordId)
         && record.visibility !== 'system_only'
         && !(audience !== 'author' && record.visibility === 'author_only')
         && !(record.visibility === 'character_scoped' && audience !== 'author' && record.subjectId !== povCharacterId));
