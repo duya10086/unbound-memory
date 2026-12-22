@@ -13,7 +13,7 @@ Current version: **0.4.0-beta**
 - GitHub resource center is mounted in the main panel. It supports catalog browsing, search, type filtering, downloads, SHA-256 verification, and personal-resource uploads.
 - Platform adapter registry exists, and the SillyTavern 1.19.1 adapter exposes native character-card and preset import operations.
 - Preset and character-card JSON/PNG parsers exist and preserve source fields.
-- Chat-source changes now create explicit pending reviews. Before prompt injection, the plugin scans branch-visible provenance only while such a review is unresolved, withholds records sourced at or after the changed message, and recursively withholds records that explicitly depend on them. The separately injected live-state projection uses the same filter. If the host event provides no usable message index, chat-sourced records are withheld conservatively while manually entered records without chat provenance remain available. Persisted records and historical knowledge-transfer records are not deleted or rewritten.
+- Chat-source changes now create explicit pending reviews. Before prompt injection, the plugin scans branch-visible provenance only while such a review is unresolved, withholds records sourced at or after an edited message, and recursively withholds records that explicitly depend on them. The separately injected live-state projection uses the same filter. SillyTavern 1.19.1 event payloads are handled by event type: committed edits use the emitted message index; message deletion is treated as unknown-index because the host emits the post-deletion chat length, so chat-sourced records are conservatively withheld; swipe selection invalidates only records from non-active swipes at that message; swipe deletion invalidates only the exact deleted message/swipe branch. MESSAGE_UPDATED is not used as a source-change trigger because the host also emits it when editing is cancelled. Persisted records and historical knowledge-transfer records are not deleted or rewritten.
 
 ## Important boundaries
 
@@ -43,7 +43,7 @@ Current version: **0.4.0-beta**
 3. Add automated tests for resource upload validation, repository URL normalization, and import failure handling.
 4. Reconcile README/STATUS with the code after each milestone.
 5. Perform live SillyTavern 1.19.1 install/import verification before declaring native import complete.
-6. Verify the exact event payloads for MESSAGE_EDITED, MESSAGE_UPDATED, MESSAGE_DELETED, MESSAGE_SWIPED, and MESSAGE_SWIPE_DELETED in a live host; confirm that the source index and swipe identity are extracted as expected.
+6. Perform a live SillyTavern 1.19.1 regression test for editing, deleting, switching swipes, deleting a non-current swipe, and deleting the active swipe. Source payload semantics were checked against the 1.19.1 source, but runtime integration still needs user-side verification.
 
 ## CI and validation
 
