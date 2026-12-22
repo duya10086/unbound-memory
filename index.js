@@ -449,6 +449,9 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
     }
 
     if (!settings.enabled) return;
+    // With capture disabled and no machine-memory block, this response has no
+    // memory-side effect. Avoid loading/cloning/saving the database needlessly.
+    if (!settings.autoCapture && parsed.blocks.length === 0) return;
     let db;
     try {
         db = await loadCurrentChat();
