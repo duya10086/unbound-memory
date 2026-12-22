@@ -79,3 +79,17 @@ test('resource center uses local content validation and the tested catalog rollb
 test('module tiles discard planned styling when a registered module starts', () => {
     assert.match(entry, /state\.classList\.remove\('ubt-state-planned'\)/);
 });
+
+
+test('registered modules expose persisted independent enable and disable controls', () => {
+    assert.match(entry, /'memory-engine': true/);
+    assert.match(entry, /'resource-center': true/);
+    assert.match(entry, /data-module-toggle="memory-engine"/);
+    assert.match(entry, /data-module-toggle="resource-center"/);
+    assert.match(entry, /moduleManager\.start\(moduleId/);
+    assert.match(entry, /moduleManager\.stop\(moduleId/);
+    assert.match(entry, /modules: \{ \.\.\.DEFAULT_SETTINGS\.modules, \.\.\.\(saved\.modules \?\? \{\}\) \}/);
+    assert.match(entry, /panel\.hidden = !memoryModule\.started/);
+    const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
+    assert.match(css, /\.ubt-module-toggle/);
+});
