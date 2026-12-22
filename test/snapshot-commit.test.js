@@ -256,3 +256,18 @@ test('recovery clears an obsolete marker only when it is an ancestor of current 
     assert.equal(result.action, 'stale');
     assert.equal(cleared, true);
 });
+
+test('WAL recovery rejects a parent pointer whose recorded sequence disagrees', () => {
+    const marker = createPendingSnapshotCommit({
+        chatId: 'chat-a',
+        snapshot: deltaSnapshot(),
+        expectedParentSnapshotId: 'snap-parent',
+        expectedParentSequence: 10,
+    });
+    const result = resolvePendingSnapshotCommit(marker, {
+        ownerChatId: 'chat-a',
+        snapshotId: 'snap-parent',
+        snapshotSequence: 9,
+    }, 'chat-a');
+    assert.equal(result.action, 'conflict');
+});
