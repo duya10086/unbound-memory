@@ -1748,12 +1748,17 @@ function refreshModuleTiles() {
         tile.classList.toggle('ubt-module-active', module.started);
         const state = tile.querySelector('.ubt-module-state');
         if (state) {
-            state.textContent = module.started ? '运行中' : '未启动';
+            state.textContent = module.starting ? '启动中'
+                : module.stopping ? '停止中'
+                    : module.started ? '运行中' : '未启动';
             state.classList.remove('ubt-state-planned');
             state.classList.toggle('ubt-state-building', !module.started);
         }
         const toggle = tile.querySelector('[data-module-toggle]');
-        if (toggle) toggle.textContent = module.started ? '停用' : '启用';
+        if (toggle) {
+            toggle.textContent = module.started ? '停用' : '启用';
+            toggle.disabled = module.starting || module.stopping;
+        }
     }
 }
 
