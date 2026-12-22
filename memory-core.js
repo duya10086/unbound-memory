@@ -5,6 +5,40 @@ export const VISIBILITIES = new Set(['author_only', 'reader_known', 'character_s
 export const KNOWLEDGE_STATUSES = new Set(['observed', 'told', 'inferred', 'guessed', 'concealed', 'unknown_to_subject', 'not_applicable']);
 export const ACTOR_CONTROLS = new Set(['user_directed', 'ai_authored', 'world_autonomous', 'unknown']);
 
+const PERSISTED_DATABASE_KEYS = new Set([
+    'schemaVersion', 'chatId', 'createdAt', 'updatedAt', 'parentSession',
+    'activeBranchId', 'sequence', 'branches', 'ledger', 'journal', 'records',
+    'stateIndex', 'stateIndexBranchId', 'snapshots', 'pending',
+]);
+
+/**
+ * Capture a persistence-safe database view without recursively cloning immutable
+ * history nodes. Records, ledger entries, and journal entries are append-only:
+ * writers replace/add nodes rather than mutating previously committed nodes.
+ * Mutable containers and review/branch metadata are detached here.
+ */
+export function cloneDatabaseForPersistence(db) {
+    if (!db || typeof db !== 'object' || Array.isArray(db)) {
+        throw new TypeError('database snapshot requires an object');
+    }
+    const extraFields = {};
+    for (const [key, value] of Object.entries(db)) {
+        if (!PERSISTED_DATABASE_KEYS.has(key)) extraFields[key] = clone(value);
+    }
+    return {
+        ...extraFields,
+        ...db,
+        parentSession: db.parentSession == null ? db.parentSession : clone(db.parentSession),
+        branches: Object.fromEntries(Object.entries(db.branches ?? {}).map(([id, branch]) => [id, { ...branch }])),
+        ledger: (Array.isArray(db.ledger) ? db.ledger : []).map(entry => ({ ...entry })),
+        journal: (Array.isArray(db.journal) ? db.journal : []).map(entry => ({ ...entry })),
+        records: { ...(db.records ?? {}) },
+        stateIndex: { ...(db.stateIndex ?? {}) },
+        snapshots: (Array.isArray(db.snapshots) ? db.snapshots : []).map(snapshot => ({ ...snapshot })),
+        pending: clone(Array.isArray(db.pending) ? db.pending : []),
+    };
+}
+
 const now = () => new Date().toISOString();
 const clone = (v) => structuredClone(v);
 
