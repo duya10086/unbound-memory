@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    commitSnapshotWithRecovery,
     createPendingSnapshotCommit,
     needsSnapshotReconstruction,
     resolvePendingSnapshotCommit,
@@ -102,4 +103,47 @@ test('snapshot reconstruction detects same-sequence metadata-only changes', () =
         snapshotId: 'legacy-snapshot',
         snapshotSequence: 12,
     }, stored, 'chat-a'), false);
+});
+
+test('delta commit writes durable snapshot and recovery marker before metadata pointer', async () => {
+    const order = [];
+    const marker = { snapshotId: 'snap-next', lineage: { snapshotId: 'snap-next' } };
+    await commitSnapshotWithRecovery({
+        snapshot: { snapshotId: 'snap-next' },
+        marker,
+        materialize: false,
+        writeMaterialized: async () => order.push('materialized'),
+        writeSnapshotAndMarker: async () => order.push('snapshot+marker'),
+        commitMetadata: async () => order.push('metadata'),
+        clearMarker: async () => order.push('clear-marker'),
+    });
+    assert.deepEqual(order, ['snapshot+marker', 'metadata', 'clear-marker']);
+});
+
+test('failed metadata commit leaves the durable recovery marker in place', async () => {
+    const order = [];
+    await assert.rejects(() => commitSnapshotWithRecovery({
+        snapshot: { snapshotId: 'snap-next' },
+        marker: { snapshotId: 'snap-next', lineage: {} },
+        materialize: false,
+        writeMaterialized: async () => order.push('materialized'),
+        writeSnapshotAndMarker: async () => order.push('snapshot+marker'),
+        commitMetadata: async () => { order.push('metadata'); throw new Error('metadata failed'); },
+        clearMarker: async () => order.push('clear-marker'),
+    }), /metadata failed/);
+    assert.deepEqual(order, ['snapshot+marker', 'metadata']);
+});
+
+test('base checkpoint materializes the full database before publishing its snapshot', async () => {
+    const order = [];
+    await commitSnapshotWithRecovery({
+        snapshot: { snapshotId: 'snap-base' },
+        marker: { snapshotId: 'snap-base', lineage: {} },
+        materialize: true,
+        writeMaterialized: async () => order.push('materialized'),
+        writeSnapshotAndMarker: async () => order.push('snapshot+marker'),
+        commitMetadata: async () => order.push('metadata'),
+        clearMarker: async () => { throw new Error('cleanup interrupted'); },
+    });
+    assert.deepEqual(order, ['materialized', 'snapshot+marker', 'metadata']);
 });
