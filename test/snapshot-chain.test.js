@@ -181,3 +181,31 @@ test('a forked session retains parent provenance without absorbing later parent 
     assert.equal(projected[0].evidence[0].resolved, true);
     assert.equal(projected[0].evidence[0].proposition, '苏在北门救了林');
 });
+
+test('import validation rejects pending reviews with missing branch lineage or impossible sequence bounds', () => {
+    const wrongBranch = createDatabase('pending-wrong-branch');
+    appendTurn(wrongBranch, 'pending-wrong-branch', { role: 'user', content: 'turn' });
+    wrongBranch.pending.push({
+        pendingId: 'source-change-1', branchId: 'deleted-branch',
+        invalidatesSources: true, invalidationSequence: 1, status: 'needs_review',
+    });
+    assert.throws(() => validateDatabaseForImport(wrongBranch), /不存在的分支/);
+
+    const wrongSequence = createDatabase('pending-wrong-sequence');
+    appendTurn(wrongSequence, 'pending-wrong-sequence', { role: 'user', content: 'turn' });
+    wrongSequence.pending.push({
+        pendingId: 'source-change-2', branchId: 'main',
+        invalidatesSources: true, invalidationSequence: wrongSequence.sequence + 1, status: 'needs_review',
+    });
+    assert.throws(() => validateDatabaseForImport(wrongSequence), /序列边界无效/);
+});
+
+test('import validation rejects duplicate pending IDs but preserves legacy pending without branch metadata', () => {
+    const duplicate = createDatabase('pending-duplicate');
+    duplicate.pending.push({ pendingId: 'same-id', reason: 'first' }, { pendingId: 'same-id', reason: 'second' });
+    assert.throws(() => validateDatabaseForImport(duplicate), /重复或无效/);
+
+    const legacy = createDatabase('pending-legacy');
+    legacy.pending.push({ reason: 'legacy review item', status: 'needs_review' });
+    assert.equal(validateDatabaseForImport(legacy), true);
+});
