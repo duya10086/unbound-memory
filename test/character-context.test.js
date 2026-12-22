@@ -208,3 +208,14 @@ test('resolves explicit goal conflict and dependency links without inferring unl
     assert.equal(links[1].resolved, false);
     assert.equal(links.length, 2);
 });
+
+test('a relationship or knowledge record superseded by another type leaves its specialized projection', () => {
+    const records = [
+        relation({ recordId: 'old-relation', logicalId: 'relation-logical', seq: 1 }),
+        { recordType: 'event', recordId: 'new-event', logicalId: 'relation-logical', proposition: '关系记录已改为事件', visibility: 'author_only', seq: 2 },
+        knowledge({ recordId: 'old-knowledge', logicalId: 'knowledge-logical', seq: 3 }),
+        { recordType: 'event', recordId: 'knowledge-event', logicalId: 'knowledge-logical', proposition: '认知记录已改为事件', visibility: 'author_only', seq: 4 },
+    ];
+    assert.deepEqual(projectCharacterRelations(records), []);
+    assert.deepEqual(projectCharacterKnowledge(records), []);
+});

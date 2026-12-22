@@ -9,14 +9,17 @@ function latestRecords(records, recordType, now) {
     const retracted = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
     const latest = new Map();
     for (const record of all) {
-        if (!record || record.recordType !== recordType || record.retracted) continue;
+        if (!record || record.retracted) continue;
         const key = record.logicalId ?? record.recordId;
         if (!key) continue;
         const previous = latest.get(key);
         if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
     }
+    // Supersession changes the logical record, not just its projection category.
+    // Select the latest version globally before filtering to this projection.
     return [...latest.values()].filter(record =>
-        !retracted.has(record.recordId)
+        record.recordType === recordType
+        && !retracted.has(record.recordId)
         && record.visibility !== 'system_only'
         && !isExpired(record, now));
 }

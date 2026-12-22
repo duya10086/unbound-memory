@@ -186,3 +186,17 @@ test('state supersession and retraction still rebuild the live state index', () 
     assert.notEqual(db.stateIndex, latestIndex);
     assert.deepEqual(getLiveState(db, 'chat-1'), []);
 });
+
+test('a state superseded by a different record type is removed from the live state index', () => {
+    const db = createDatabase('chat-1');
+    const stateId = addRecord(db, 'chat-1', {
+        recordType: 'state', logicalId: 'shared-logical', proposition: '林对苏保持信任',
+        stateLayer: 'adaptive', stateKey: '态度', stateValue: '信任',
+        truthStatus: 'confirmed', visibility: 'author_only', subjectId: '林',
+    });
+    supersedeRecord(db, 'chat-1', stateId, {
+        recordType: 'event', proposition: '林与苏公开决裂',
+        truthStatus: 'confirmed', visibility: 'author_only',
+    });
+    assert.deepEqual(getLiveState(db, 'chat-1'), []);
+});

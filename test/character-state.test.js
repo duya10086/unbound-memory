@@ -73,3 +73,13 @@ test('does not resurrect an older state when the latest version expires, is hidd
     assert.deepEqual(projectCharacterStates([base, hidden]), []);
     assert.deepEqual(projectCharacterStates([base, retracted, tombstone]), []);
 });
+
+
+test('a state superseded by another record type leaves the character-state projection', () => {
+    const oldState = state({ recordId: 'old-state', logicalId: 'shared-logical', seq: 1 });
+    const replacement = {
+        recordType: 'event', recordId: 'replacement-event', logicalId: 'shared-logical',
+        proposition: '这条逻辑记录现在描述事件', visibility: 'author_only', seq: 2,
+    };
+    assert.deepEqual(projectCharacterStates([oldState, replacement]), []);
+});

@@ -99,3 +99,12 @@ test('a latest hidden or expired knowledge version masks an older character-scop
     assert.deepEqual(projectKnowledgeTransfers([source(), old, hidden]), []);
     assert.deepEqual(projectKnowledgeTransfers([source(), old, expired], { now: Date.parse('2026-12-21T00:00:00.000Z') }), []);
 });
+
+test('a character-scoped knowledge record superseded by another type is not a live transfer recipient', () => {
+    const oldRecipient = recipient({ recordId: 'old-recipient', logicalId: 'shared-logical', seq: 2 });
+    const replacement = {
+        recordType: 'event', recordId: 'replacement-event', logicalId: 'shared-logical',
+        proposition: '这条逻辑记录现在描述事件', visibility: 'author_only', seq: 3,
+    };
+    assert.deepEqual(projectKnowledgeTransfers([source(), oldRecipient, replacement]), []);
+});
