@@ -32,6 +32,13 @@ export function makeDeltaSnapshot(db, options) {
  * Each delta is immutable and contains only additions since parentSequence plus
  * small replaceable projections (branches and pending review state).
  */
+export function assertSnapshotStorageIdentity(snapshot, expectedSnapshotId) {
+    if (!snapshot || snapshot.snapshotId !== expectedSnapshotId) {
+        throw new Error('继承快照 ID 与存储键不匹配');
+    }
+    return snapshot;
+}
+
 export function replaySnapshotChain(newestToOldest) {
     if (!Array.isArray(newestToOldest) || !newestToOldest.length) throw new Error('snapshot chain is empty');
     const ids = new Set();
@@ -66,11 +73,23 @@ export function replaySnapshotChain(newestToOldest) {
     }
     const base = newestToOldest.at(-1);
     const db = clone(base.database);
+    const seenOperationSequences = new Set();
+    for (const entry of [...(db.ledger ?? []), ...(db.journal ?? [])]) {
+        if (!Number.isSafeInteger(entry?.seq) || seenOperationSequences.has(entry.seq)) {
+            throw new Error('base snapshot contains duplicate or invalid operation sequences');
+        }
+        seenOperationSequences.add(entry.seq);
+    }
     if (base.chatId !== db.chatId || base.sequence !== db.sequence ||
         (base.branchId && base.branchId !== db.activeBranchId)) {
         throw new Error('base snapshot metadata does not match its database');
     }
     for (const node of newestToOldest.slice(0, -1).reverse()) {
+        const appendedEntries = [...(node.ledgerAppend ?? []), ...(node.journalAppend ?? [])];
+        for (const entry of appendedEntries) {
+            if (seenOperationSequences.has(entry.seq)) throw new Error('snapshot chain contains duplicate operation sequences');
+            seenOperationSequences.add(entry.seq);
+        }
         db.ledger.push(...(node.ledgerAppend ?? []));
         db.journal.push(...(node.journalAppend ?? []));
         for (const record of node.recordsUpsert ?? []) db.records[record.recordId] = record;
