@@ -363,8 +363,12 @@ function branchPath(db, branchId) {
     return path;
 }
 
-function visibleAtBranchPath(db, record, path, journalSeqByRecord = null) {
-    const own = path.findIndex(x => x.id === record.branchId);
+function indexBranchPath(path) {
+    return new Map(path.map((branch, index) => [branch.id, index]));
+}
+
+function visibleAtBranchPath(db, record, path, journalSeqByRecord = null, pathIndex = indexBranchPath(path)) {
+    const own = pathIndex.get(record.branchId) ?? -1;
     if (own < 0) return false;
     if (own === path.length - 1) return true;
     const child = path[own + 1];
@@ -373,7 +377,8 @@ function visibleAtBranchPath(db, record, path, journalSeqByRecord = null) {
 }
 
 function visibleAtBranch(db, record, branchId) {
-    return visibleAtBranchPath(db, record, branchPath(db, branchId));
+    const path = branchPath(db, branchId);
+    return visibleAtBranchPath(db, record, path, null, indexBranchPath(path));
 }
 
 // Branch-visible record projections are immutable between journal appends.
@@ -388,13 +393,14 @@ function getBranchRecordView(db, chatId, branchId) {
         && cached.journalLength === db.journal.length && cached.recordsObject === db.records) return cached.view;
 
     const path = branchPath(db, branchId);
+    const pathIndex = indexBranchPath(path);
     const journalSeqByRecord = new Map();
     for (const entry of db.journal) {
         const recordId = entry.operation?.data?.recordId;
         if (recordId && !journalSeqByRecord.has(recordId)) journalSeqByRecord.set(recordId, entry.seq);
     }
     const records = Object.values(db.records)
-        .filter(record => visibleAtBranchPath(db, record, path, journalSeqByRecord));
+        .filter(record => visibleAtBranchPath(db, record, path, journalSeqByRecord, pathIndex));
     const retracted = new Set(records.filter(record => record.retracted && record.retracts).map(record => record.retracts));
     const latest = new Map();
     for (const record of records) {
@@ -509,7 +515,8 @@ function getRecordTokens(record) {
 export function rebuildStateIndex(db, chatId, branchId = db.activeBranchId) {
     assertSession(db, chatId);
     const path = branchPath(db, branchId);
-    const visibleRecords = Object.values(db.records).filter(record => visibleAtBranchPath(db, record, path));
+    const pathIndex = indexBranchPath(path);
+    const visibleRecords = Object.values(db.records).filter(record => visibleAtBranchPath(db, record, path, null, pathIndex));
     const retracted = new Set(visibleRecords.filter(record => record.retracted && record.retracts).map(record => record.retracts));
     const latest = new Map();
     for (const record of visibleRecords) {
