@@ -2,6 +2,7 @@ import { fetchLibraryCatalog, downloadLibraryResource, validateCatalog, parseRep
 import { registerPlatformAdapter, getPlatformAdapter } from '../adapters/registry.js';
 import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
 import { validateResourceUploadFile } from '../resources/upload-validation.js';
+import { uploadAndRegisterResource } from '../resources/github-upload.js';
 
 
 const DEFAULT_REPOSITORY = 'https://github.com/duya10086/u-assets-7f3c2';
@@ -289,58 +290,22 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         });
         catalog.updatedAt = new Date().toISOString();
 
-        const uploaded = await githubRequest(fileUrl, 'PUT', {
-            message: 'Upload personal ' + type + ': ' + name + ' v' + version,
-            content: encoded,
+        const catalogContent = bytesToBase64(
+            new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\\n'),
+        );
+        await uploadAndRegisterResource({
+            request: githubRequest,
+            apiRoot,
             branch,
-        }, accessToken);
-
-        try {
-            await githubRequest(apiRoot + '/contents/catalog.json', 'PUT', {
-                message: 'Register personal resource: ' + name + ' v' + version,
-                content: bytesToBase64(new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\n')),
-                sha: catalogFile.sha,
-                branch,
-            }, accessToken);
-        } catch (catalogError) {
-            // A network error can happen after GitHub has committed the catalog.
-            // Re-read before attempting rollback so we never delete a file that
-            // an already-committed catalog entry now references.
-            let latestCatalog;
-            try {
-                const latestFile = await githubRequest(catalogUrl, 'GET', null, accessToken);
-                if (latestFile?.type !== 'file' || typeof latestFile.content !== 'string') {
-                    throw new Error('最新 catalog.json 内容无效');
-                }
-                const latestText = new TextDecoder().decode(
-                    Uint8Array.from(atob(latestFile.content.replace(/\s/g, '')), char => char.charCodeAt(0)),
-                );
-                latestCatalog = validateCatalog(JSON.parse(latestText));
-            } catch (verificationError) {
-                throw new Error(
-                    '资源文件已上传，但无法确认清单提交结果。请先刷新资源清单并检查仓库文件，再决定是否重试；为避免破坏已提交的清单，未自动删除文件。'
-                    + ' 原始错误：' + catalogError.message + '；核对错误：' + verificationError.message,
-                );
-            }
-
-            if (!latestCatalog.resources.some(item => item.id === id)) {
-                try {
-                    if (!uploaded?.content?.sha) throw new Error('GitHub 未返回上传文件 SHA');
-                    await githubRequest(fileUrl, 'DELETE', {
-                        message: 'Rollback unregistered personal resource: ' + name,
-                        sha: uploaded.content.sha,
-                        branch,
-                    }, accessToken);
-                } catch (rollbackError) {
-                    throw new Error(
-                        '资源清单登记失败，且无法自动清理未登记文件：' + path
-                        + '。请检查仓库后手动删除或重新登记。原始错误：'
-                        + catalogError.message + '；清理错误：' + rollbackError.message,
-                    );
-                }
-                throw new Error('资源清单登记失败，已自动回滚未登记文件。原始错误：' + catalogError.message);
-            }
-        }
+            accessToken,
+            path,
+            resourceId: id,
+            fileContent: encoded,
+            fileMessage: 'Upload personal ' + type + ': ' + name + ' v' + version,
+            catalogFile,
+            catalogContent,
+            catalogMessage: 'Register personal resource: ' + name + ' v' + version,
+        });
 
         uploadFile.value = '';
         status.textContent = '上传完成：' + name + ' 已登记在个人修改区。';
