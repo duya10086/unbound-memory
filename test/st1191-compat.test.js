@@ -99,3 +99,8 @@ test('re-enabling the memory module reloads the currently active chat', () => {
     assert.match(entry, /moduleId === 'memory-engine' && nextEnabled\) await loadCurrentChat\(true\)/);
     assert.match(entry, /settings\.modules\?\.\['memory-engine'\] !== false/);
 });
+
+
+test('memory module startup rolls back partial host event bindings on failure', () => {
+    assert.match(entry, /try \{ bindEvents\(\); \}\s*catch \(error\) \{ unbindEvents\(\); throw error; \}/);
+});
