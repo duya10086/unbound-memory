@@ -119,3 +119,9 @@ test('deactivation invalidates stale async work and drains active host event han
     assert.match(entry, /lifecycle\.deactivate\(\);\s*loadSerial\+\+/);
     assert.match(entry, /loadCurrentChat\(force = false, expectedGeneration = lifecycle\.capture\(\)\)/);
 });
+
+
+test('failed module toggles restore the previous runtime state', () => {
+    assert.match(entry, /if \(wasStarted && !currentlyStarted\) \{\s*await moduleManager\.start\(moduleId, context\)/);
+    assert.match(entry, /else if \(!wasStarted && currentlyStarted\) \{\s*await moduleManager\.stop\(moduleId, context\)/);
+});
