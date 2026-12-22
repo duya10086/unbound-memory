@@ -329,3 +329,13 @@ Current version: **0.4.0-beta**
 - Regression tests verify zero full-record enumeration for new add/supersede/retract/archive deltas and one conservative full scan for a legacy retraction entry.
 - Full stacked CI passed via temporary validation-only PR #54, commit `9db538da4e92ae9935264ac5557a30eb7a840cef`, workflow run `51111363998`: 179 tests passed, 0 failed; `npm run check` succeeded. PR #54 is closed and must not be merged.
 - Ledger and journal tail selection still uses full-array filtering, and each save still requires an immutable full database snapshot for the materialized IndexedDB record. These remain separate optimization candidates; no live benchmark or ST runtime test has been performed.
+
+
+## Incremental ledger and journal delta tails (2026-12-23)
+
+- Delta snapshot creation previously filtered the complete ledger and journal arrays on every save. The save coordinator now passes the source arrays and their exact lengths captured alongside the immutable database clone.
+- `snapshot-chain.js` maintains runtime-only monotonic-sequence validation caches per source array. The first use validates ordering; later appends validate only the new tail, then binary-search the first sequence after the parent checkpoint and slice the matching immutable snapshot arrays.
+- If source identity/length does not match the captured snapshot, the array is truncated/replaced, or sequence ordering is invalid, delta creation falls back to the original full filter. Unsorted legacy data therefore remains supported.
+- Cache metadata is held in a WeakMap and is never persisted. No database schema/version migration is introduced.
+- Regression tests cover incremental tail reads, unsorted fallback, and truncation fallback. Full stacked CI passed via temporary validation-only PR #55, final validation commit `5bc0ee57aa59998cb41ced66352e9ec9eb6c9006`, workflow run `51111950568`: 181 tests passed, 0 failed; `npm run check` succeeded. PR #55 is closed and must not be merged.
+- Together with journal-indexed record upserts, normal delta construction now avoids scanning all records, ledger entries, and journal entries on every save after the first sequence-order validation for a live database. Full database cloning and full materialized IndexedDB writes remain unchanged.
