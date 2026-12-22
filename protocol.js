@@ -196,7 +196,8 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         for (const item of unresolved.slice(-5)) appendLines(`- ${safeText(item.reason ?? item.message ?? '存在待核对记忆', 220)}`);
         appendLines('待核对事项不是已证实事实；必要时降低相关记忆的确定性。');
     }
-    const otherRecords = (records ?? []).filter(record =>
+    const genericRecords = Array.isArray(options.genericRecords) ? options.genericRecords : records;
+    const otherRecords = (genericRecords ?? []).filter(record =>
         !specializedKeys.has(`${record.recordType}:${record.logicalId ?? record.recordId}`));
     if (otherRecords.length) {
         appendLines('', '【其他检索记录】');
