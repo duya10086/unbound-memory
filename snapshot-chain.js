@@ -65,7 +65,8 @@ function appendTail(snapshotArray, sourceArray, sourceLength, parentSequence) {
     const captured = Array.isArray(snapshotArray) && Number.isSafeInteger(sourceLength) && sourceLength >= 0
         ? snapshotArray.slice(0, sourceLength)
         : [];
-    if (!sourceArray || !Number.isSafeInteger(sourceLength) || sourceLength < 0
+    if (!Array.isArray(snapshotArray) || !sourceArray
+        || !Number.isSafeInteger(sourceLength) || sourceLength < 0
         || snapshotArray.length < sourceLength || sourceArray.length < sourceLength
         || !isMonotonicSequenceArray(sourceArray, sourceLength)) {
         return captured.filter(entry => entry.seq > parentSequence);
