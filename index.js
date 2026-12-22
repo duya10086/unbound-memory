@@ -432,6 +432,7 @@ async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = nul
         writeSnapshotAndMarker: value => writeSnapshotAndPendingCommit(chatId, value, marker),
         commitMetadata: value => handle.metadata.setExtension({ namespace: EXT_ID, value }),
         clearMarker: snapshotId => clearPendingSnapshotCommit(chatId, snapshotId),
+        fallbackMaterializeOnFailure: true,
     });
     return {
         snapshotId,
