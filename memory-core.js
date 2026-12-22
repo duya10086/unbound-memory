@@ -117,7 +117,10 @@ export function applyOperations(db, chatId, operations, context = {}) {
                     createdAt: now(),
                     retracted: false,
                 };
-                let affectsStateIndex = data.recordType === 'state';
+                // A cross-type add using an existing live state logical ID also replaces that state.
+                // Keep the fast path for unrelated records, but rebuild the projection when its key is affected.
+                let affectsStateIndex = data.recordType === 'state'
+                    || db.stateIndex?.[logicalId]?.recordType === 'state';
                 if (op.op === 'supersede_record') {
                     const prior = db.records[data.supersedes];
                     if (!prior) throw new Error(`superseded record not found: ${data.supersedes}`);
