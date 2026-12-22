@@ -96,7 +96,7 @@ test('registered modules expose persisted independent enable and disable control
 
 
 test('re-enabling the memory module reloads the currently active chat', () => {
-    assert.match(entry, /moduleId === 'memory-engine' && nextEnabled\) await loadCurrentChat\(true\)/);
+    assert.match(entry, /moduleId === 'memory-engine' && nextEnabled\) await loadCurrentChat\(true, generation\)/);
     assert.match(entry, /settings\.modules\?\.\['memory-engine'\] !== false/);
 });
 
@@ -107,8 +107,8 @@ test('memory module startup rolls back partial host event bindings on failure', 
 
 
 test('memory module disable and plugin deactivation flush queued persistence first', () => {
-    assert.match(entry, /if \(!nextEnabled && moduleId === 'memory-engine'\) await saveCoordinator\.flush\(\)/);
-    assert.match(entry, /export async function deactivate\(\) \{\s*try \{ await saveCoordinator\.flush\(\); \}/);
+    assert.match(entry, /await moduleManager\.stop\(moduleId, context\);\s*if \(moduleId === 'memory-engine'\) await saveCoordinator\.flush\(\)/);
+    assert.match(entry, /export async function deactivate\(\) \{[\s\S]*?await moduleManager\.stopAll\(\{ root \}\);[\s\S]*?await saveCoordinator\.flush\(\)/);
 });
 
 
