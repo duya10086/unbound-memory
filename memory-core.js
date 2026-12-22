@@ -48,6 +48,23 @@ export function validateDatabaseForImport(db) {
     }
     if (db.pending != null && !Array.isArray(db.pending)) throw new Error('导入数据库待处理队列无效');
     const branchIds = new Set(Object.keys(db.branches));
+    const pendingIds = new Set();
+    for (const item of db.pending ?? []) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('导入数据库包含无效待核对事项');
+        if (item.pendingId != null) {
+            if (typeof item.pendingId !== 'string' || !item.pendingId.trim() || pendingIds.has(item.pendingId)) {
+                throw new Error('导入数据库包含重复或无效的待核对事项 ID');
+            }
+            pendingIds.add(item.pendingId);
+        }
+        if (item.branchId != null && !branchIds.has(item.branchId)) {
+            throw new Error('导入数据库待核对事项引用了不存在的分支');
+        }
+        if (item.invalidationSequence != null && (!Number.isSafeInteger(item.invalidationSequence)
+            || item.invalidationSequence < 0 || item.invalidationSequence > db.sequence)) {
+            throw new Error('导入数据库待核对事项序列边界无效');
+        }
+    }
     for (const [key, branch] of Object.entries(db.branches)) {
         if (!branch || branch.id !== key || !Number.isSafeInteger(branch.forkSequence) ||
             branch.forkSequence < 0 || branch.forkSequence > db.sequence ||
