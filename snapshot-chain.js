@@ -19,11 +19,14 @@ function recordsForDelta(db, journalAppend, parentSequence) {
         if (operation.op === 'add_record' || operation.op === 'supersede_record'
             || operation.op === 'append_archive') {
             recordId = operation.data?.recordId ?? null;
+            if (!recordId) needsLegacyFallback = true;
         } else if (operation.op === 'retract_record') {
             // Older journal entries predate tombstoneRecordId; use the safe
             // full scan for those deltas so historical data remains complete.
             recordId = operation.tombstoneRecordId ?? null;
             if (!recordId) needsLegacyFallback = true;
+        } else if (!['add_record', 'supersede_record', 'append_archive'].includes(operation.op)) {
+            needsLegacyFallback = true;
         }
         if (recordId) {
             if (!db.records[recordId] || (db.records[recordId].seq ?? 0) <= parentSequence) {
