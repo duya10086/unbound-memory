@@ -173,10 +173,21 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
     return invalidated;
 }
 
+const invalidatedRecordViewCache = new WeakMap();
+
 export function withoutInvalidatedRecords(records, invalidatedRecordIds) {
+    const list = Array.isArray(records) ? records : [];
     const invalidated = invalidatedRecordIds instanceof Set ? invalidatedRecordIds : new Set();
-    return (Array.isArray(records) ? records : []).filter(record =>
-        !record?.recordId || !invalidated.has(record.recordId));
+    let byInvalidation = invalidatedRecordViewCache.get(list);
+    if (!byInvalidation) {
+        byInvalidation = new WeakMap();
+        invalidatedRecordViewCache.set(list, byInvalidation);
+    }
+    const cached = byInvalidation.get(invalidated);
+    if (cached) return cached;
+    const filtered = list.filter(record => !record?.recordId || !invalidated.has(record.recordId));
+    byInvalidation.set(invalidated, filtered);
+    return filtered;
 }
 
 
