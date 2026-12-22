@@ -74,3 +74,8 @@ test('resource center uses local content validation and the tested catalog rollb
     assert.match(libraryCenter, /validateResourceUploadFile/);
     assert.match(libraryCenter, /uploadAndRegisterResource/);
 });
+
+
+test('module tiles discard planned styling when a registered module starts', () => {
+    assert.match(entry, /state\.classList\.remove\('ubt-state-planned'\)/);
+});
