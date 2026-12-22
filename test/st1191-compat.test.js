@@ -51,3 +51,9 @@ test('IndexedDB adapter resets a rejected open promise and handles delete aborts
     assert.match(entry, /request\.onerror = \(\) => reject\(request\.error/);
     assert.match(entry, /tx\.onabort = \(\) => reject\(tx\.error \?\? new Error\('IndexedDB delete transaction aborted'\)\)/);
 });
+
+
+test('management panel displays the same version used by the manifest and update checker', () => {
+    assert.match(entry, /ubt-version">\$\{CURRENT_VERSION\}/);
+    assert.match(entry, /当前版本：\$\{CURRENT_VERSION\}/);
+});
