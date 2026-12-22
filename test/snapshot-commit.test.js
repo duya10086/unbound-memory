@@ -162,3 +162,21 @@ test('failed delta snapshot transaction falls back to durable materialized datab
     }), /quota/);
     assert.deepEqual(order, ['snapshot+marker', 'materialized-fallback']);
 });
+
+test('pending snapshot markers reject invalid node kinds, depths, and missing delta parents', () => {
+    assert.throws(() => createPendingSnapshotCommit({
+        chatId: 'chat-a',
+        snapshot: deltaSnapshot({ kind: 'unknown' }),
+        expectedParentSnapshotId: 'snap-parent',
+    }), /metadata is invalid/);
+    assert.throws(() => createPendingSnapshotCommit({
+        chatId: 'chat-a',
+        snapshot: deltaSnapshot({ depth: 0 }),
+        expectedParentSnapshotId: 'snap-parent',
+    }), /metadata is invalid/);
+    assert.throws(() => createPendingSnapshotCommit({
+        chatId: 'chat-a',
+        snapshot: deltaSnapshot(),
+        expectedParentSnapshotId: null,
+    }), /parent relationship/);
+});
