@@ -105,7 +105,10 @@ function recordsForDelta(db, journalAppend, parentSequence) {
 }
 
 export function makeDeltaSnapshot(db, options, sourceIndex = null) {
-    const { snapshotId, parentSnapshotId, parentSequence = 0, parentDepth = 0, createdAt = new Date().toISOString() } = options;
+    const {
+        snapshotId, parentSnapshotId, parentSequence = 0, parentDepth = 0,
+        createdAt = new Date().toISOString(), snapshotDataIsDetached = false,
+    } = options;
     if (!parentSnapshotId) throw new Error('delta snapshot requires parentSnapshotId');
     const ledgerAppend = appendTail(db.ledger, sourceIndex?.ledger, sourceIndex?.ledgerLength, parentSequence);
     const journalAppend = appendTail(db.journal, sourceIndex?.journal, sourceIndex?.journalLength, parentSequence);
@@ -118,9 +121,11 @@ export function makeDeltaSnapshot(db, options, sourceIndex = null) {
         ledgerAppend,
         journalAppend,
         recordsUpsert: recordsForDelta(db, journalAppend, parentSequence),
-        branches: clone(db.branches),
-        pending: clone(db.pending),
-        parentSession: clone(db.parentSession),
+        // The save queue already detached the whole database. Reuse these
+        // subtrees on that internal path; public callers retain owned copies.
+        branches: snapshotDataIsDetached ? db.branches : clone(db.branches),
+        pending: snapshotDataIsDetached ? db.pending : clone(db.pending),
+        parentSession: snapshotDataIsDetached ? db.parentSession : clone(db.parentSession),
     };
 }
 
