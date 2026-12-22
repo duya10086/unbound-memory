@@ -417,3 +417,9 @@ Current version: **0.4.0-beta**
 - The adapter now clears the cached open promise after failure so later operations can retry. Delete transactions also reject explicitly on abort, not only on request error.
 - Added adapter regression coverage. Full stacked CI passed via temporary validation-only PR #74, workflow run `51119205236`: 196 tests passed, 0 failed; `npm run check` succeeded. PR #74 is closed and must not be merged.
 - This changes no database name, object-store version, key format, or stored data.
+
+## Version display consistency (2026-12-23)
+
+- The management panel still displayed 0.3.0-beta while the manifest, package, and update checker were already at 0.4.0-beta.
+- Both the hero version and update-status default now interpolate the single `CURRENT_VERSION` constant, avoiding future display drift.
+- Added a regression test. Full stacked CI passed via temporary validation-only PR #75, workflow run `51119502697`: 197 tests passed, 0 failed; `npm run check` succeeded. PR #75 is closed and must not be merged.
