@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildProjectionContextRecords } from '../modules/projection-context.js';
+import { buildProjectionContextRecords, createProjectionContextIndex, getCachedProjectionProvenanceIndex } from '../modules/projection-context.js';
 
 test('expands only explicit references and includes later revisions and retractions', () => {
     const selected = [{
@@ -36,4 +36,27 @@ test('uses only the supplied branch-visible record set', () => {
     const visibleChildRecords = [{ recordId: 'recipient', logicalId: 'recipient', recordType: 'knowledge' }];
     const result = buildProjectionContextRecords(selected, visibleChildRecords);
     assert.deepEqual(result.map(record => record.recordId), ['recipient']);
+});
+
+
+test('caches provenance indexes by branch projection and invalidation set identity', () => {
+    const branchIndex = createProjectionContextIndex([
+        { recordId: 'source', logicalId: 'source', recordType: 'knowledge' },
+        { recordId: 'recipient', logicalId: 'recipient', recordType: 'knowledge' },
+    ]);
+    const noneInvalidated = new Set();
+    const first = getCachedProjectionProvenanceIndex(branchIndex, noneInvalidated);
+    const second = getCachedProjectionProvenanceIndex(branchIndex, noneInvalidated);
+    assert.equal(first, second);
+    assert.equal(first.byId.has('source'), true);
+
+    const sourceInvalidated = new Set(['source']);
+    const filtered = getCachedProjectionProvenanceIndex(branchIndex, sourceInvalidated);
+    assert.notEqual(filtered, first);
+    assert.equal(filtered.byId.has('source'), false);
+    assert.equal(filtered.byId.has('recipient'), true);
+    assert.equal(getCachedProjectionProvenanceIndex(branchIndex, sourceInvalidated), filtered);
+
+    const nextBranch = createProjectionContextIndex(branchIndex.records);
+    assert.notEqual(getCachedProjectionProvenanceIndex(nextBranch, noneInvalidated), first);
 });
