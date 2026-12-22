@@ -1,0 +1,1 @@
+Temporary CI trigger from latest PR #24 head for lifecycle event draining, module rollback, and stale-toggle guards. Do not merge.
