@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectInvalidatedRecordIds, withoutInvalidatedRecords } from '../modules/source-invalidation.js';
+import { collectInvalidatedRecordIds, hasSourceChangesPending, withoutInvalidatedRecords } from '../modules/source-invalidation.js';
 import { createDatabase, applyOperations, forkBranch, getBranchVisibleRecords } from '../memory-core.js';
 
 const record = (recordId, sourceRefs = []) => ({ recordId, sourceRefs });
@@ -40,12 +40,25 @@ test('does not propagate a resolved source-change review', () => {
     assert.equal(invalidated.size, 0);
 });
 
-test('fails closed when the changed message index is unavailable', () => {
-    const records = [record('one'), record('two', [{ messageIndex: 1 }])];
+test('unknown event index withholds chat-sourced records but retains manual records', () => {
+    const records = [
+        record('chat-source', [{ chatId: 'chat-a', messageIndex: 1 }]),
+        record('dependent', [{ recordId: 'chat-source' }]),
+        record('manual'),
+    ];
     const invalidated = collectInvalidatedRecordIds(records, [
         { status: 'needs_review', invalidatesSources: true, messageIndex: null },
-    ]);
-    assert.deepEqual([...invalidated].sort(), ['one', 'two']);
+    ], { chatId: 'chat-a' });
+    assert.deepEqual([...invalidated].sort(), ['chat-source', 'dependent']);
+});
+
+test('recognizes unresolved source-change reviews created by older plugin versions', () => {
+    assert.equal(hasSourceChangesPending([
+        { status: 'needs_review', reason: '聊天记录发生message_changed变化，相关记忆需要重新核对', detail: { eventArgsShape: ['number'] } },
+    ]), true);
+    assert.equal(hasSourceChangesPending([
+        { status: 'resolved', invalidatesSources: true, messageIndex: 2 },
+    ]), false);
 });
 
 test('ignores source references explicitly belonging to another chat', () => {
