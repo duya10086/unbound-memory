@@ -401,3 +401,12 @@ Current version: **0.4.0-beta**
 - Snapshot replay sequence uniqueness uses ordered two-pointer overlap checks instead of a full-history sequence Set. Duplicate record IDs are checked against the restored record map, and records are inserted with `Object.defineProperty` to avoid prototype setter behavior.
 - Full stacked CI passed via temporary validation-only PR #71, workflow run `51117620968`: 194 tests passed, 0 failed; `npm run check` succeeded. PR #71 is closed and must not be merged.
 - Snapshot cleanup remains disabled because snapshots may be referenced by chat metadata stored outside this IndexedDB store and by copied-session lineages. The extension cannot prove global unreachability, so deleting old nodes would risk breaking recovery.
+
+## Prompt/UI render and raw-history retrieval efficiency (2026-12-23)
+
+- `onPromptReady` previously called the full management-panel renderer after every prompt injection. That renderer also ran top-K memory retrieval, rebuilt branch selectors, rendered pending cards, and started orphan-store reads. Prompt injection now updates only the status line.
+- User/assistant turn capture now refreshes only the overview counters when no semantic memory block changed. Full record/pending/orphan panels are rerendered only when the response actually contains memory blocks or when a user explicitly refreshes/changes the panel.
+- When auto-capture is disabled and an assistant response contains no memory protocol block, the plugin now skips database loading, cloning, and persistence entirely.
+- Raw-history search caches token frequencies and lowercase clean text per message. Scoring sums cached frequencies for unique query terms, preserving repeated-token weights; phrase matching and snippet positioning reuse cached lowercase text. Editing the original message still invalidates the cache by source-text comparison.
+- Added repeated-token ranking regression coverage. Full stacked CI passed via temporary validation-only PR #73, workflow run `51118452293`: 195 tests passed, 0 failed; `npm run check` succeeded. PR #73 is closed and must not be merged.
+- No AI/API calls or persistent schema changes. These are local runtime optimizations; no live browser benchmark has been performed.
