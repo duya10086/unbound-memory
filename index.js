@@ -337,17 +337,37 @@ function sourceRef(messageIndex, swipeId, contentHash) {
 
 async function onUserMessage(messageIndex) {
     if (!settings.enabled || !settings.autoCapture) return;
-    const chatIdAtStart = activeChatId;
+    // The first user message may arrive before the initial database load has
+    // populated activeChatId. Capture the host's stable chat identity directly;
+    // never let a delayed load attach an earlier chat message to a new session.
+    const chatIdAtStart = currentStableChatId();
     const message = ctx.chat?.[messageIndex];
+    if (!chatIdAtStart || !message) return;
+    const originalText = String(message.mes ?? '');
+    const swipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+    const hash = await sha256(originalText);
     const db = await loadCurrentChat();
-    if (chatIdAtStart && activeChatId !== chatIdAtStart) return;
-    if (!db || !message) return;
-    const hash = await sha256(message.mes ?? '');
-    appendTurn(db, activeChatId, {
+    const currentMessage = ctx.chat?.[messageIndex];
+    const currentSwipeId = Number.isInteger(currentMessage?.swipe_id) ? currentMessage.swipe_id : 0;
+    if (!db || activeDb !== db || activeChatId !== chatIdAtStart
+        || currentStableChatId() !== chatIdAtStart
+        || !matchesCurrentMessageSnapshot({
+            expectedChatId: chatIdAtStart,
+            actualChatId: activeChatId,
+            expectedMessage: message,
+            actualMessage: currentMessage,
+            expectedSwipeId: swipeId,
+            actualSwipeId: currentSwipeId,
+            expectedCleanText: originalText,
+            actualCleanText: currentMessage ? String(currentMessage.mes ?? '') : null,
+        })) return;
+
+    appendTurn(db, chatIdAtStart, {
         role: 'user', messageIndex, swipeId: null, contentHash: hash,
         content: '', source: 'chat_message_reference',
     });
     await queuePersist();
+    if (activeChatId !== chatIdAtStart) return;
     lastStatus = '已记录用户消息场记';
     updatePanel();
 }
