@@ -104,3 +104,9 @@ test('re-enabling the memory module reloads the currently active chat', () => {
 test('memory module startup rolls back partial host event bindings on failure', () => {
     assert.match(entry, /try \{ bindEvents\(\); \}\s*catch \(error\) \{ unbindEvents\(\); throw error; \}/);
 });
+
+
+test('memory module disable and plugin deactivation flush queued persistence first', () => {
+    assert.match(entry, /if \(!nextEnabled && moduleId === 'memory-engine'\) await saveCoordinator\.flush\(\)/);
+    assert.match(entry, /export async function deactivate\(\) \{\s*try \{ await saveCoordinator\.flush\(\); \}/);
+});
