@@ -71,19 +71,19 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
         const cutoff = cutoffFor(change);
         const scope = chatId ?? '*';
 
-        if (index === null) {
-            maxInto(unknownCutoffByScope, scope, cutoff);
-        } else if (kind === 'swipe-deleted') {
-            if (Number.isInteger(change.swipeId)) {
+        if (kind === 'swipe-deleted') {
+            if (index !== null && Number.isInteger(change.swipeId)) {
                 maxInto(deletedSwipeCutoffs, `${scope}\u0000${index}\u0000${change.swipeId}`, cutoff);
             }
         } else if (kind === 'swipe-selected') {
-            if (Number.isInteger(change.activeSwipeId)) {
+            if (index !== null && Number.isInteger(change.activeSwipeId)) {
                 const key = `${scope}\u0000${index}`;
                 let activeCutoffs = selectedSwipeCutoffs.get(key);
                 if (!activeCutoffs) selectedSwipeCutoffs.set(key, activeCutoffs = new Map());
                 maxInto(activeCutoffs, change.activeSwipeId, cutoff);
             }
+        } else if (index === null) {
+            maxInto(unknownCutoffByScope, scope, cutoff);
         } else {
             let markers = rangeMarkersByScope.get(scope);
             if (!markers) rangeMarkersByScope.set(scope, markers = []);
