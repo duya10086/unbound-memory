@@ -1723,17 +1723,23 @@ function refreshModuleTiles() {
 }
 
 export async function activate() {
+    const generation = lifecycle.activate();
     if (document.readyState === 'loading') await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+    if (!isCurrentLifecycle(generation)) return;
     ctx = globalThis.SillyTavern?.getContext?.();
     eventSource = ctx?.eventSource;
     eventTypes = ctx?.event_types ?? ctx?.eventTypes;
     if (!ctx || !eventSource || !eventTypes) throw new Error('SillyTavern 1.19.1 context/event API unavailable');
     host = { api: { chat: { current: { handle: getLegacyHandle } }, extension: { store: getGlobalStore() } } };
     await loadSettings();
+    if (!isCurrentLifecycle(generation)) return;
     mountPanel();
-    const moduleResults = await startEnabledModules(
-        document.getElementById('ubm-extension-root'),
-    );
+    const root = document.getElementById('ubm-extension-root');
+    const moduleResults = await startEnabledModules(root, generation);
+    if (!isCurrentLifecycle(generation)) {
+        await moduleManager.stopAll({ root });
+        return;
+    }
     refreshModuleTiles();
     const failedModules = moduleResults.filter(result => !result.ok);
     if (failedModules.length) {
@@ -1741,7 +1747,8 @@ export async function activate() {
     }
     if (settings.modules?.['memory-engine'] !== false) {
         try {
-            await loadCurrentChat(true);
+            await loadCurrentChat(true, generation);
+            if (!isCurrentLifecycle(generation)) return;
             lastStatus = '记忆插件已启动；当前会话已隔离加载';
         } catch (error) {
             lastStatus = error.message;
@@ -1753,11 +1760,12 @@ export async function activate() {
 }
 
 export async function deactivate() {
+    lifecycle.deactivate();
+    loadSerial++;
+    const root = document.getElementById('ubm-extension-root');
+    await moduleManager.stopAll({ root });
     try { await saveCoordinator.flush(); }
     catch (error) { console.error('[Unbound Toolbox] pending persistence did not flush before deactivation', error); }
-    await moduleManager.stopAll({
-        root: document.getElementById('ubm-extension-root'),
-    });
     document.getElementById('ubm-extension-root')?.remove();
     document.getElementById('ubm-panel')?.remove();
     panel = null;
