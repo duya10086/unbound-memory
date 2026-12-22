@@ -223,6 +223,48 @@ test('legacy MESSAGE_DELETED pending records do not mistake chat length for dele
 });
 
 
+test('indexed range markers preserve per-marker sequence boundaries', () => {
+    const records = [
+        record('old-covered-range', [{ chatId: 'chat-a', messageIndex: 8 }], 4),
+        record('newer-than-first-marker', [{ chatId: 'chat-a', messageIndex: 8 }], 5),
+        record('covered-by-second-marker', [{ chatId: 'chat-a', messageIndex: 10 }], 6),
+        record('newer-than-all-markers', [{ chatId: 'chat-a', messageIndex: 10 }], 7),
+        record('before-all-ranges', [{ chatId: 'chat-a', messageIndex: 3 }], 4),
+    ];
+    const invalidated = collectInvalidatedRecordIds(records, [
+        { invalidatesSources: true, sourceChangeKind: 'message-range', messageIndex: 5, invalidationSequence: 4 },
+        { invalidatesSources: true, sourceChangeKind: 'message-range', messageIndex: 9, invalidationSequence: 6 },
+    ], { chatId: 'chat-a' });
+    assert.deepEqual([...invalidated].sort(), ['covered-by-second-marker', 'old-covered-range']);
+});
+
+test('unknown-index invalidation preserves legacy source-reference scope', () => {
+    const records = [
+        record('indexed-ref', [{ chatId: 'chat-a', messageIndex: 1 }]),
+        record('chat-only-ref', [{ chatId: 'chat-a' }]),
+        record('dependency-only-ref', [{ recordId: 'historical-source' }]),
+        record('other-chat', [{ chatId: 'chat-b', messageIndex: 1 }]),
+    ];
+    const invalidated = collectInvalidatedRecordIds(records, [
+        { invalidatesSources: true, sourceChangeKind: 'unknown-delete', messageIndex: null },
+    ], { chatId: 'chat-a' });
+    assert.deepEqual([...invalidated].sort(), ['chat-only-ref', 'indexed-ref']);
+});
+
+test('indexed swipe markers retain exact swipe and sequence behavior', () => {
+    const records = [
+        record('deleted-before-marker', [{ chatId: 'chat-a', messageIndex: 4, swipeId: 1 }], 3),
+        record('deleted-after-marker', [{ chatId: 'chat-a', messageIndex: 4, swipeId: 1 }], 5),
+        record('selected-old-swipe', [{ chatId: 'chat-a', messageIndex: 8, swipeId: 0 }], 6),
+        record('selected-active-swipe', [{ chatId: 'chat-a', messageIndex: 8, swipeId: 2 }], 6),
+    ];
+    const invalidated = collectInvalidatedRecordIds(records, [
+        { invalidatesSources: true, sourceChangeKind: 'swipe-deleted', messageIndex: 4, swipeId: 1, invalidationSequence: 3 },
+        { invalidatesSources: true, sourceChangeKind: 'swipe-selected', messageIndex: 8, activeSwipeId: 2, invalidationSequence: 6 },
+    ], { chatId: 'chat-a' });
+    assert.deepEqual([...invalidated].sort(), ['deleted-before-marker', 'selected-old-swipe']);
+});
+
 test('async message processing requires the same chat, message object, swipe, and clean text', () => {
     const message = { mes: '正文', swipe_id: 2 };
     const snapshot = {
