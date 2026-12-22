@@ -7,6 +7,7 @@ import { assertChatScope } from './core/session-guard.js';
 import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentMessageSnapshot, matchesCurrentSource, withoutInvalidatedRecords } from './modules/source-invalidation.js';
 import { buildProjectionContextRecords, createProjectionContextIndex } from './modules/projection-context.js';
 import { createOrphanKey, getFailedOrphanOperations, prepareOrphanOperations } from './modules/orphan-recovery.js';
+import { createCoalescedSaveQueue } from './core/save-coordinator.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -36,7 +37,6 @@ let settings = { ...DEFAULT_SETTINGS };
 let panel;
 let listeners = [];
 let loadSerial = 0;
-let saveQueue = Promise.resolve();
 const snapshotStateByChat = new Map();
 const sourceInvalidationCache = new WeakMap();
 const sourceMarkerViewCache = new WeakMap();
@@ -276,14 +276,12 @@ async function persistDatabase(handle, chatId, db, commitInfo) {
     return { snapshotId, sequence: db.sequence, depth: snapshot.depth ?? 0 };
 }
 
-function queuePersist(forceBase = false) {
-    if (!activeHandle || !activeChatId || !activeDb) return Promise.resolve();
-    const handle = activeHandle;
-    const chatId = activeChatId;
-    const snapshot = clone(activeDb);
-    saveQueue = saveQueue.catch(() => {}).then(async () => {
+const saveCoordinator = createCoalescedSaveQueue({
+    cloneSnapshot: clone,
+    persistSnapshot: async ({ handle, chatId, snapshot, forceBase }) => {
         const parent = snapshotStateByChat.get(chatId) ?? { snapshotId: null, sequence: 0 };
-        const checkpointDue = (parent.depth ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL - 1 || snapshot.sequence - (parent.sequence ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL;
+        const checkpointDue = (parent.depth ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL - 1
+            || snapshot.sequence - (parent.sequence ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL;
         const snapshotId = randomId('snap');
         const result = await persistDatabase(handle, chatId, snapshot, {
             snapshotId,
@@ -294,12 +292,20 @@ function queuePersist(forceBase = false) {
         });
         snapshotStateByChat.set(chatId, result);
         if (activeChatId === chatId && activeHandle === handle) {
-            // Current metadata pointer is now advanced to this immutable snapshot.
             lastStatus = lastStatus || '记忆已保存';
         }
         return result;
+    },
+});
+
+function queuePersist(forceBase = false) {
+    if (!activeHandle || !activeChatId || !activeDb) return Promise.resolve();
+    return saveCoordinator.enqueue({
+        handle: activeHandle,
+        chatId: activeChatId,
+        db: activeDb,
+        forceBase,
     });
-    return saveQueue;
 }
 
 function addPending(reason, messageIndex = null, swipeId = null, detail = null, metadata = {}) {
