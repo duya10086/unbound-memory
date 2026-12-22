@@ -295,8 +295,9 @@ async function reconstructGlobalSnapshot(snapshotId) {
     return replaySnapshotChain(chain);
 }
 
-async function loadCurrentChat(force = false) {
+async function loadCurrentChat(force = false, expectedGeneration = lifecycle.capture()) {
     const serial = ++loadSerial;
+    if (!isCurrentLifecycle(expectedGeneration)) return null;
     const handle = getLegacyHandle();
     if (!handle) {
         activeHandle = null;
@@ -306,6 +307,7 @@ async function loadCurrentChat(force = false) {
         return null;
     }
     const chatId = await handle.stableId();
+    if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
     if (!force && activeChatId === chatId && activeDb) return activeDb;
 
     activeHandle = handle;
@@ -317,7 +319,7 @@ async function loadCurrentChat(force = false) {
         handle.metadata.get(),
         handle.store.getJson({ namespace: STORE_NS, key: DB_KEY }).catch(() => null),
     ]);
-    if (serial !== loadSerial) return null;
+    if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
 
     let lineage = metadataLineage(meta);
     let db = stored;
@@ -332,6 +334,7 @@ async function loadCurrentChat(force = false) {
             const sourceDecision = resolvePendingSnapshotCommit(sourceMarker, lineage, lineage.ownerChatId);
             if (sourceDecision.action === 'promote' || sourceDecision.action === 'clear') {
                 const candidate = await reconstructGlobalSnapshot(sourceMarker.snapshotId);
+                if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
                 if (candidate.chatId !== lineage.ownerChatId || candidate.sequence !== sourceMarker.sequence) {
                     throw new Error('复制来源的待提交快照校验失败；已阻止继承不完整数据。');
                 }
@@ -339,7 +342,7 @@ async function loadCurrentChat(force = false) {
             }
         }
         const sourceDb = await reconstructGlobalSnapshot(sourceSnapshotId);
-        if (serial !== loadSerial) return null;
+        if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
         if (sourceDb.chatId !== lineage.ownerChatId) {
             throw new Error('复制会话继承快照的来源 ID 不匹配；已阻止创建空记忆库。');
         }
@@ -351,7 +354,7 @@ async function loadCurrentChat(force = false) {
     } else {
         const recovery = await reconcilePendingSnapshotCommit(handle, chatId, meta);
         lineage = recovery.lineage;
-        if (serial !== loadSerial) return null;
+        if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
         const materializationNeeded = lineage?.snapshotId
             ? needsSnapshotReconstruction(lineage, db, chatId)
             : false;
@@ -364,12 +367,14 @@ async function loadCurrentChat(force = false) {
             }
         } else if (lineage?.snapshotId && materializationNeeded) {
             const restored = await reconstructGlobalSnapshot(lineage.snapshotId);
-            if (serial !== loadSerial) return null;
+            if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
             if (restored.chatId !== chatId) throw new Error('当前会话的记忆快照归属不匹配，已拒绝加载。');
             db = restored;
             await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
+            if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
             lineage = { ...lineage, materializedSnapshotId: lineage.snapshotId };
             await handle.metadata.setExtension({ namespace: EXT_ID, value: lineage });
+            if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
         } else if (db && db.chatId !== chatId) {
             throw new Error('本地记忆库会话 ID 不匹配，已拒绝加载，防止串会话。');
         }
@@ -390,7 +395,7 @@ async function loadCurrentChat(force = false) {
     if (!db) db = createDatabase(chatId);
     if (db.chatId !== chatId) throw new Error('记忆库隔离校验失败');
     rebuildStateIndex(db, chatId, db.activeBranchId);
-    if (serial !== loadSerial) return null;
+    if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
 
     activeHandle = handle;
     activeChatId = chatId;
