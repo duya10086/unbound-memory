@@ -1,0 +1,1 @@
+Temporary CI trigger from latest PR #24 head for coalesced module start/stop and synchronous failure cleanup. Do not merge.
