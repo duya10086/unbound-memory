@@ -52,9 +52,9 @@ Deferred until the user can run the final host test:
 ## CI and validation
 
 - CI runs `npm test` and `npm run check`.
-- Latest full code validation: workflow run [51121490092](https://github.com/duya10086/unbound-memory/actions/runs/51121490092), 210 tests passed, 0 failed; `npm run check` succeeded.
-- Validation-only PR #79 was closed without merging. The maintained implementation remains draft PR #24.
-- Subsequent commits only reconciled README/STATUS and PR documentation; no runtime code changed after that CI run.
+- Latest full code validation: workflow run [51127488246](https://github.com/duya10086/unbound-memory/actions/runs/51127488246), 239 tests passed, 0 failed; `npm run check` succeeded.
+- Validation-only PR #100 was closed without merging. The maintained implementation remains draft PR #24.
+- The latest validation includes lifecycle generation guards, active event draining, independent module toggles, resource upload rollback tests, and cached prompt projection indexes.
 - CI success is not equivalent to live host compatibility or user-data migration acceptance.
 
 ## AI 接口依赖政策
@@ -485,3 +485,12 @@ Deferred until the user can run the final host test:
 - `projectCharacterStates(..., { currentProjection: true })` now caches the projected character groups by live-state array identity and automatically invalidates the cache at the earliest future `expiresAt`. General/public projections remain uncached.
 - Added cache-identity, invalidation-change, and expiry-boundary tests. Full stacked CI passed via temporary validation-only PR #87, workflow run `51124962459`: 229 tests passed, 0 failed; `npm run check` succeeded. PR #87 is closed and must not be merged.
 - All caches are runtime-only WeakMaps; no persisted schema or model/API calls changed.
+
+## Lifecycle generation guard and in-flight event draining (2026-12-23)
+
+- Added a lifecycle generation guard so asynchronous chat loads and memory handlers can detect plugin deactivation or a newer activation and avoid writing into stale session state.
+- SillyTavern host event callbacks are now tracked as async tasks. Stopping the memory engine first unbinds listeners, waits for already-running handlers, then flushes the serialized save queue. Full plugin deactivation follows the same order before releasing the active database.
+- This closes the race where an assistant-message handler could finish an async orphan-recovery step after deactivation and enqueue a save after the shutdown flush.
+- Module toggles now roll back to their prior runtime state if stopping/starting or the associated save flush fails; stale toggle callbacks after deactivation are ignored.
+- Added lifecycle generation, task-drain, module rollback, and stale-callback tests. Full stacked CI passed via temporary validation-only PR #100, workflow run `51127488246`: 239 tests passed, 0 failed; `npm run check` succeeded. PR #100 is closed and must not be merged.
+- Pagehide persistence remains best-effort because the browser may terminate the page before asynchronous work finishes.
