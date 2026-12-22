@@ -56,3 +56,14 @@ test('history search does not surface system messages as chat evidence', () => {
     assert.equal(results[0].role, 'user');
     assert.equal(results[0].index, 1);
 });
+
+
+test('history token-frequency cache preserves repeated-token weights', () => {
+    const chat = [
+        { is_user: true, mes: '火火火山' },
+        { is_user: false, mes: '火火山' },
+    ];
+    const results = searchChatMessages(chat, '火火', { limit: 2 });
+    assert.equal(results[0].index, 0);
+    assert.ok(results[0].score > results[1].score);
+});
