@@ -382,3 +382,13 @@ Current version: **0.4.0-beta**
 - Prompt injection and source-change event handling now also capture/check the host's stable chat identity across asynchronous loads and history search, preventing stale work from being applied to a newly active chat.
 - Full stacked CI passed via temporary validation-only PR #64, workflow run `51116041016`: 189 tests passed, 0 failed; `npm run check` succeeded. PR #64 is closed and must not be merged.
 - No data format or model/API behavior changed. Host event timing still needs the final user-side ST 1.19.1 regression pass.
+
+## Additional P0 performance and recovery hardening (2026-12-23)
+
+- Branch-graph import/recovery validation previously walked each branch's full ancestry independently. It now validates parent references once and uses an iterative three-state traversal, O(branches), avoiding quadratic work and recursion limits. Added a 1,500-level branch-chain regression test.
+- Branch-visible record projection now builds the journal sequence fallback map lazily, and only if it encounters a legacy record without its own sequence. Modern records no longer trigger a full journal scan on a cold branch projection. Tests assert zero journal iteration for modern records and exactly one fallback scan for legacy records.
+- Delta snapshot creation now reuses the save queue's already detached `branches`, `pending`, and `parentSession` subtrees rather than cloning those structures a second time. The default API path still creates owned copies. The base-checkpoint path already had the equivalent detached-copy optimization.
+- Snapshot replay validates ledger/journal ordering and cross-array sequence uniqueness with a two-pointer merge rather than allocating a Set containing every operation sequence. Duplicate record IDs are checked against the restored record map itself, avoiding another full-history Set allocation. Restored record insertion uses `Object.defineProperty` to avoid prototype-setter behavior for malformed IDs.
+- Database validation no longer concatenates ledger and journal into a temporary array; both are checked in separate passes.
+- Full stacked CI passed via temporary validation-only PR #71, workflow run `51117620968`: 194 tests passed, 0 failed; `npm run check` succeeded. PR #71 is closed and must not be merged.
+- These changes do not alter the persisted database schema or add model/API calls. Snapshot deletion remains intentionally disabled: chat metadata in separate SillyTavern chat files and copied-session lineages can still reference old snapshots, and the extension cannot enumerate every external reference safely.
