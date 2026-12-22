@@ -18,8 +18,8 @@ Current version: **0.4.0-beta**
 
 ## Important boundaries
 
-- `core/module-manager.js` is currently a foundation only. The main entrypoint does not yet register and manage all modules through it.
-- The resource center currently mounts directly from the main entrypoint; it is not yet a fully independent module with persisted enable/disable settings.
+- `core/module-manager.js` is integrated into the main entrypoint for the memory engine's event lifecycle and GitHub resource center. Preset/character parsers and adapters are not yet independent lifecycle modules; persisted user-facing per-module enable/disable settings are not implemented.
+- The resource center mounts through the module lifecycle manager. Its startup failure is isolated from the memory engine; persisted enable/disable preferences remain pending.
 - The second host application has not yet been identified in this development context; no dedicated adapter has been claimed.
 - Preset import depends on the current SillyTavern API type and the host's native save endpoint. The supported API ID list still needs source-level confirmation and real-instance testing.
 - Native character-card and preset imports have automated contract tests, but have not yet passed live installation testing in the user's SillyTavern 1.19.1 instance.
@@ -39,18 +39,22 @@ Current version: **0.4.0-beta**
 
 ## Next P0 work
 
-1. Complete source-level audit of the main entrypoint and resource upload/import paths.
-2. Integrate the module manager without moving or rewriting the memory database.
-3. Add automated tests for resource upload validation, repository URL normalization, and import failure handling.
-4. Reconcile README/STATUS with the code after each milestone.
-5. Perform live SillyTavern 1.19.1 install/import verification before declaring native import complete.
-6. Perform a live SillyTavern 1.19.1 regression test for editing, deleting, switching swipes, deleting a non-current swipe, and deleting the active swipe. Source payload semantics were checked against the 1.19.1 source, but runtime integration still needs user-side verification.
+Completed in the current draft stack:
+1. Main-entrypoint and storage lifecycle source audit, including async chat-scope guards.
+2. Module manager integration for the memory engine and resource center, with startup failure isolation and reverse-order shutdown.
+3. Resource upload content validation, catalog preflight, safe rollback attempts, repository URL normalization, and native import failure tests.
+4. README and STATUS reconciled with current implementation boundaries.
+
+Deferred until the user can run the final host test:
+5. SillyTavern 1.19.1 install/import acceptance.
+6. Live edit/delete/swipe-selection/swipe-deletion regression tests. Source payload semantics have been checked against 1.19.1 source, but runtime event timing remains unverified.
 
 ## CI and validation
 
 - CI runs `npm test` and `npm run check`.
-- The latest previously confirmed workflow run for commit `5d4812c2d81afd4701a2e5173b2fd2765d8e3e1a` completed successfully.
-- The complete stacked source-invalidation implementation, including permanent invalidation and sequence cutoffs, passed the GitHub Actions workflow on commit cbda8e59b1fd3f499ea43a4a978ded0c2373e667 via validation-only PR #25. Both npm test and npm run check succeeded. The maintained implementation remains draft PR #24; validation PR #25 is not to be merged.
+- Latest full code validation: workflow run [51121490092](https://github.com/duya10086/unbound-memory/actions/runs/51121490092), 210 tests passed, 0 failed; `npm run check` succeeded.
+- Validation-only PR #79 was closed without merging. The maintained implementation remains draft PR #24.
+- Subsequent commits only reconciled README/STATUS and PR documentation; no runtime code changed after that CI run.
 - CI success is not equivalent to live host compatibility or user-data migration acceptance.
 
 ## AI 接口依赖政策
