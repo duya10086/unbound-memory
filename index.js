@@ -348,9 +348,17 @@ async function loadCurrentChat(force = false) {
         const recovery = await reconcilePendingSnapshotCommit(handle, chatId, meta);
         lineage = recovery.lineage;
         if (serial !== loadSerial) return null;
+        const materializationNeeded = lineage?.snapshotId
+            ? needsSnapshotReconstruction(lineage, db, chatId)
+            : false;
         if (recovery.database) {
             db = recovery.database;
-        } else if (lineage?.snapshotId && needsSnapshotReconstruction(lineage, db, chatId)) {
+            if (materializationNeeded) {
+                await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
+                lineage = { ...lineage, materializedSnapshotId: lineage.snapshotId };
+                await handle.metadata.setExtension({ namespace: EXT_ID, value: lineage });
+            }
+        } else if (lineage?.snapshotId && materializationNeeded) {
             const restored = await reconstructGlobalSnapshot(lineage.snapshotId);
             if (serial !== loadSerial) return null;
             if (restored.chatId !== chatId) throw new Error('当前会话的记忆快照归属不匹配，已拒绝加载。');
