@@ -212,7 +212,13 @@ export function applyOperations(db, chatId, operations, context = {}) {
     if (!db.branches[branchId]) throw new Error(`unknown branch: ${branchId}`);
     const results = [];
     const operationIds = getJournalOperationIds(db);
-    let stateIndexDirty = false;
+    // Bring the projection to the requested branch once, then update only
+    // logical IDs touched by this batch instead of rescanning all records.
+    if (db.stateIndexBranchId !== branchId) rebuildStateIndex(db, chatId, branchId);
+    const stateIndexChanges = new Map();
+    const getProjectedState = logicalId => stateIndexChanges.has(logicalId)
+        ? stateIndexChanges.get(logicalId)
+        : (db.stateIndex?.[logicalId] ?? null);
     // Build the branch lifecycle view at most once per batch, then update it
     // incrementally as this batch appends records and retractions.
     let lifecycleView = null;
@@ -256,9 +262,6 @@ export function applyOperations(db, chatId, operations, context = {}) {
                     retracted: false,
                 };
                 // A cross-type add using an existing live state logical ID also replaces that state.
-                // Keep the fast path for unrelated records, but rebuild the projection when its key is affected.
-                let affectsStateIndex = data.recordType === 'state'
-                    || db.stateIndex?.[logicalId]?.recordType === 'state';
                 if (op.op === 'supersede_record') {
                     const prior = db.records[data.supersedes];
                     if (!prior) throw new Error(`superseded record not found: ${data.supersedes}`);
@@ -273,8 +276,8 @@ export function applyOperations(db, chatId, operations, context = {}) {
                     }
                     record.supersedes = prior.recordId;
                     record.logicalId = prior.logicalId ?? prior.recordId;
-                    affectsStateIndex ||= prior.recordType === 'state';
                 }
+                const projectedStateBeforeWrite = getProjectedState(record.logicalId);
                 const journalResult = appendJournal(db, branchId, { ...op, data: record }, context.source ?? {}, operationIds);
                 if (!journalResult.duplicate) {
                     record.seq = journalResult.seq;
@@ -283,7 +286,8 @@ export function applyOperations(db, chatId, operations, context = {}) {
                         lifecycleView.visibleIds.add(recordId);
                         lifecycleView.latestByLogicalId.set(record.logicalId ?? record.recordId, record);
                     }
-                    if (affectsStateIndex) stateIndexDirty = true;
+                    if (record.recordType === 'state') stateIndexChanges.set(record.logicalId, record);
+                    else if (projectedStateBeforeWrite?.recordType === 'state') stateIndexChanges.set(record.logicalId, null);
                 }
                 results.push({ ok: true, ...journalResult, recordId });
             } else if (op.op === 'retract_record') {
@@ -298,7 +302,11 @@ export function applyOperations(db, chatId, operations, context = {}) {
                 }
                 const journalResult = appendJournal(db, branchId, op, context.source ?? {}, operationIds);
                 if (!journalResult.duplicate) {
-                    if (target.recordType === 'state') stateIndexDirty = true;
+                    const logicalId = target.logicalId ?? target.recordId;
+                    const latest = view.latestByLogicalId.get(logicalId);
+                    if (target.recordType === 'state' && latest?.recordId === target.recordId) {
+                        stateIndexChanges.set(logicalId, null);
+                    }
                     const tombstoneId = id('retract');
                     db.records[tombstoneId] = {
                         recordId: tombstoneId, logicalId: target.logicalId, recordType: target.recordType,
@@ -324,10 +332,11 @@ export function applyOperations(db, chatId, operations, context = {}) {
             results.push({ ok: false, error: error.message, operation: op.op });
         }
     }
-    // Most memory commits add events, knowledge, goals, or archives. They do not
-    // affect the live state projection, so avoid rescanning every record for them.
-    // Still rebuild when the requested branch differs from the cached projection.
-    if (stateIndexDirty || db.stateIndexBranchId !== branchId) rebuildStateIndex(db, chatId, branchId);
+    for (const [logicalId, record] of stateIndexChanges) {
+        if (record) db.stateIndex[logicalId] = clone(record);
+        else delete db.stateIndex[logicalId];
+    }
+    db.stateIndexBranchId = branchId;
     return results;
 }
 
