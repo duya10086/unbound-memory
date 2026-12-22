@@ -435,12 +435,12 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
             return;
         }
     } catch (error) {
-        await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, hash, chatIdAtStart);
+        await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, hash, chatIdAtStart ?? 'unknown-chat');
         setStatus(`记忆库不可用；正文已清理，增量已尽力暂存：${error.message}`, false);
         return;
     }
     if (!db) {
-        await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, 'current chat database unavailable', hash, chatIdAtStart);
+        await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, 'current chat database unavailable', hash, chatIdAtStart ?? 'unknown-chat');
         return;
     }
 
