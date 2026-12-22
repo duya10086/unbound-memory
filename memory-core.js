@@ -5,6 +5,7 @@ export const VISIBILITIES = new Set(['author_only', 'reader_known', 'character_s
 export const KNOWLEDGE_STATUSES = new Set(['observed', 'told', 'inferred', 'guessed', 'concealed', 'unknown_to_subject', 'not_applicable']);
 export const ACTOR_CONTROLS = new Set(['user_directed', 'ai_authored', 'world_autonomous', 'unknown']);
 
+const clone = (v) => structuredClone(v);
 const PERSISTED_DATABASE_KEYS = new Set([
     'schemaVersion', 'chatId', 'createdAt', 'updatedAt', 'parentSession',
     'activeBranchId', 'sequence', 'branches', 'ledger', 'journal', 'records',
@@ -40,7 +41,6 @@ export function cloneDatabaseForPersistence(db) {
 }
 
 const now = () => new Date().toISOString();
-const clone = (v) => structuredClone(v);
 
 // Runtime-only idempotency index. The journal is append-only in normal operation;
 // array identity and length let us rebuild safely after imports/replacements or
