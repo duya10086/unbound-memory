@@ -5,6 +5,8 @@ export function createPendingSnapshotCommit({
     snapshot,
     expectedParentSnapshotId = null,
     materializedSnapshotId = null,
+    schemaVersion = null,
+    parentSession = null,
 }) {
     if (!isNonEmptyString(chatId) || !snapshot || !isNonEmptyString(snapshot.snapshotId)
         || snapshot.chatId !== chatId || !Number.isSafeInteger(snapshot.sequence)
@@ -24,8 +26,8 @@ export function createPendingSnapshotCommit({
         snapshotSequence: snapshot.sequence,
         snapshotDepth: snapshot.depth,
         branchId: snapshot.activeBranchId ?? snapshot.branchId ?? database?.activeBranchId ?? null,
-        schemaVersion: database?.schemaVersion ?? null,
-        parentSession: snapshot.parentSession ?? database?.parentSession ?? null,
+        schemaVersion: schemaVersion ?? database?.schemaVersion ?? null,
+        parentSession: parentSession ?? snapshot.parentSession ?? database?.parentSession ?? null,
         materializedSnapshotId: materializedSnapshotId ?? null,
     };
     return {
@@ -69,4 +71,26 @@ export function needsSnapshotReconstruction(lineage, stored, chatId) {
     if (Object.hasOwn(lineage, 'materializedSnapshotId')
         && lineage.materializedSnapshotId !== lineage.snapshotId) return true;
     return false;
+}
+
+export async function commitSnapshotWithRecovery({
+    snapshot,
+    marker,
+    materialize = false,
+    writeMaterialized,
+    writeSnapshotAndMarker,
+    commitMetadata,
+    clearMarker,
+}) {
+    if (materialize) await writeMaterialized(snapshot);
+    await writeSnapshotAndMarker(snapshot, marker);
+    await commitMetadata(marker.lineage);
+    // Metadata is already the commit point. A leftover marker is harmless:
+    // recovery recognizes the matching snapshot ID and removes it later.
+    try {
+        await clearMarker(marker.snapshotId);
+    } catch {
+        // Deliberately retain the committed marker for idempotent cleanup.
+    }
+    return marker.lineage;
 }
