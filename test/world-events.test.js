@@ -59,3 +59,12 @@ test('resolves explicit event dependency links and marks later-retracted sources
     assert.equal(result[0].links[0].retracted, true);
     assert.equal(result[0].links[1].resolved, false);
 });
+
+test('an event superseded by a different record type leaves the world-event projection', () => {
+    const old = event({ recordId: 'old-event', logicalId: 'shared-logical', seq: 1 });
+    const replacement = {
+        recordType: 'relation', recordId: 'new-relation', logicalId: 'shared-logical',
+        proposition: '这条逻辑记录现在描述人物关系', visibility: 'author_only', seq: 2,
+    };
+    assert.deepEqual(projectWorldEvents([old, replacement]), []);
+});
