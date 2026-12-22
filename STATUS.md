@@ -144,3 +144,14 @@ Current version: **0.4.0-beta**
 - Added regression tests for superseded sender knowledge and the distinction between supersession and retraction.
 - Full stacked CI passed via temporary validation-only PR #35, commit `79169cc3db6fb2ef7ed7aacd15e51ea0ae97a1ff`, workflow run `51067582737`: both `npm test` and `npm run check` completed successfully. PR #35 is temporary and must not be merged.
 - Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
+
+
+## Orphaned increment recovery integrity audit (2026-12-22)
+
+- Fixed a data-loss path in manual orphan recovery: partial success no longer deletes the original orphan payload. Only successfully applied operations are removed; failed operations and malformed blocks remain available in the orphan store.
+- Added deterministic operation IDs for orphan retries. If database persistence succeeds but updating the orphan store fails, retrying the stale orphan is idempotent rather than duplicating successful records.
+- Normal assistant-message capture now also assigns deterministic operation IDs. Failed operations retain their complete operation payload in pending review details and are saved as a retryable orphan; successful operations are not replayed.
+- Repeated failure review entries use stable pending IDs and are updated rather than duplicated.
+- Added `modules/orphan-recovery.js` and regression tests for stable retry IDs, failed-operation retention, and missing operation results.
+- Full stacked CI passed via temporary validation-only PR #37, commit `cc911504d80288143282e7bb78cd6878214e8430`, workflow run `51068487935`: `npm test` and `npm run check` both succeeded. Temporary validation PRs #36 and #37 are not to be merged.
+- Main implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 runtime verification remains outstanding.
