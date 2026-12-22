@@ -31,7 +31,8 @@ export function buildProjectionContextRecords(selectedRecords, branchVisibleReco
     }
 
     for (const record of visible) {
-        if (!record?.recordId || invalidated.has(record.recordId)) continue;
+        if (!record?.recordId || invalidated.has(record.recordId)
+            || (record.retracted && invalidated.has(record.retracts))) continue;
         const logicalId = record.logicalId ?? record.recordId;
         if (referencedIds.has(record.recordId) || referencedLogicalIds.has(logicalId)) {
             result.set(record.recordId, record);
