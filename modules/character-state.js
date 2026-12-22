@@ -17,7 +17,7 @@ export function projectCharacterStates(records, options = {}) {
     const latest = new Map();
 
     for (const record of all) {
-        if (!record || record.recordType !== 'state' || record.retracted) continue;
+        if (!record || record.retracted) continue;
         const key = record.logicalId ?? record.recordId;
         if (!key) continue;
         const previous = latest.get(key);
@@ -26,7 +26,8 @@ export function projectCharacterStates(records, options = {}) {
 
     const characters = new Map();
     for (const record of latest.values()) {
-        if (retracted.has(record.recordId) || record.visibility === 'system_only' || isExpired(record, now)) continue;
+        // Supersession replaces the logical record globally, even when its type changes.
+        if (record.recordType !== 'state' || retracted.has(record.recordId) || record.visibility === 'system_only' || isExpired(record, now)) continue;
         const characterId = typeof record.subjectId === 'string' && record.subjectId.trim()
             ? record.subjectId.trim()
             : '未归属人物';
