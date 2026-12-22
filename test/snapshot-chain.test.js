@@ -437,3 +437,42 @@ test('snapshot replay rejects malformed delta append containers before applying 
     delta.ledgerAppend = {};
     assert.throws(() => replaySnapshotChain([delta, base]), /append structures are invalid/);
 });
+
+
+test('snapshot replay rejects non-monotonic base and delta ledger order', () => {
+    const baseDb = createDatabase('base-order');
+    appendTurn(baseDb, baseDb.chatId, { role: 'user', content: 'first' });
+    appendTurn(baseDb, baseDb.chatId, { role: 'assistant', content: 'second' });
+    const base = makeBaseSnapshot(baseDb, 'base-order');
+    base.database.ledger.reverse();
+    assert.throws(() => replaySnapshotChain([base]), /sequence order is not strictly increasing/);
+
+    const deltaDb = createDatabase('delta-order');
+    const deltaBase = makeBaseSnapshot(deltaDb, 'delta-order-base');
+    appendTurn(deltaDb, deltaDb.chatId, { role: 'user', content: 'first' });
+    appendTurn(deltaDb, deltaDb.chatId, { role: 'assistant', content: 'second' });
+    const delta = makeDeltaSnapshot(deltaDb, {
+        snapshotId: 'delta-order-node',
+        parentSnapshotId: deltaBase.snapshotId,
+        parentSequence: deltaBase.sequence,
+        parentDepth: 0,
+    });
+    delta.ledgerAppend.reverse();
+    assert.throws(() => replaySnapshotChain([delta, deltaBase]), /sequence order is not strictly increasing/);
+});
+
+test('snapshot replay rejects a record ID reused by a later delta node', () => {
+    const db = createDatabase('record-id-chain-collision');
+    const originalId = addRecord(db, db.chatId, 'original record');
+    const base = makeBaseSnapshot(db, 'record-id-base');
+    const newId = addRecord(db, db.chatId, 'new record');
+    const delta = makeDeltaSnapshot(db, {
+        snapshotId: 'record-id-delta',
+        parentSnapshotId: base.snapshotId,
+        parentSequence: base.sequence,
+        parentDepth: 0,
+    });
+    assert.equal(delta.recordsUpsert[0].recordId, newId);
+    delta.recordsUpsert[0].recordId = originalId;
+    assert.throws(() => replaySnapshotChain([delta, base]), /duplicate record IDs/);
+});
