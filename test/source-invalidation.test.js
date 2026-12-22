@@ -60,12 +60,12 @@ test('unknown event index withholds chat-sourced records but retains manual reco
 });
 
 test('recognizes unresolved source-change reviews created by older plugin versions', () => {
-    assert.equal(hasSourceChangesPending([
+    assert.equal(hasSourceInvalidations([
         { status: 'needs_review', reason: '聊天记录发生message_changed变化，相关记忆需要重新核对', detail: { eventArgsShape: ['number'] } },
     ]), true);
-    assert.equal(hasSourceChangesPending([
+    assert.equal(hasSourceInvalidations([
         { status: 'resolved', invalidatesSources: true, messageIndex: 2 },
-    ]), false);
+    ]), true);
 });
 
 test('ignores source references explicitly belonging to another chat', () => {
