@@ -125,3 +125,25 @@ test('a new database object for the same chat cannot join an old pending batch',
     assert.deepEqual(await Promise.all([oldSave, newSave]), [1, 9]);
     assert.deepEqual(snapshots, [1, 9]);
 });
+
+test('save batches capture branch and pending revisions alongside their source arrays', async () => {
+    const db = { chatId: 'chat-a', sequence: 1, branchRevision: 0, pendingRevision: 0 };
+    let captured;
+    const queue = createCoalescedSaveQueue({
+        cloneSnapshot: value => structuredClone(value),
+        getRevisionInfo: value => ({
+            branchRevision: value.branchRevision,
+            pendingRevision: value.pendingRevision,
+        }),
+        async persistSnapshot(batch) {
+            captured = batch.sourceIndex;
+            return batch.snapshot.sequence;
+        },
+    });
+    const save = queue.enqueue({ handle: 'handle-a', chatId: 'chat-a', db });
+    db.branchRevision = 2;
+    db.pendingRevision = 3;
+    await save;
+    assert.equal(captured.branchRevision, 2);
+    assert.equal(captured.pendingRevision, 3);
+});
