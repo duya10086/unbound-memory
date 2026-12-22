@@ -76,3 +76,13 @@ test('a retraction on one branch does not retract the same record in its sibling
     db.activeBranchId = 'branch-a-child';
     assert.deepEqual(getLiveState(db, db.chatId), []);
 });
+test('an add_record of another type using a live state logical ID refreshes the state index', () => {
+    const db = createDatabase('chat-branch-e');
+    const original = add(db, db.chatId, state('林暂时信任苏'));
+    assert.equal(getLiveState(db, db.chatId).length, 1);
+    add(db, db.chatId, {
+        recordType: 'event', logicalId: original.recordId,
+        proposition: '这条逻辑记录现在描述一场事件', visibility: 'author_only',
+    });
+    assert.deepEqual(getLiveState(db, db.chatId), []);
+});
