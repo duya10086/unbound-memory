@@ -136,7 +136,7 @@ export function assertSnapshotStorageIdentity(snapshot, expectedSnapshotId) {
     return snapshot;
 }
 
-function validateSnapshotEntries(entries, maxSequence, seenSequences, label, minExclusive = 0) {
+function validateSnapshotEntries(entries, maxSequence, label, minExclusive = 0) {
     if (!Array.isArray(entries)) throw new Error(`${label} is not an array`);
     let previousSequence = minExclusive;
     for (const entry of entries) {
@@ -146,11 +146,21 @@ function validateSnapshotEntries(entries, maxSequence, seenSequences, label, min
         if (entry.seq <= previousSequence) {
             throw new Error(`${label} sequence order is not strictly increasing`);
         }
-        if (seenSequences.has(entry.seq)) {
+        previousSequence = entry.seq;
+    }
+}
+
+function assertNoSequenceOverlap(ledger, journal) {
+    let ledgerIndex = 0;
+    let journalIndex = 0;
+    while (ledgerIndex < ledger.length && journalIndex < journal.length) {
+        const ledgerSequence = ledger[ledgerIndex].seq;
+        const journalSequence = journal[journalIndex].seq;
+        if (ledgerSequence === journalSequence) {
             throw new Error('snapshot chain contains duplicate operation sequences');
         }
-        seenSequences.add(entry.seq);
-        previousSequence = entry.seq;
+        if (ledgerSequence < journalSequence) ledgerIndex++;
+        else journalIndex++;
     }
 }
 
@@ -167,11 +177,10 @@ function validateBaseSnapshot(base) {
         || (base.branchId && base.branchId !== db.activeBranchId)) {
         throw new Error('base snapshot metadata does not match its database');
     }
-    const seenSequences = new Set();
-    validateSnapshotEntries(db.ledger, db.sequence, seenSequences, 'base ledger');
-    validateSnapshotEntries(db.journal, db.sequence, seenSequences, 'base journal');
+    validateSnapshotEntries(db.ledger, db.sequence, 'base ledger');
+    validateSnapshotEntries(db.journal, db.sequence, 'base journal');
+    assertNoSequenceOverlap(db.ledger, db.journal);
     validateDatabaseForImport(db);
-    return seenSequences;
 }
 
 export function replaySnapshotChain(newestToOldest) {
@@ -195,9 +204,6 @@ export function replaySnapshotChain(newestToOldest) {
                 || !Array.isArray(node.recordsUpsert)) {
                 throw new Error('delta snapshot append structures are invalid');
             }
-            const seenNodeSequences = new Set();
-            validateSnapshotEntries(node.ledgerAppend, node.sequence, seenNodeSequences, 'delta ledger', parentSequence);
-            validateSnapshotEntries(node.journalAppend, node.sequence, seenNodeSequences, 'delta journal', parentSequence);
             const recordIds = new Set();
             for (const record of node.recordsUpsert) {
                 if (!record?.recordId || record.chatId !== node.chatId ||
@@ -220,12 +226,14 @@ export function replaySnapshotChain(newestToOldest) {
 
     const base = newestToOldest.at(-1);
     const db = clone(base.database);
-    const seenOperationSequences = validateBaseSnapshot(base);
+    validateBaseSnapshot(base);
     const seenRecordIds = new Set(Object.keys(db.records));
     for (let index = newestToOldest.length - 2; index >= 0; index--) {
         const node = newestToOldest[index];
-        validateSnapshotEntries(node.ledgerAppend, node.sequence, seenOperationSequences, 'delta ledger', node.parentSequence ?? newestToOldest[index + 1].sequence);
-        validateSnapshotEntries(node.journalAppend, node.sequence, seenOperationSequences, 'delta journal', node.parentSequence ?? newestToOldest[index + 1].sequence);
+        const parentSequence = node.parentSequence ?? newestToOldest[index + 1].sequence;
+        validateSnapshotEntries(node.ledgerAppend, node.sequence, 'delta ledger', parentSequence);
+        validateSnapshotEntries(node.journalAppend, node.sequence, 'delta journal', parentSequence);
+        assertNoSequenceOverlap(node.ledgerAppend, node.journalAppend);
         db.ledger.push(...node.ledgerAppend);
         db.journal.push(...node.journalAppend);
         for (const record of node.recordsUpsert) {
