@@ -63,7 +63,7 @@ export function validateDatabaseForImport(db) {
         }
     }
     for (const [key, record] of Object.entries(db.records)) {
-        if (!record || record.recordId !== key || record.chatId !== db.chatId ||
+        if (!record || record.recordId !== key || typeof record.chatId !== 'string' || !record.chatId ||
             !branchIds.has(record.branchId) || !Number.isSafeInteger(record.seq) ||
             record.seq < 0 || record.seq > db.sequence) {
             throw new Error('导入数据库包含身份或序列不匹配的记忆记录');
