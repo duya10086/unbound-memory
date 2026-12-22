@@ -44,6 +44,7 @@ test('unknown event index withholds chat-sourced records but retains manual reco
     const records = [
         record('chat-source', [{ chatId: 'chat-a', messageIndex: 1 }]),
         record('dependent', [{ recordId: 'chat-source' }]),
+        record('other-chat', [{ chatId: 'chat-b', messageIndex: 1 }]),
         record('manual'),
     ];
     const invalidated = collectInvalidatedRecordIds(records, [
