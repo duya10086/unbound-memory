@@ -428,6 +428,7 @@ async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = nul
         chatId,
         snapshot,
         expectedParentSnapshotId: commitInfo.expectedParentSnapshotId ?? null,
+        expectedParentSequence: parentSequence ?? 0,
         materializedSnapshotId,
         schemaVersion: db.schemaVersion,
         parentSession: db.parentSession ?? null,
