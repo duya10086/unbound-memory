@@ -68,3 +68,5 @@ Current version: **0.4.0-beta**
 - GitHub REST API 仅用于资源目录、下载、上传和版本检查，不属于 AI 接口。
 
 当前代码审计：主入口中的网络请求命中为 GitHub 版本检查；memory-core.js 与 protocol.js 未发现独立 AI 请求调用。该结论仅针对当前仓库代码，不代表未来模块已实现。
+
+- Branch-lineage source-invalidation regression tests passed in GitHub Actions via validation-only PR #26: `npm test` and `npm run check` both succeeded on commit 9a62afcac5e9c945b485c2e7edbdf473feb321e6.
