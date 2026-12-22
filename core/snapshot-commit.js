@@ -81,10 +81,25 @@ export async function commitSnapshotWithRecovery({
     writeSnapshotAndMarker,
     commitMetadata,
     clearMarker,
+    fallbackMaterializeOnFailure = false,
 }) {
     if (materialize) await writeMaterialized(snapshot);
-    await writeSnapshotAndMarker(snapshot, marker);
-    await commitMetadata(marker.lineage);
+    try {
+        await writeSnapshotAndMarker(snapshot, marker);
+        await commitMetadata(marker.lineage);
+    } catch (error) {
+        // Preserve the previous adapter's durability fallback if the snapshot
+        // transaction itself fails. A durable materialized DB can still be
+        // loaded even when its inheritance checkpoint must be retried.
+        if (!materialize && fallbackMaterializeOnFailure) {
+            try {
+                await writeMaterialized(snapshot);
+            } catch (fallbackError) {
+                if (error && typeof error === 'object') error.fallbackError = fallbackError;
+            }
+        }
+        throw error;
+    }
     // Metadata is already the commit point. A leftover marker is harmless:
     // recovery recognizes the matching snapshot ID and removes it later.
     try {
