@@ -1,4 +1,4 @@
-import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getLiveStateView, getBranchVisibleRecords, getBranchVisiblePendingView, addPendingItem, updatePendingItem, removePendingItem, rebuildStateIndex, validateDatabaseForImport, getPersistenceRevisions, switchActiveBranch } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getLiveStateView, getBranchVisibleRecords, getBranchVisiblePendingView, addPendingItem, updatePendingItem, removePendingItem, rebuildStateIndex, validateDatabaseForImport, getPersistenceRevisions, switchActiveBranch, cloneDatabaseForPersistence } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { assertSnapshotStorageIdentity, makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
@@ -472,7 +472,7 @@ async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = nul
 }
 
 const saveCoordinator = createCoalescedSaveQueue({
-    cloneSnapshot: clone,
+    cloneSnapshot: cloneDatabaseForPersistence,
     getRevisionInfo: getPersistenceRevisions,
     persistSnapshot: async ({ handle, chatId, snapshot, sourceIndex, forceBase }) => {
         const recovery = await reconcilePendingSnapshotCommit(handle, chatId);
