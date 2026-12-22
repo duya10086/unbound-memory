@@ -210,3 +210,21 @@ test('SillyTavern preset import rejects HTTP errors and malformed success respon
         /未返回已保存的预设名称/,
     );
 });
+
+
+test('module manager can stop one module without stopping its peers', async () => {
+    const manager = createModuleManager();
+    const calls = [];
+    manager.register({ id: 'memory-engine', start: async () => calls.push('start-memory'), stop: async () => calls.push('stop-memory') });
+    manager.register({ id: 'resource-center', start: async () => calls.push('start-resource'), stop: async () => calls.push('stop-resource') });
+    await manager.startAll({});
+    await manager.stop('resource-center', {});
+    assert.deepEqual(calls, ['start-memory', 'start-resource', 'stop-resource']);
+    assert.deepEqual(manager.list().map(module => [module.id, module.started]), [
+        ['memory-engine', true],
+        ['resource-center', false],
+    ]);
+    await manager.stop('resource-center', {});
+    assert.deepEqual(calls, ['start-memory', 'start-resource', 'stop-resource']);
+    await assert.rejects(manager.stop('missing', {}), /Unknown module/);
+});
