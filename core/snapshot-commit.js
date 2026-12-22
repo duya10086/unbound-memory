@@ -125,3 +125,42 @@ export async function commitSnapshotWithRecovery({
     }
     return marker.lineage;
 }
+
+export async function recoverPendingSnapshotCommit({
+    marker,
+    lineage,
+    chatId,
+    readSnapshot,
+    reconstructSnapshot,
+    commitMetadata,
+    clearMarker,
+    isAncestor,
+}) {
+    const decision = resolvePendingSnapshotCommit(marker, lineage, chatId);
+    if (decision.action === 'clear') {
+        try { await clearMarker(marker.snapshotId); } catch { /* retry cleanup on next pass */ }
+        return { action: 'clear', lineage };
+    }
+    if (decision.action === 'conflict') {
+        if (lineage?.snapshotId && await isAncestor(marker.snapshotId, lineage.snapshotId)) {
+            try { await clearMarker(marker.snapshotId); } catch { /* retry cleanup on next pass */ }
+            return { action: 'stale', lineage };
+        }
+        throw new Error('待恢复快照与当前会话元数据不属于同一提交链；已停止自动覆盖。');
+    }
+
+    const snapshot = await readSnapshot(marker.snapshotId);
+    if (!snapshot || snapshot.snapshotId !== marker.snapshotId
+        || snapshot.chatId !== chatId || snapshot.sequence !== marker.sequence
+        || snapshot.kind !== marker.snapshotKind
+        || snapshot.depth !== marker.lineage.snapshotDepth) {
+        throw new Error('待恢复快照缺失或会话/序列校验失败；已保留恢复标记。');
+    }
+    const restored = await reconstructSnapshot(marker.snapshotId);
+    if (restored.chatId !== chatId || restored.sequence !== marker.sequence) {
+        throw new Error('待恢复快照重建结果不匹配；已保留恢复标记。');
+    }
+    await commitMetadata(marker.lineage);
+    try { await clearMarker(marker.snapshotId); } catch { /* matching metadata makes retry safe */ }
+    return { action: 'promote', lineage: marker.lineage, database: restored };
+}
