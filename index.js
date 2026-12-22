@@ -1,4 +1,4 @@
-import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getBranchVisibleRecords, getBranchVisiblePendingView, addPendingItem, updatePendingItem, removePendingItem, rebuildStateIndex, validateDatabaseForImport } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getLiveStateView, getBranchVisibleRecords, getBranchVisiblePendingView, addPendingItem, updatePendingItem, removePendingItem, rebuildStateIndex, validateDatabaseForImport } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { assertSnapshotStorageIdentity, makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
@@ -617,8 +617,8 @@ async function onPromptReady(eventData) {
         }
     }
     if (activeChatId !== targetChatId || activeHandle !== targetHandle) return;
-    const liveState = withoutInvalidatedRecords(getLiveState(db, targetChatId, db.activeBranchId), invalidatedRecordIds);
-    const injection = buildMemoryInjection(projectionRecords, branchPending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState, genericRecords: records });
+    const liveState = withoutInvalidatedRecords(getLiveStateView(db, targetChatId, db.activeBranchId), invalidatedRecordIds);
+    const injection = buildMemoryInjection(projectionRecords, branchPending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState, genericRecords: records, liveStateIsCurrentProjection: true });
     const marker = '[UNBOUND MEMORY SYSTEM v1]';
     if (eventData.chat.some(item => typeof item?.content === 'string' && item.content.includes(marker))) return;
     const systemMessage = { role: 'system', content: injection };
