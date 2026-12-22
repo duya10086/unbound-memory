@@ -365,3 +365,12 @@ Current version: **0.4.0-beta**
 - Added regression coverage for out-of-range base entries, invalid base record branch identity, duplicate delta record IDs, and malformed delta append containers.
 - Full stacked CI passed via temporary validation-only PR #61, workflow run `51114776234`: 188 tests passed, 0 failed; `npm run check` succeeded. PRs #60 and #61 are closed and must not be merged.
 - This hardens recovery against corrupted or partially malformed persisted snapshot data. It does not alter the snapshot format or delete historical snapshots. No live browser or SillyTavern runtime test has been performed.
+
+## Retrieval token-frequency cache optimization (2026-12-23)
+
+- Retrieval previously rechecked every token in each candidate record on every query and rebuilt a concatenated token source string even when the record had not changed.
+- Record tokenization now caches term frequencies by record object. Query scoring iterates unique query terms and sums cached frequencies, preserving the previous duplicate-token weighting and ranking semantics.
+- Cache validation compares proposition/subject/object fields and a snapshot of tag values, so in-place edits to proposition or tags invalidate the cache without rebuilding the full source string on unchanged records.
+- Added regression coverage for repeated-token weighting and in-place tag-array edits; existing in-place proposition-edit coverage remains.
+- Full stacked CI passed via temporary validation-only PR #62, workflow run `51115282996`: 189 tests passed, 0 failed; `npm run check` succeeded. PR #62 is closed and must not be merged.
+- Runtime cache only; no persisted schema changes, AI calls, or additional memory database fields. No live browser benchmark or SillyTavern runtime test has been performed.
