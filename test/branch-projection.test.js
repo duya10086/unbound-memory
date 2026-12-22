@@ -23,9 +23,14 @@ test('internal live-state view reuses indexed records while public getter return
     const copies = getLiveState(db, db.chatId);
 
     assert.equal(view[0], indexed);
+    assert.equal(getLiveStateView(db, db.chatId), view);
     assert.notEqual(copies[0], indexed);
     copies[0].proposition = '外部修改';
     assert.equal(getLiveStateView(db, db.chatId)[0].proposition, '林开始信任苏');
+
+    add(db, db.chatId, state('林开始怀疑苏', { logicalId: created.recordId }));
+    assert.notEqual(getLiveStateView(db, db.chatId), view);
+    assert.equal(getLiveStateView(db, db.chatId)[0].proposition, '林开始怀疑苏');
 });
 
 test('branch state index does not absorb parent writes made after a child fork', () => {
