@@ -477,3 +477,11 @@ Deferred until the user can run the final host test:
 - Plugin deactivation/pagehide now performs a best-effort save-queue flush before stopping modules and releasing the active database. Failures are logged; shutdown continues rather than hanging indefinitely.
 - Added entrypoint regression coverage. Full stacked CI passed via temporary validation-only PR #84, workflow run `51123649720`: 215 tests passed, 0 failed; `npm run check` succeeded. PR #84 is closed and must not be merged.
 - This is a best-effort lifecycle safeguard; browsers do not guarantee that asynchronous work will finish after a page is being discarded.
+
+## Cached prompt projection indexes (2026-12-23)
+
+- The branch-visible projection cache is now paired with a provenance-index cache keyed by the branch projection object and the stable invalidation-set identity. This avoids rebuilding `byId`, retraction, and latest-logical-version maps across prompts when neither records nor source markers changed.
+- `withoutInvalidatedRecords` now caches filtered views by source-array and invalidation-set identity. The live character-state path therefore reuses the same filtered array instead of allocating a new array every prompt.
+- `projectCharacterStates(..., { currentProjection: true })` now caches the projected character groups by live-state array identity and automatically invalidates the cache at the earliest future `expiresAt`. General/public projections remain uncached.
+- Added cache-identity, invalidation-change, and expiry-boundary tests. Full stacked CI passed via temporary validation-only PR #87, workflow run `51124962459`: 229 tests passed, 0 failed; `npm run check` succeeded. PR #87 is closed and must not be merged.
+- All caches are runtime-only WeakMaps; no persisted schema or model/API calls changed.
