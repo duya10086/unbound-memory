@@ -1,1 +1,1 @@
-Temporary CI trigger for source invalidation indexing and bounded top-K retrieval validation. Do not merge this file.
+Temporary CI trigger for indexed source invalidation, bounded top-K retrieval, and revisioned pending-view validation. Do not merge this file.
