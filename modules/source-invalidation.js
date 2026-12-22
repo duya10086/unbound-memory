@@ -39,11 +39,23 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
 
     const chatId = options.chatId ?? null;
     const invalidated = new Set();
-
-    const belongsToChat = ref => {
-        if (!ref) return false;
-        return !(chatId && ref.chatId && ref.chatId !== chatId);
+    const scopeFor = ref => chatId && ref?.chatId && ref.chatId !== chatId ? null : (chatId ?? ref?.chatId ?? '*');
+    const cutoffFor = change => Number.isSafeInteger(change.invalidationSequence)
+        ? change.invalidationSequence
+        : Number.POSITIVE_INFINITY;
+    const maxInto = (map, key, cutoff) => {
+        const previous = map.get(key);
+        if (previous == null || cutoff > previous) map.set(key, cutoff);
     };
+
+    // Index source-change markers once. For chronological edits, the condition
+    // is a two-dimensional dominance query (record sequence <= marker sequence,
+    // message index >= marker index). Sorting thresholds and storing prefix-max
+    // sequence cutoffs reduces it to one binary search per source reference.
+    const rangeMarkersByScope = new Map();
+    const unknownCutoffByScope = new Map();
+    const deletedSwipeCutoffs = new Map();
+    const selectedSwipeCutoffs = new Map();
 
     for (const change of activeChanges) {
         const legacyReason = String(change.reason ?? '');
@@ -56,50 +68,84 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
         const index = kind === 'unknown-delete'
             ? null
             : (Number.isInteger(change.messageIndex) ? change.messageIndex : null);
-        const swipeId = Number.isInteger(change.swipeId) ? change.swipeId : null;
-        const activeSwipeId = Number.isInteger(change.activeSwipeId) ? change.activeSwipeId : null;
-        // New records created after the source-change event may be grounded in
-        // the edited/current chat. Only invalidate pre-change direct evidence.
-        // Explicit dependencies are still traversed transitively below.
-        const invalidationSequence = Number.isInteger(change.invalidationSequence)
-            ? change.invalidationSequence
-            : null;
+        const cutoff = cutoffFor(change);
+        const scope = chatId ?? '*';
 
-        for (const record of all) {
-            if (!record?.recordId) continue;
-            if (invalidationSequence !== null && (record.seq ?? 0) > invalidationSequence) continue;
-            const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
-            const directlyAffected = refs.some(ref => {
-                if (!belongsToChat(ref)) return false;
-
-                // Deleting a swipe affects only records derived from that exact
-                // message branch, not every later message in the conversation.
-                if (kind === 'swipe-deleted') {
-                    return index !== null && swipeId !== null
-                        && ref.messageIndex === index && ref.swipeId === swipeId;
-                }
-
-                // Selecting another swipe makes memories from the previous
-                // branch stale, while preserving memories for the active branch.
-                if (kind === 'swipe-selected') {
-                    return index !== null && activeSwipeId !== null
-                        && ref.messageIndex === index
-                        && Number.isInteger(ref.swipeId)
-                        && ref.swipeId !== activeSwipeId;
-                }
-
-                // MESSAGE_DELETED does not expose the deleted message index in
-                // ST 1.19.1; unknown-index changes therefore fail closed.
-                if (index === null) {
-                    return Number.isInteger(ref.messageIndex) || Boolean(chatId && ref.chatId === chatId);
-                }
-
-                // Editing a message may invalidate later conclusions through
-                // chronological dependence; retain the conservative range rule.
-                return Number.isInteger(ref.messageIndex) && ref.messageIndex >= index;
-            });
-            if (directlyAffected) invalidated.add(record.recordId);
+        if (index === null) {
+            maxInto(unknownCutoffByScope, scope, cutoff);
+        } else if (kind === 'swipe-deleted') {
+            if (Number.isInteger(change.swipeId)) {
+                maxInto(deletedSwipeCutoffs, `${scope}\\u0000${index}\\u0000${change.swipeId}`, cutoff);
+            }
+        } else if (kind === 'swipe-selected') {
+            if (Number.isInteger(change.activeSwipeId)) {
+                const key = `${scope}\\u0000${index}`;
+                let activeCutoffs = selectedSwipeCutoffs.get(key);
+                if (!activeCutoffs) selectedSwipeCutoffs.set(key, activeCutoffs = new Map());
+                maxInto(activeCutoffs, change.activeSwipeId, cutoff);
+            }
+        } else {
+            let markers = rangeMarkersByScope.get(scope);
+            if (!markers) rangeMarkersByScope.set(scope, markers = []);
+            markers.push({ index, cutoff });
         }
+    }
+
+    const rangeIndexes = new Map();
+    for (const [scope, markers] of rangeMarkersByScope) {
+        markers.sort((a, b) => a.index - b.index);
+        let maxCutoff = Number.NEGATIVE_INFINITY;
+        const indexes = [];
+        const prefixCutoffs = [];
+        for (const marker of markers) {
+            maxCutoff = Math.max(maxCutoff, marker.cutoff);
+            indexes.push(marker.index);
+            prefixCutoffs.push(maxCutoff);
+        }
+        rangeIndexes.set(scope, { indexes, prefixCutoffs });
+    }
+
+    const hasRangeInvalidation = (scope, messageIndex, recordSequence) => {
+        const view = rangeIndexes.get(scope) ?? (scope !== '*' ? rangeIndexes.get('*') : null);
+        if (!view || !Number.isInteger(messageIndex)) return false;
+        let low = 0;
+        let high = view.indexes.length;
+        while (low < high) {
+            const middle = (low + high) >>> 1;
+            if (view.indexes[middle] <= messageIndex) low = middle + 1;
+            else high = middle;
+        }
+        return low > 0 && view.prefixCutoffs[low - 1] >= recordSequence;
+    };
+
+    for (const record of all) {
+        if (!record?.recordId) continue;
+        const recordSequence = Number.isSafeInteger(record.seq) ? record.seq : 0;
+        const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
+        const directlyAffected = refs.some(ref => {
+            if (!ref) return false;
+            const scope = scopeFor(ref);
+            if (scope == null) return false;
+            const unknownCutoff = unknownCutoffByScope.get(scope) ?? unknownCutoffByScope.get('*');
+            if (unknownCutoff != null && recordSequence <= unknownCutoff) return true;
+
+            if (Number.isInteger(ref.messageIndex)) {
+                if (hasRangeInvalidation(scope, ref.messageIndex, recordSequence)) return true;
+                const deletedKey = `${scope}\\u0000${ref.messageIndex}\\u0000${ref.swipeId}`;
+                const deletedCutoff = deletedSwipeCutoffs.get(deletedKey) ?? deletedSwipeCutoffs.get(`*\\u0000${ref.messageIndex}\\u0000${ref.swipeId}`);
+                if (Number.isInteger(ref.swipeId) && deletedCutoff != null && recordSequence <= deletedCutoff) return true;
+
+                const selectedKey = `${scope}\\u0000${ref.messageIndex}`;
+                const activeCutoffs = selectedSwipeCutoffs.get(selectedKey) ?? selectedSwipeCutoffs.get(`*\\u0000${ref.messageIndex}`);
+                if (Number.isInteger(ref.swipeId) && activeCutoffs) {
+                    for (const [activeSwipeId, cutoff] of activeCutoffs) {
+                        if (ref.swipeId !== activeSwipeId && recordSequence <= cutoff) return true;
+                    }
+                }
+            }
+            return false;
+        });
+        if (directlyAffected) invalidated.add(record.recordId);
     }
 
     // Build reverse provenance once, then walk outward from invalidated
