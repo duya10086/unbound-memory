@@ -1,0 +1,1 @@
+Temporary CI trigger for reduced panel rerenders and no-op capture short-circuit. Do not merge.
