@@ -68,3 +68,16 @@ test('an event superseded by a different record type leaves the world-event proj
     };
     assert.deepEqual(projectWorldEvents([old, replacement]), []);
 });
+
+test('marks an event dependency as superseded without rewriting its historical target', () => {
+    const result = projectWorldEvents([
+        event({ recordId: 'cause-old', logicalId: 'cause-logical', proposition: '旧版起因', seq: 1 }),
+        event({ recordId: 'cause-new', logicalId: 'cause-logical', proposition: '修订后的起因', seq: 2 }),
+        event({ recordId: 'effect', logicalId: 'effect', sourceRefs: [{ recordId: 'cause-old', role: 'caused_by' }], seq: 3 }),
+    ]);
+    const link = result.find(item => item.recordId === 'effect').links[0];
+    assert.equal(link.resolved, true);
+    assert.equal(link.superseded, true);
+    assert.equal(link.latestRecordId, 'cause-new');
+    assert.equal(link.proposition, '旧版起因');
+});
