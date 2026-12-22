@@ -219,3 +219,26 @@ test('a relationship or knowledge record superseded by another type leaves its s
     assert.deepEqual(projectCharacterRelations(records), []);
     assert.deepEqual(projectCharacterKnowledge(records), []);
 });
+
+test('marks historical evidence and goal links when their exact source was superseded', () => {
+    const relations = projectCharacterRelations([
+        { recordType: 'event', recordId: 'event-old', logicalId: 'event-logical', proposition: '旧版事件描述', visibility: 'reader_known', seq: 1 },
+        { recordType: 'event', recordId: 'event-new', logicalId: 'event-logical', proposition: '修订后的事件描述', visibility: 'reader_known', seq: 2 },
+        relation({ sourceRefs: [{ recordId: 'event-old', role: 'evidence' }], seq: 3 }),
+    ]);
+    assert.equal(relations[0].evidence[0].resolved, true);
+    assert.equal(relations[0].evidence[0].superseded, true);
+    assert.equal(relations[0].evidence[0].latestRecordId, 'event-new');
+    assert.equal(relations[0].evidence[0].proposition, '旧版事件描述');
+
+    const goals = projectCharacterGoals([
+        { recordType: 'goal', recordId: 'goal-old', logicalId: 'goal-logical', subjectId: '苏', proposition: '旧目标', goalStatus: 'active', visibility: 'author_only', seq: 1 },
+        { recordType: 'goal', recordId: 'goal-new', logicalId: 'goal-logical', subjectId: '苏', proposition: '修订目标', goalStatus: 'blocked', visibility: 'author_only', seq: 2 },
+        { recordType: 'goal', recordId: 'goal-owner', logicalId: 'goal-owner', subjectId: '林', proposition: '保护密信', goalStatus: 'active', visibility: 'author_only', seq: 3, sourceRefs: [{ recordId: 'goal-old', role: 'depends_on' }] },
+    ]);
+    const link = goals.find(character => character.characterId === '林').goals[0].links[0];
+    assert.equal(link.resolved, true);
+    assert.equal(link.superseded, true);
+    assert.equal(link.latestRecordId, 'goal-new');
+    assert.equal(link.goalStatus, 'active');
+});
