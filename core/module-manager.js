@@ -49,12 +49,24 @@ export function createModuleManager({ onError = console.error } = {}) {
         return results;
     }
 
+    async function stop(id, context) {
+        const module = modules.get(id);
+        if (!module) throw new Error(`Unknown module: ${id}`);
+        if (!started.has(id)) return;
+        try {
+            await module.stop(context);
+        } catch (error) {
+            onError(`[Unbound Toolbox] module "${id}" failed to stop`, error);
+            throw error;
+        } finally {
+            started.delete(id);
+        }
+    }
+
     async function stopAll(context) {
         for (const id of [...started].reverse()) {
-            const module = modules.get(id);
-            try { await module.stop(context); }
-            catch (error) { onError(`[Unbound Toolbox] module "${id}" failed to stop`, error); }
-            started.delete(id);
+            try { await stop(id, context); }
+            catch {}
         }
     }
 
@@ -69,5 +81,5 @@ export function createModuleManager({ onError = console.error } = {}) {
         }));
     }
 
-    return { register, start, startAll, stopAll, list, get: id => modules.get(id) ?? null };
+    return { register, start, stop, startAll, stopAll, list, get: id => modules.get(id) ?? null };
 }
