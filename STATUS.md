@@ -13,6 +13,7 @@ Current version: **0.4.0-beta**
 - GitHub resource center is mounted in the main panel. It supports catalog browsing, search, type filtering, downloads, SHA-256 verification, and personal-resource uploads.
 - Platform adapter registry exists, and the SillyTavern 1.19.1 adapter exposes native character-card and preset import operations.
 - Preset and character-card JSON/PNG parsers exist and preserve source fields.
+- Specialized prompt projections now resolve only explicit provenance targets from a cached branch-visible record index. Historical knowledge transfers and evidence can retain their exact source plus later revision/retraction markers even when the source is outside top-K retrieval; invalidated sources and their retraction markers remain excluded. Generic retrieval stays bounded to the original top-K result.
 - Chat-source changes now create explicit pending reviews. Before prompt injection, the plugin scans branch-visible provenance only while such a review is unresolved, withholds records sourced at or after an edited message, and recursively withholds records that explicitly depend on them. The separately injected live-state projection uses the same filter. SillyTavern 1.19.1 event payloads are handled by event type: committed edits use the emitted message index; message deletion is treated as unknown-index because the host emits the post-deletion chat length, so chat-sourced records are conservatively withheld; swipe selection invalidates only records from non-active swipes at that message; swipe deletion invalidates only the exact deleted message/swipe branch. MESSAGE_UPDATED is not used as a source-change trigger because the host also emits it when editing is cancelled. Persisted records and historical knowledge-transfer records are not deleted or rewritten.
 
 ## Important boundaries
@@ -76,3 +77,14 @@ Current version: **0.4.0-beta**
 - Orphaned memory increments are restored only if the exact current message content hash and swipe identity still match the captured source; missing or changed source metadata fails closed.
 
 - Orphan restoration source-identity checks passed in GitHub Actions via validation-only PR #28 on commit af7403127b2ef1b517853d8c32a8b0480bb2e607; `npm test` and `npm run check` both succeeded.
+
+
+## Latest projection audit (2026-12-22)
+
+- The prompt path previously passed only top-K retrieved records into specialized relationship/knowledge/event projections. This could omit an explicitly referenced source record or its later retraction marker, even though the specialized projection functions themselves handled those records correctly when supplied.
+- Added branch-visible provenance expansion for explicit `sourceRefs.recordId` links. The expansion includes the exact referenced record and all visible revisions sharing its logical ID, so cross-type supersession and later retraction remain visible to projection logic.
+- Generic retrieval remains bounded to the original retrieved set; only specialized projections receive linked context. Branch-visible lookup maps are cached by branch and journal revision rather than rebuilt on every prompt.
+- Source-invalidated records and retraction markers for invalidated sources are excluded from the expansion, preventing the projection path from bypassing permanent source invalidation.
+- Regression tests cover historical knowledge transfer after source retraction, cross-type revisions, irrelevant-record exclusion, branch-visible input isolation, and invalidation filtering.
+- Full stacked validation passed via validation-only PR #29, commit `c98976203c1cb0675d56ce00c4caf68dbf2aa05f`, workflow run `51006959132`: both `npm test` and `npm run check` succeeded. PR #29 is temporary and must not be merged.
+- The maintained implementation remains draft PR #24, not merged. Live SillyTavern 1.19.1 verification remains outstanding.
