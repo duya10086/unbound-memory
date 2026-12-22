@@ -49,7 +49,7 @@ Current version: **0.4.0-beta**
 
 - CI runs `npm test` and `npm run check`.
 - The latest previously confirmed workflow run for commit `5d4812c2d81afd4701a2e5173b2fd2765d8e3e1a` completed successfully.
-- The source-invalidation stack in draft PR #21 has not yet received a workflow run for its current head. Temporary validation PR #22 was closed without triggering a run; do not treat this change as CI-verified.
+- The source-invalidation stack in draft PR #21 and the permanent-invalidation follow-up have not yet received a workflow run for their current heads; do not treat these changes as CI-verified.
 - CI success is not equivalent to live host compatibility or user-data migration acceptance.
 
 ## AI 接口依赖政策
