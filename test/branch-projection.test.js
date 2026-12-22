@@ -178,3 +178,15 @@ test('operation ID lookup remains idempotent within a batch without rescanning t
     assert.ok(db.records['first-record']);
     assert.equal(db.records['duplicate-record'], undefined);
 });
+
+
+test('branch record view cache refreshes after journal appends', () => {
+    const db = createDatabase('chat-branch-view-cache');
+    assert.deepEqual(getBranchVisibleRecords(db, db.chatId), []);
+    const created = add(db, db.chatId, {
+        recordType: 'event', proposition: '缓存建立后新增的事件', visibility: 'reader_known',
+    });
+    const visible = getBranchVisibleRecords(db, db.chatId);
+    assert.equal(visible.length, 1);
+    assert.equal(visible[0].recordId, created.recordId);
+});
