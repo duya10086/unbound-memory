@@ -17,9 +17,9 @@ const state = (proposition, extra = {}) => ({
 
 test('branch state index does not absorb parent writes made after a child fork', () => {
     const db = createDatabase('chat-branch-a');
-    add(db, db.chatId, state('林开始信任苏'));
+    const original = add(db, db.chatId, state('林开始信任苏'));
     forkBranch(db, db.chatId, 'child', '子分支');
-    add(db, db.chatId, state('林决定暂时帮助苏'));
+    add(db, db.chatId, state('林决定暂时帮助苏', { supersedes: original.recordId }), 'supersede_record');
     db.activeBranchId = 'main';
     add(db, db.chatId, state('林决定远离苏', { logicalId: 'parent-only-state' }));
 
@@ -50,10 +50,10 @@ test('cross-type supersession on a child branch does not replace the parent stat
 
 test('rollback creates a branch with the exact active-lineage projection at its target sequence', () => {
     const db = createDatabase('chat-branch-c');
-    add(db, db.chatId, state('初始状态'));
+    const initial = add(db, db.chatId, state('初始状态'));
     const beforeForkSequence = db.sequence;
     forkBranch(db, db.chatId, 'child', '子分支');
-    add(db, db.chatId, state('子分支中的变化'));
+    add(db, db.chatId, state('子分支中的变化', { supersedes: initial.recordId }), 'supersede_record');
     const childTarget = db.sequence;
     rollbackTo(db, db.chatId, beforeForkSequence, '回到分支前');
     assert.deepEqual(getLiveState(db, db.chatId).map(x => x.proposition), ['初始状态']);
