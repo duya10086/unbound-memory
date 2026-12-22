@@ -882,7 +882,7 @@ function mountPanel() {
             <div class="ubt-hero-title">无界 · 创作工具箱</div>
             <div class="ubt-hero-subtitle">记忆、角色卡与预设，统一管理的创作工作台</div>
           </div>
-          <div class="ubt-version">BETA <span>0.3.0</span></div>
+          <div class="ubt-version">${CURRENT_VERSION}</div>
         </div>
         <div class="ubt-module-grid" aria-label="功能模块">
           <div class="ubt-module-tile ubt-module-active">
@@ -908,7 +908,7 @@ function mountPanel() {
           <div id="ubm-status" data-state="good"></div>
           <section class="ubm-update-section" aria-label="插件更新">
             <div class="ubm-update-heading">插件版本</div>
-            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.3.0-beta。通过 GitHub API 检查版本；更新包以 ZIP 方式下载。</div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：${CURRENT_VERSION}。通过 GitHub API 检查版本；更新包以 ZIP 方式下载。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
               <a id="ubm-install-update" href="#" target="_blank" rel="noopener" hidden>下载更新 ZIP</a>
