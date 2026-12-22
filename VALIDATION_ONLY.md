@@ -1,0 +1,1 @@
+Temporary CI trigger for prompt, source-change, and message capture session guards. Do not merge.
