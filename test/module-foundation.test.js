@@ -243,8 +243,9 @@ test('module manager coalesces concurrent starts for the same module', async () 
     });
     const first = manager.start('resource-center', {});
     const second = manager.start('resource-center', {});
-    assert.equal(startCalls, 1);
     assert.equal(manager.list()[0].starting, true);
+    await Promise.resolve();
+    assert.equal(startCalls, 1);
     releaseStart();
     await Promise.all([first, second]);
     assert.equal(manager.list()[0].started, true);
@@ -287,8 +288,9 @@ test('module manager coalesces concurrent stops for the same module', async () =
     await manager.start('resource-center', {});
     const first = manager.stop('resource-center', {});
     const second = manager.stop('resource-center', {});
-    assert.equal(stopCalls, 1);
     assert.equal(manager.list()[0].stopping, true);
+    await Promise.resolve();
+    assert.equal(stopCalls, 1);
     releaseStop();
     await Promise.all([first, second]);
     assert.equal(manager.list()[0].started, false);
