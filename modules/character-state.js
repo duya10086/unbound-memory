@@ -1,4 +1,5 @@
 const STATE_LAYERS = new Set(['stable', 'adaptive', 'context']);
+const currentProjectionCache = new WeakMap();
 
 function isExpired(record, now) {
     if (!record.expiresAt) return false;
@@ -13,6 +14,10 @@ function isExpired(record, now) {
 export function projectCharacterStates(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
+    if (options.currentProjection === true) {
+        const cached = currentProjectionCache.get(all);
+        if (cached && now < cached.validUntil) return cached.value;
+    }
     let currentRecords;
     let retracted;
     if (options.currentProjection === true) {
@@ -69,7 +74,7 @@ export function projectCharacterStates(records, options = {}) {
         });
     }
 
-    return [...characters.values()]
+    const projected = [...characters.values()]
         .map(character => {
             for (const layer of [...STATE_LAYERS, 'unclassified']) {
                 character[layer].sort((a, b) => a.seq - b.seq);
@@ -77,4 +82,17 @@ export function projectCharacterStates(records, options = {}) {
             return character;
         })
         .sort((a, b) => a.characterId.localeCompare(b.characterId, 'zh-CN'));
+
+    if (options.currentProjection === true) {
+        let validUntil = Infinity;
+        for (const record of currentRecords) {
+            if (!record?.expiresAt) continue;
+            const expiresAt = Date.parse(record.expiresAt);
+            if (Number.isFinite(expiresAt) && expiresAt > now && expiresAt < validUntil) {
+                validUntil = expiresAt;
+            }
+        }
+        currentProjectionCache.set(all, { value: projected, validUntil });
+    }
+    return projected;
 }
