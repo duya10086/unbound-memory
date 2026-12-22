@@ -209,16 +209,17 @@ export function rebuildStateIndex(db, chatId, branchId = db.activeBranchId) {
     const retracted = new Set(visibleRecords.filter(record => record.retracted && record.retracts).map(record => record.retracts));
     const latest = new Map();
     for (const record of visibleRecords) {
-        if (record.recordType !== 'state' || record.retracted) continue;
+        if (record.retracted) continue;
         const key = record.logicalId ?? record.recordId;
         if (!key) continue;
         const previous = latest.get(key);
         if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
     }
-    // Apply retractions after selecting the latest version. Otherwise retracting
-    // the newest state can accidentally resurrect an older version.
+    // Resolve the latest logical version across all record types before selecting
+    // states. A state superseded by an event/relation/etc. must leave the index.
+    // Apply retractions after version selection to avoid reviving older states.
     db.stateIndex = Object.fromEntries([...latest.entries()]
-        .filter(([, record]) => !retracted.has(record.recordId))
+        .filter(([, record]) => record.recordType === 'state' && !retracted.has(record.recordId))
         .map(([key, value]) => [key, clone(value)]));
     db.stateIndexBranchId = branchId;
     return clone(db.stateIndex);
