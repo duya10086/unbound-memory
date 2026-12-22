@@ -1,6 +1,6 @@
 import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getBranchVisibleRecords, getBranchVisiblePending, rebuildStateIndex, validateDatabaseForImport } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
-import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
+import { assertSnapshotStorageIdentity, makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
 import { searchChatMessages } from './modules/history-search.js';
 import { assertChatScope } from './core/session-guard.js';
@@ -170,6 +170,7 @@ async function reconstructGlobalSnapshot(snapshotId) {
         if (++hops > SNAPSHOT_CHECKPOINT_INTERVAL + 5) throw new Error('记忆继承快照链过长或缺少检查点');
         const node = await readGlobalSnapshot(cursor);
         if (!node) throw new Error(`继承快照不存在：${cursor}`);
+        assertSnapshotStorageIdentity(node, cursor);
         chain.push(node);
         if (node.kind === 'base') break;
         if (node.kind !== 'delta' || !node.parentSnapshotId) throw new Error('继承快照链格式错误');
