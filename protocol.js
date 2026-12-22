@@ -51,7 +51,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
     const provenanceIndex = options.provenanceIndex ?? createProvenanceIndex(records);
     const projectionOptions = { now: options.now, provenanceIndex };
     const projectedStates = options.liveState?.length
-        ? projectCharacterStates(options.liveState, { now: options.now })
+        ? projectCharacterStates(options.liveState, { now: options.now, currentProjection: options.liveStateIsCurrentProjection === true })
         : [];
     const relations = projectCharacterRelations(records, projectionOptions);
     const knowledgeByCharacter = projectCharacterKnowledge(records, projectionOptions);
