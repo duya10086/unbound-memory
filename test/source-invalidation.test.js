@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectInvalidatedRecordIds, withoutInvalidatedRecords } from '../modules/source-invalidation.js';
+import { createDatabase, applyOperations, forkBranch, getBranchVisibleRecords } from '../memory-core.js';
 
 const record = (recordId, sourceRefs = []) => ({ recordId, sourceRefs });
 
@@ -57,4 +58,24 @@ test('ignores source references explicitly belonging to another chat', () => {
         { status: 'needs_review', invalidatesSources: true, messageIndex: 6 },
     ], { chatId: 'chat-a' });
     assert.deepEqual([...invalidated].sort(), ['legacy-ref', 'same-chat']);
+});
+
+test('branch-visible dependency scan excludes records created only on sibling branches', () => {
+    const db = createDatabase('chat-a');
+    const first = applyOperations(db, 'chat-a', [{
+        op: 'add_record',
+        data: { recordType: 'knowledge', proposition: '父分支来源', visibility: 'character_scoped', subjectId: 'A', sourceRefs: [{ chatId: 'chat-a', messageIndex: 3 }] },
+    }]);
+    const sourceId = first[0].recordId;
+    forkBranch(db, 'chat-a', 'child-a', '子分支 A');
+    applyOperations(db, 'chat-a', [{
+        op: 'add_record',
+        data: { recordType: 'knowledge', proposition: '子分支依赖', visibility: 'character_scoped', subjectId: 'B', sourceRefs: [{ recordId: sourceId }] },
+    }]);
+    db.activeBranchId = 'main';
+    const mainRecords = getBranchVisibleRecords(db, 'chat-a', 'main');
+    assert.equal(mainRecords.length, 1);
+    assert.equal(mainRecords[0].proposition, '父分支来源');
+    const childRecords = getBranchVisibleRecords(db, 'chat-a', 'child-a');
+    assert.equal(childRecords.length, 2);
 });
