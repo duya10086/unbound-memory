@@ -1,0 +1,1 @@
+Temporary CI trigger for journal-indexed delta record selection. Do not merge.
