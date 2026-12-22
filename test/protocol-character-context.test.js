@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMemoryInjection } from '../protocol.js';
+import { buildProjectionContextRecords } from '../modules/projection-context.js';
 
 test('injects directional relationships and knowledge under the correct character', () => {
     const injection = buildMemoryInjection([
@@ -274,7 +275,6 @@ test('omits empty state and generic retrieval sections when all records are alre
 });
 
 test('preserves a historical knowledge transfer when its source was later retracted', () => {
-    const { buildProjectionContextRecords } = await import('../modules/projection-context.js');
     const recipient = {
         recordType: 'knowledge', recordId: 'recipient-1', logicalId: 'recipient-1',
         subjectId: '林', objectId: '北境经历',
