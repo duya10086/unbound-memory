@@ -332,9 +332,13 @@ export function applyOperations(db, chatId, operations, context = {}) {
             results.push({ ok: false, error: error.message, operation: op.op });
         }
     }
-    for (const [logicalId, record] of stateIndexChanges) {
-        if (record) db.stateIndex[logicalId] = clone(record);
-        else delete db.stateIndex[logicalId];
+    if (stateIndexChanges.size) {
+        const nextStateIndex = { ...(db.stateIndex ?? {}) };
+        for (const [logicalId, record] of stateIndexChanges) {
+            if (record) nextStateIndex[logicalId] = clone(record);
+            else delete nextStateIndex[logicalId];
+        }
+        db.stateIndex = nextStateIndex;
     }
     db.stateIndexBranchId = branchId;
     return results;
