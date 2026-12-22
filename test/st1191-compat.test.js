@@ -57,3 +57,13 @@ test('management panel displays the same version used by the manifest and update
     assert.match(entry, /ubt-version">\$\{CURRENT_VERSION\}/);
     assert.match(entry, /当前版本：\$\{CURRENT_VERSION\}/);
 });
+
+
+test('main entrypoint manages memory and resource center through independent module lifecycles', () => {
+    assert.match(entry, /import \{ createModuleManager \} from '\.\/core\/module-manager\.js'/);
+    assert.match(entry, /id: 'memory-engine'/);
+    assert.match(entry, /id: 'resource-center'/);
+    assert.match(entry, /moduleManager\.startAll/);
+    assert.match(entry, /moduleManager\.stopAll/);
+    assert.doesNotMatch(entry, /try \{ mountLibraryCenter\(/);
+});
