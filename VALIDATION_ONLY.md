@@ -1,1 +1,1 @@
-Temporary CI trigger for current-state projection fast path; do not merge this file (rerun after reopening validation PR).
+Temporary CI trigger for cached live-state values view and all pending/state projection optimizations. Do not merge this file.
