@@ -1429,6 +1429,7 @@ function refreshModuleTiles() {
         const state = tile.querySelector('.ubt-module-state');
         if (state) {
             state.textContent = module.started ? '运行中' : '未启动';
+            state.classList.remove('ubt-state-planned');
             state.classList.toggle('ubt-state-building', !module.started);
         }
     }
