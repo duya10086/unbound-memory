@@ -440,3 +440,12 @@ Current version: **0.4.0-beta**
 - Added tests for invalid/valid files, size/type checks, successful registration, catalog conflicts, safe rollback, uncertain commit outcomes, and lost responses.
 - Full stacked CI passed via temporary validation-only PR #77, workflow run `51120870609`: 206 tests passed, 0 failed; `npm run check` succeeded. PR #77 is closed and must not be merged.
 - GitHub token remains runtime-only; no token is written to extension settings or localStorage.
+
+## Upload and native-import failure coverage (2026-12-23)
+
+- Resource upload validation now runs before any remote write; catalog validation and ID collision checks run before file upload. A catalog write failure triggers a fresh catalog read before any rollback attempt. An already-committed catalog entry is treated as success; an absent entry triggers deletion of the just-uploaded file by SHA; an uncertain outcome is never blindly deleted.
+- Added tests for valid/invalid preset and character files, PNG signature, type/size/extension restrictions, catalog commit success, conflict rollback, uncertain outcomes, and lost catalog responses.
+- Expanded SillyTavern adapter tests for character HTTP/host failures, preset malformed JSON, missing runtime headers, HTTP errors, and malformed success responses.
+- Module tile status styling now removes the stale planned-state class after a registered module starts.
+- Full stacked CI passed via temporary validation-only PR #79, workflow run `51121490092`: 210 tests passed, 0 failed; `npm run check` succeeded. PR #79 is closed and must not be merged.
+- Upload and catalog writes remain two separate GitHub commits, not a single atomic Git commit; rollback is best-effort and reports manual cleanup when it cannot safely complete.
