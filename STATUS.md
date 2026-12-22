@@ -18,8 +18,8 @@ Current version: **0.4.0-beta**
 
 ## Important boundaries
 
-- `core/module-manager.js` is integrated into the main entrypoint for the memory engine's event lifecycle and GitHub resource center. Preset/character parsers and adapters are not yet independent lifecycle modules; persisted user-facing per-module enable/disable settings are not implemented.
-- The resource center mounts through the module lifecycle manager. Its startup failure is isolated from the memory engine; persisted enable/disable preferences remain pending.
+- `core/module-manager.js` is integrated into the main entrypoint. The memory engine and GitHub resource center are separate lifecycle modules with persisted, independent enable/disable controls. Preset/character parsers and adapters are not yet independent lifecycle modules.
+- Disabling the memory engine unbinds automatic capture/injection events and hides its workspace; re-enabling reloads the currently active chat before showing the workspace. The resource center can be stopped/restarted independently.
 - The second host application has not yet been identified in this development context; no dedicated adapter has been claimed.
 - Preset import depends on the current SillyTavern API type and the host's native save endpoint. The supported API ID list still needs source-level confirmation and real-instance testing.
 - Native character-card and preset imports have automated contract tests, but have not yet passed live installation testing in the user's SillyTavern 1.19.1 instance.
@@ -43,7 +43,7 @@ Completed in the current draft stack:
 1. Main-entrypoint and storage lifecycle source audit, including async chat-scope guards.
 2. Module manager integration for the memory engine and resource center, with startup failure isolation and reverse-order shutdown.
 3. Resource upload content validation, catalog preflight, safe rollback attempts, repository URL normalization, and native import failure tests.
-4. README and STATUS reconciled with current implementation boundaries.
+4. README and STATUS reconciled with current implementation boundaries, including persisted module toggles.
 
 Deferred until the user can run the final host test:
 5. SillyTavern 1.19.1 install/import acceptance.
@@ -453,3 +453,12 @@ Deferred until the user can run the final host test:
 - Module tile status styling now removes the stale planned-state class after a registered module starts.
 - Full stacked CI passed via temporary validation-only PR #79, workflow run `51121490092`: 210 tests passed, 0 failed; `npm run check` succeeded. PR #79 is closed and must not be merged.
 - Upload and catalog writes remain two separate GitHub commits, not a single atomic Git commit; rollback is best-effort and reports manual cleanup when it cannot safely complete.
+
+## Persisted independent module toggles (2026-12-23)
+
+- Added per-module enablement settings under the existing extension settings object for `memory-engine` and `resource-center`; legacy settings without a `modules` object inherit both defaults as enabled.
+- The management tiles now expose independent enable/disable controls. Disabling the memory engine unbinds Chat Completion and source-change listeners and hides its workspace; re-enabling rebinds events and reloads the currently active chat so a chat switch during the disabled period cannot leave stale session data active.
+- Disabling the resource center clears its container without affecting memory capture/injection; re-enabling mounts it again. Startup failures remain isolated, and a failed start can be retried from the tile.
+- Module manager now supports stopping a single module while leaving peers running. Added lifecycle, settings migration, UI wiring, and active-chat reload tests.
+- Full stacked CI passed via temporary validation-only PR #82, workflow run `51122763847`: 213 tests passed, 0 failed; `npm run check` succeeded. PR #82 is closed and must not be merged.
+- Module enablement is stored in SillyTavern extension settings only; it does not alter the IndexedDB memory database or make extra AI/API calls.
