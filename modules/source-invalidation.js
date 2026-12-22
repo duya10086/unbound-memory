@@ -131,3 +131,24 @@ export function withoutInvalidatedRecords(records, invalidatedRecordIds) {
     return (Array.isArray(records) ? records : []).filter(record =>
         !record?.recordId || !invalidated.has(record.recordId));
 }
+
+
+/**
+ * An orphaned memory increment may be restored only when both its exact swipe
+ * branch and the normalized message content still match the captured source.
+ * Missing hashes fail closed; an index alone is never sufficient provenance.
+ */
+export function matchesCurrentSource(options = {}) {
+    const {
+        expectedContentHash,
+        actualContentHash,
+        expectedSwipeId,
+        actualSwipeId,
+    } = options;
+    return typeof expectedContentHash === 'string'
+        && expectedContentHash.length > 0
+        && expectedContentHash === actualContentHash
+        && Number.isInteger(expectedSwipeId)
+        && Number.isInteger(actualSwipeId)
+        && expectedSwipeId === actualSwipeId;
+}
