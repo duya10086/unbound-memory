@@ -206,3 +206,5 @@ Current version: **0.4.0-beta**
 - CI for the latest-revision retraction implementation passed via validation-only PR #42, commit `25d33fab9539bd52fef0ea4e12a22650bfda5c66`, workflow run `51072955603`: `npm test` and `npm run check` both succeeded.
 - The additional fork-session snapshot integration test is running in temporary validation-only PR #43 (commit `aa6e38fd509898604868e1bdcec213f9c2c0b4b4`). Do not merge validation PRs.
 - Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
+
+- Full stacked CI for the fork-session snapshot integration test passed via temporary validation-only PR #43, commit `aa6e38fd509898604868e1bdcec213f9c2c0b4b4`, workflow run `51073066419`: `npm test` and `npm run check` both succeeded. PR #43 is now closed.
