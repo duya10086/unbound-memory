@@ -469,15 +469,19 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
             const failedOps = getFailedOrphanOperations(ops, results);
             const failures = results.map((result, index) => ({ ...result, operationData: result?.ok ? undefined : ops[index] })).filter(x => !x.ok);
             if (failures.length) {
-                db.pending.push({
-                    pendingId: `capture-failures:${messageIndex}:${swipeId}:${hash}`,
+                const pendingId = `capture-failures:${messageIndex}:${swipeId}:${hash}`;
+                const pendingItem = {
+                    pendingId,
                     reason: '部分记忆增量未通过校验；失败操作已保留在暂存区',
                     detail: failures,
                     messageIndex,
                     swipeId,
-                    createdAt: isoNow(),
+                    createdAt: db.pending.find(item => item.pendingId === pendingId)?.createdAt ?? isoNow(),
                     status: 'needs_review',
-                });
+                };
+                const existingPending = db.pending.find(item => item.pendingId === pendingId);
+                if (existingPending) Object.assign(existingPending, pendingItem);
+                else db.pending.push(pendingItem);
                 await saveOrphanedMemoryBlock(
                     messageIndex,
                     swipeId,
