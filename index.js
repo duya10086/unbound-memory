@@ -902,6 +902,7 @@ function mountPanel() {
           <div class="ubt-module-tile ubt-module-active" data-module-id="memory-engine">
             <div class="ubt-module-icon">◈</div><div class="ubt-module-name">记忆引擎</div>
             <div class="ubt-module-desc">会话记忆 · 检索 · 继承</div><span class="ubt-module-state">运行中</span>
+            <button type="button" class="ubt-module-toggle" data-module-toggle="memory-engine">停用</button>
           </div>
           <div class="ubt-module-tile">
             <div class="ubt-module-icon">▤</div><div class="ubt-module-name">预设管理</div>
@@ -914,6 +915,7 @@ function mountPanel() {
           <div class="ubt-module-tile" data-module-id="resource-center">
             <div class="ubt-module-icon">⌘</div><div class="ubt-module-name">GitHub 资源中心</div>
             <div class="ubt-module-desc">正式版与个人修改版分离</div><span class="ubt-module-state ubt-state-planned">待接入</span>
+            <button type="button" class="ubt-module-toggle" data-module-toggle="resource-center">停用</button>
           </div>
         </div>
         <section id="ubt-library-center" class="ubt-library-center"></section>
@@ -958,6 +960,9 @@ function mountPanel() {
     panel = root.querySelector('#ubm-panel');
     root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
     root.querySelector('#ubm-check-updates').addEventListener('click', checkForUpdates);
+    for (const button of root.querySelectorAll('[data-module-toggle]')) {
+        button.addEventListener('click', () => { void toggleModule(button.dataset.moduleToggle, button); });
+    }
     
     root.querySelector('#ubm-search').addEventListener('input', renderRecords);
     root.querySelector('#ubm-toggle-inject').addEventListener('click', async () => { settings.autoInject = !settings.autoInject; await saveSettings(); updatePanel(); });
@@ -1432,9 +1437,55 @@ moduleManager.register({
     },
 });
 
+async function toggleModule(moduleId, button) {
+    const wasEnabled = settings.modules?.[moduleId] !== false;
+    const nextEnabled = !wasEnabled;
+    const context = { root: document.getElementById('ubm-extension-root') };
+    button.disabled = true;
+    settings.modules ??= {};
+    settings.modules[moduleId] = nextEnabled;
+    try {
+        await saveSettings();
+        if (nextEnabled) await moduleManager.start(moduleId, context);
+        else await moduleManager.stop(moduleId, context);
+        refreshModuleTiles();
+        if (moduleId === 'memory-engine') {
+            lastStatus = nextEnabled ? '记忆引擎已启用' : '记忆引擎已停用；自动记录与注入已停止';
+            if (!panel.hidden) setStatus(lastStatus);
+        }
+    } catch (error) {
+        settings.modules[moduleId] = wasEnabled;
+        await saveSettings();
+        refreshModuleTiles();
+        console.error('[Unbound Toolbox] module toggle failed', moduleId, error);
+        if (moduleId === 'memory-engine' && !panel.hidden) setStatus('模块切换失败：' + error.message, false);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function startEnabledModules(root) {
+    const results = [];
+    for (const module of moduleManager.list()) {
+        if (settings.modules?.[module.id] === false) {
+            results.push({ id: module.id, ok: true, skipped: true });
+            continue;
+        }
+        try {
+            await moduleManager.start(module.id, { root });
+            results.push({ id: module.id, ok: true });
+        } catch (error) {
+            results.push({ id: module.id, ok: false, error });
+        }
+    }
+    return results;
+}
+
 function refreshModuleTiles() {
     if (!panel) return;
     const modules = new Map(moduleManager.list().map(module => [module.id, module]));
+    const memoryModule = modules.get('memory-engine');
+    if (memoryModule) panel.hidden = !memoryModule.started;
     for (const tile of panel.closest('#ubm-extension-root')?.querySelectorAll('[data-module-id]') ?? []) {
         const module = modules.get(tile.dataset.moduleId);
         if (!module) continue;
@@ -1445,6 +1496,8 @@ function refreshModuleTiles() {
             state.classList.remove('ubt-state-planned');
             state.classList.toggle('ubt-state-building', !module.started);
         }
+        const toggle = tile.querySelector('[data-module-toggle]');
+        if (toggle) toggle.textContent = module.started ? '停用' : '启用';
     }
 }
 
@@ -1457,9 +1510,9 @@ export async function activate() {
     host = { api: { chat: { current: { handle: getLegacyHandle } }, extension: { store: getGlobalStore() } } };
     await loadSettings();
     mountPanel();
-    const moduleResults = await moduleManager.startAll({
-        root: document.getElementById('ubm-extension-root'),
-    });
+    const moduleResults = await startEnabledModules(
+        document.getElementById('ubm-extension-root'),
+    );
     refreshModuleTiles();
     const failedModules = moduleResults.filter(result => !result.ok);
     if (failedModules.length) {
