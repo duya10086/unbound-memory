@@ -18,6 +18,12 @@ function isMonotonicSequenceArray(array, length) {
         sequenceArrayCache.set(array, { invalid: true, valid: false, checkedLength: length });
         return false;
     }
+    if (cached?.checkedLength > 0
+        && (array[cached.checkedLength - 1] !== cached.lastEntry
+            || array[cached.checkedLength - 1]?.seq !== cached.lastSequence)) {
+        sequenceArrayCache.set(array, { invalid: true, valid: false, checkedLength: length });
+        return false;
+    }
     let previous = cached?.lastSequence ?? 0;
     let start = cached?.checkedLength ?? 0;
     if (!cached) {
@@ -36,6 +42,7 @@ function isMonotonicSequenceArray(array, length) {
         valid: true,
         checkedLength: length,
         lastSequence: previous,
+        lastEntry: length > 0 ? array[length - 1] : null,
     });
     return true;
 }
