@@ -97,3 +97,16 @@ Current version: **0.4.0-beta**
 - Added a regression test proving that a cross-type add cannot leave a stale state in `getLiveState()`.
 - Full stacked validation passed via validation-only PR #30, commit `52d1d6c1258134fa087b39926419d5c99acf56dc`, workflow run `51009880228`: both `npm test` and `npm run check` succeeded. PR #30 is temporary and must not be merged.
 - No merge to main. Live SillyTavern 1.19.1 verification remains outstanding.
+
+
+## Snapshot and import integrity audit (2026-12-22)
+
+- Snapshot replay now validates unique snapshot IDs, exact parent-pointer linkage, consistent chat identity across a delta chain, monotonic sequence boundaries, optional declared parent sequence, append-entry ranges, record ownership for delta upserts, and base-snapshot metadata consistency. Invalid or incomplete chains fail closed instead of being replayed into a potentially mixed database.
+- New delta snapshots persist their declared `parentSequence`. Legacy deltas without that field remain readable; their append boundaries are checked against the actual parent snapshot sequence.
+- Import now validates database identity, schema version, sequence, branch graph/cycle safety, active branch, record structure, and ledger/journal ranges before creating a child session. Inherited records may retain their original source chat ID; that is provenance, not a storage-owner mismatch.
+- Fixed an import lineage bug: imported databases now force a new full base checkpoint rather than appending to the destination chat's previous snapshot pointer. This prevents a delta from being replayed against an unrelated destination database.
+- File reading is asynchronous. Import now captures the target chat and handle before reading and rejects the operation if the active chat changes before the read completes.
+- Runtime caches are WeakMap-keyed by database object, so replacing the active database during import/load does not reuse token, source-invalidation, or branch-projection caches from the previous database object.
+- Added regression coverage for valid replay, broken parent pointers, cross-session chains, append sequence boundaries, declared parent sequence mismatch, valid session forks, branch cycles, and missing record source identity.
+- Full stacked CI passed via validation-only PR #31, commit `c43e28da3ca61a65a97658e6a1fdaeacbe1ccc1a`, workflow run `51034808718`: `npm test` and `npm run check` both succeeded. PR #31 is temporary and must not be merged.
+- Maintained implementation remains draft PR #24 and is not merged. Live SillyTavern 1.19.1 recovery/import testing remains outstanding.
