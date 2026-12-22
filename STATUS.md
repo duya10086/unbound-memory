@@ -410,3 +410,10 @@ Current version: **0.4.0-beta**
 - Raw-history search caches token frequencies and lowercase clean text per message. Scoring sums cached frequencies for unique query terms, preserving repeated-token weights; phrase matching and snippet positioning reuse cached lowercase text. Editing the original message still invalidates the cache by source-text comparison.
 - Added repeated-token ranking regression coverage. Full stacked CI passed via temporary validation-only PR #73, workflow run `51118452293`: 195 tests passed, 0 failed; `npm run check` succeeded. PR #73 is closed and must not be merged.
 - No AI/API calls or persistent schema changes. These are local runtime optimizations; no live browser benchmark has been performed.
+
+## IndexedDB adapter retry resilience (2026-12-23)
+
+- A rejected IndexedDB open promise was previously cached for the entire page lifetime, making every later storage operation fail even if the original failure was transient.
+- The adapter now clears the cached open promise after failure so later operations can retry. Delete transactions also reject explicitly on abort, not only on request error.
+- Added adapter regression coverage. Full stacked CI passed via temporary validation-only PR #74, workflow run `51119205236`: 196 tests passed, 0 failed; `npm run check` succeeded. PR #74 is closed and must not be merged.
+- This changes no database name, object-store version, key format, or stored data.
