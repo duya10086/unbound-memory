@@ -247,3 +247,12 @@ Current version: **0.4.0-beta**
 - Tightened the source-invalidation cache signature to include the explicit `invalidatesSources` flag and the presence of legacy `eventArgsShape` arrays, preventing stale reuse if a pending marker is edited in place.
 - Full stacked CI passed via temporary validation-only PR #51, final commit `7eb65caedf782436f94c3739e2f77fa3ed81bc54`, workflow run `51096814563`: `npm test` and `npm run check` both succeeded. PR #51 is temporary and must not be merged.
 - Maintained implementation remains draft PR #24, unmerged. This is an algorithmic optimization; no real-world latency benchmark has yet been run. Live SillyTavern 1.19.1 runtime verification remains outstanding.
+
+
+## Bounded top-K retrieval audit (2026-12-22)
+
+- `retrieve()` previously scored all eligible records, materialized a ranked object for every match, sorted the entire result set, and then sliced to the requested top K.
+- Replaced the full sort with a bounded min-heap. The scan retains at most K candidates, keeps the same scoring formula and visibility/retraction rules, and uses original source order as the tie-breaker to preserve stable-sort behavior.
+- Complexity changes from O(R log R) sorting and O(R) ranked-result storage to O(R log K) selection and O(K) candidate storage, followed by an O(K log K) final sort. Tokenization cache and branch projection behavior are unchanged.
+- Added a regression test for equal-score stable ordering at topK=1 and topK=2. Full stacked CI passed via temporary validation-only PR #51, commit `15b6cfe91ef4ede3e3ae985c1de22b3bbeb547c8`, workflow run `51097197853`: `npm test` and `npm run check` both succeeded.
+- No real-world latency benchmark has been run. Maintained implementation remains draft PR #24, unmerged; live SillyTavern 1.19.1 runtime verification remains outstanding.
