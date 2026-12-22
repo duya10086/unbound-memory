@@ -1,0 +1,1 @@
+Temporary CI trigger for persisted module toggles, active-chat reload, and partial startup rollback. Do not merge.
