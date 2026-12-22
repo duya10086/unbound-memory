@@ -44,3 +44,10 @@ test('memory protocol is sanitized independently of Regex scripts', () => {
     assert.match(entry, /stripMemoryBlocksFromPrompt\(eventData\.chat\)/);
     assert.match(entry, /MESSAGE_RECEIVED/);
 });
+
+
+test('IndexedDB adapter resets a rejected open promise and handles delete aborts', () => {
+    assert.match(entry, /idbPromise = null/);
+    assert.match(entry, /request\.onerror = \(\) => reject\(request\.error/);
+    assert.match(entry, /tx\.onabort = \(\) => reject\(tx\.error \?\? new Error\('IndexedDB delete transaction aborted'\)\)/);
+});
