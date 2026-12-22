@@ -258,7 +258,7 @@ async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = nul
     if (!globalStore) throw new Error('缺少全局扩展存储，无法创建复制继承快照');
     const { snapshotId, parentSnapshotId, parentSequence, forceBase } = commitInfo;
     const snapshot = forceBase || !parentSnapshotId
-        ? makeBaseSnapshot(db, snapshotId, isoNow())
+        ? makeBaseSnapshot(db, snapshotId, isoNow(), { databaseIsDetached: true })
         : makeDeltaSnapshot(db, { snapshotId, parentSnapshotId, parentSequence, parentDepth: commitInfo.parentDepth ?? 0, createdAt: isoNow() }, sourceIndex);
     await globalStore.setJson({ namespace: STORE_NS, key: snapshotId, value: snapshot });
     await handle.metadata.setExtension({
