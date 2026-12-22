@@ -7,6 +7,7 @@ import {
     removePendingItem,
     getBranchVisiblePending,
     getBranchVisiblePendingView,
+    getPersistenceRevisions,
     forkBranch,
 } from '../memory-core.js';
 
@@ -84,4 +85,17 @@ test('public branch pending getter returns defensive copies', () => {
     const copy = getBranchVisiblePending(db, db.chatId, 'main');
     copy[0].status = 'resolved';
     assert.equal(db.pending[0].status, 'needs_review');
+});
+
+test('pending mutation revision advances only through supported writes', () => {
+    const db = createDatabase('pending-revision-test');
+    assert.deepEqual(getPersistenceRevisions(db), { branchRevision: 0, pendingRevision: 0 });
+    addPendingItem(db, { pendingId: 'p1', branchId: 'main', status: 'needs_review' });
+    assert.deepEqual(getPersistenceRevisions(db), { branchRevision: 0, pendingRevision: 1 });
+    assert.equal(updatePendingItem(db, 'missing', { status: 'resolved' }), null);
+    assert.deepEqual(getPersistenceRevisions(db), { branchRevision: 0, pendingRevision: 1 });
+    updatePendingItem(db, 'p1', { status: 'resolved' });
+    assert.deepEqual(getPersistenceRevisions(db), { branchRevision: 0, pendingRevision: 2 });
+    assert.equal(removePendingItem(db, 'p1'), true);
+    assert.deepEqual(getPersistenceRevisions(db), { branchRevision: 0, pendingRevision: 3 });
 });
