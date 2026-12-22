@@ -512,29 +512,67 @@ export function retrieve(db, chatId, query, options = {}) {
     const branchId = options.branchId ?? db.activeBranchId;
     const audience = options.audience ?? 'author';
     const povCharacterId = options.povCharacterId ?? null;
-    const topK = Math.max(1, Math.min(options.topK ?? 12, 100));
+    const requestedTopK = Number.isFinite(options.topK) ? Math.trunc(options.topK) : 12;
+    const topK = Math.max(1, Math.min(requestedTopK, 100));
     const terms = new Set(tokenize(query));
     const branchView = getBranchRecordView(db, chatId, branchId);
-    // Visibility and retraction are applied to the latest version, not before
-    // version selection, so hidden/retracted updates cannot reveal stale content.
-    const eligible = branchView.latestRecords.filter(record =>
-        !branchView.retracted.has(record.recordId)
-        && record.visibility !== 'system_only'
-        && !(audience !== 'author' && record.visibility === 'author_only')
-        && !(record.visibility === 'character_scoped' && audience !== 'author' && record.subjectId !== povCharacterId));
     const entityIds = options.entityIds ?? [];
     const recordTypes = options.recordTypes ?? [];
-    const ranked = eligible.map(record => {
+    // Keep only the best K candidates while scanning. A bounded min-heap avoids
+    // sorting and retaining every eligible record when the history is large.
+    // The original stable-sort tie behavior is preserved by the source order.
+    const heap = [];
+    const isWorse = (a, b) => a.score < b.score || (a.score === b.score && a.order > b.order);
+    const siftUp = index => {
+        while (index > 0) {
+            const parent = Math.floor((index - 1) / 2);
+            if (!isWorse(heap[index], heap[parent])) break;
+            [heap[index], heap[parent]] = [heap[parent], heap[index]];
+            index = parent;
+        }
+    };
+    const siftDown = index => {
+        while (true) {
+            const left = index * 2 + 1;
+            const right = left + 1;
+            let worst = index;
+            if (left < heap.length && isWorse(heap[left], heap[worst])) worst = left;
+            if (right < heap.length && isWorse(heap[right], heap[worst])) worst = right;
+            if (worst === index) break;
+            [heap[index], heap[worst]] = [heap[worst], heap[index]];
+            index = worst;
+        }
+    };
+
+    for (let order = 0; order < branchView.latestRecords.length; order++) {
+        const record = branchView.latestRecords[order];
+        // Visibility and retraction are applied to the latest version, not before
+        // version selection, so hidden/retracted updates cannot reveal stale content.
+        if (branchView.retracted.has(record.recordId)
+            || record.visibility === 'system_only'
+            || (audience !== 'author' && record.visibility === 'author_only')
+            || (record.visibility === 'character_scoped' && audience !== 'author' && record.subjectId !== povCharacterId)) continue;
+
         const haystack = getRecordTokens(record);
         const overlap = haystack.reduce((n, term) => n + (terms.has(term) ? 1 : 0), 0);
         const exactSubject = entityIds.includes(record.subjectId) || entityIds.includes(record.objectId) ? 4 : 0;
         const typeBoost = recordTypes.includes(record.recordType) ? 2 : 0;
         const recency = Math.max(0, 1 - (Date.now() - Date.parse(record.createdAt ?? now())) / (1000 * 60 * 60 * 24 * 30));
-        return { record, score: overlap + exactSubject + typeBoost + recency * 0.25 };
-    }).filter(x => x.score > 0 || terms.size === 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, topK);
-    return ranked.map(x => ({ ...x.record, retrievalScore: Number(x.score.toFixed(3)) }));
+        const score = overlap + exactSubject + typeBoost + recency * 0.25;
+        if (!(score > 0 || terms.size === 0)) continue;
+
+        const candidate = { record, score, order };
+        if (heap.length < topK) {
+            heap.push(candidate);
+            siftUp(heap.length - 1);
+        } else if (isWorse(heap[0], candidate)) {
+            heap[0] = candidate;
+            siftDown(0);
+        }
+    }
+
+    heap.sort((a, b) => b.score - a.score || a.order - b.order);
+    return heap.map(x => ({ ...x.record, retrievalScore: Number(x.score.toFixed(3)) }));
 }
 export function makeSnapshot(db, chatId, label = '手动快照') {
     assertSession(db, chatId);
