@@ -528,3 +528,25 @@ test('delta snapshots clone metadata subtrees by default and reuse detached save
     assert.equal(reused.pending, detached.pending);
     assert.equal(reused.parentSession, detached.parentSession);
 });
+
+test('delta snapshots omit unchanged branch and pending projections while replay inherits them', () => {
+    const db = createDatabase('delta-projection-omission');
+    db.pending.push({ pendingId: 'pending-before', branchId: 'main', status: 'needs_review' });
+    const base = makeBaseSnapshot(db, 'projection-base');
+    appendTurn(db, db.chatId, { role: 'user', content: 'one more turn' });
+
+    const delta = makeDeltaSnapshot(db, {
+        snapshotId: 'projection-delta',
+        parentSnapshotId: base.snapshotId,
+        parentSequence: base.sequence,
+        includeBranches: false,
+        includePending: false,
+    });
+    assert.equal(Object.hasOwn(delta, 'branches'), false);
+    assert.equal(Object.hasOwn(delta, 'pending'), false);
+
+    const restored = replaySnapshotChain([delta, base]);
+    assert.deepEqual(restored.branches, db.branches);
+    assert.deepEqual(restored.pending, db.pending);
+    assert.equal(restored.activeBranchId, db.activeBranchId);
+});
