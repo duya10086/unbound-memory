@@ -52,9 +52,9 @@ Deferred until the user can run the final host test:
 ## CI and validation
 
 - CI runs `npm test` and `npm run check`.
-- Latest full code validation: workflow run [51127488246](https://github.com/duya10086/unbound-memory/actions/runs/51127488246), 239 tests passed, 0 failed; `npm run check` succeeded.
-- Validation-only PR #100 was closed without merging. The maintained implementation remains draft PR #24.
-- The latest validation includes lifecycle generation guards, active event draining, independent module toggles, resource upload rollback tests, and cached prompt projection indexes.
+- Latest full code validation: workflow run [51128541757](https://github.com/duya10086/unbound-memory/actions/runs/51128541757), 249 tests passed, 0 failed; `npm run check` succeeded.
+- Validation-only PR #104 was closed without merging. The maintained implementation remains draft PR #24.
+- The latest validation includes lifecycle generation guards, active event draining, independent module toggles, coalesced module start/stop, resource upload rollback tests, and cached prompt projection indexes.
 - CI success is not equivalent to live host compatibility or user-data migration acceptance.
 
 ## AI 接口依赖政策
@@ -494,3 +494,11 @@ Deferred until the user can run the final host test:
 - Module toggles now roll back to their prior runtime state if stopping/starting or the associated save flush fails; stale toggle callbacks after deactivation are ignored.
 - Added lifecycle generation, task-drain, module rollback, and stale-callback tests. Full stacked CI passed via temporary validation-only PR #100, workflow run `51127488246`: 239 tests passed, 0 failed; `npm run check` succeeded. PR #100 is closed and must not be merged.
 - Pagehide persistence remains best-effort because the browser may terminate the page before asynchronous work finishes.
+
+## Concurrent module lifecycle coalescing (2026-12-23)
+
+- `createModuleManager` now coalesces concurrent starts/stops for the same module, makes stop wait for an in-flight start, and makes `stopAll` include modules that are still starting.
+- In-flight locks are registered before invoking module hooks, so synchronous throws cannot leave stale `starting`/`stopping` entries. Runtime module tiles expose starting/stopping states and disable conflicting toggles.
+- Added tests for concurrent start/stop coalescing, stop-during-start, stopAll during startup, and synchronous hook failures.
+- Full stacked CI passed via temporary validation-only PR #104, workflow run `51128541757`: 249 tests passed, 0 failed; `npm run check` succeeded. PR #104 is closed and must not be merged.
+- This only affects runtime lifecycle coordination; module settings and memory database formats are unchanged.
