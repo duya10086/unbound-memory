@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectInvalidatedRecordIds, hasSourceChangesPending, withoutInvalidatedRecords } from '../modules/source-invalidation.js';
+import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, withoutInvalidatedRecords } from '../modules/source-invalidation.js';
 import { createDatabase, applyOperations, forkBranch, getBranchVisibleRecords } from '../memory-core.js';
 
 const record = (recordId, sourceRefs = []) => ({ recordId, sourceRefs });
@@ -32,12 +32,16 @@ test('propagates invalidation through explicit record dependencies', () => {
     assert.deepEqual(withoutInvalidatedRecords(records, invalidated).map(item => item.recordId), ['unrelated']);
 });
 
-test('does not propagate a resolved source-change review', () => {
-    const records = [record('source', [{ chatId: 'chat-a', messageIndex: 4 }])];
-    const invalidated = collectInvalidatedRecordIds(records, [
-        { status: 'resolved', invalidatesSources: true, messageIndex: 4 },
-    ], { chatId: 'chat-a' });
-    assert.equal(invalidated.size, 0);
+test('resolving a review does not restore invalidated source records', () => {
+    const records = [
+        record('source', [{ chatId: 'chat-a', messageIndex: 4 }]),
+        record('dependent', [{ recordId: 'source' }]),
+    ];
+    const pending = [{ status: 'resolved', invalidatesSources: true, messageIndex: 4 }];
+    assert.equal(hasSourceInvalidations(pending), true);
+    assert.equal(isSourceInvalidation(pending[0]), true);
+    const invalidated = collectInvalidatedRecordIds(records, pending, { chatId: 'chat-a' });
+    assert.deepEqual([...invalidated].sort(), ['dependent', 'source']);
 });
 
 test('unknown event index withholds chat-sourced records but retains manual records', () => {
