@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentSource, withoutInvalidatedRecords } from '../modules/source-invalidation.js';
+import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentMessageSnapshot, matchesCurrentSource, withoutInvalidatedRecords } from '../modules/source-invalidation.js';
 import { createDatabase, applyOperations, forkBranch, getBranchVisibleRecords, getBranchVisiblePending } from '../memory-core.js';
 
 const record = (recordId, sourceRefs = [], seq = 0) => ({ recordId, sourceRefs, seq });
@@ -220,4 +220,25 @@ test('legacy MESSAGE_DELETED pending records do not mistake chat length for dele
         { status: 'needs_review', reason: '聊天记录发生message_deleted变化，相关记忆需要重新核对', messageIndex: 10, detail: { eventArgsShape: ['number'] } },
     ], { chatId: 'chat-a' });
     assert.deepEqual([...invalidated].sort(), ['early', 'late']);
+});
+
+
+test('async message processing requires the same chat, message object, swipe, and clean text', () => {
+    const message = { mes: '正文', swipe_id: 2 };
+    const snapshot = {
+        expectedChatId: 'chat-a',
+        actualChatId: 'chat-a',
+        expectedMessage: message,
+        actualMessage: message,
+        expectedSwipeId: 2,
+        actualSwipeId: 2,
+        expectedCleanText: '正文',
+        actualCleanText: '正文',
+    };
+    assert.equal(matchesCurrentMessageSnapshot(snapshot), true);
+    assert.equal(matchesCurrentMessageSnapshot({ ...snapshot, actualChatId: 'chat-b' }), false);
+    assert.equal(matchesCurrentMessageSnapshot({ ...snapshot, actualMessage: { ...message } }), false);
+    assert.equal(matchesCurrentMessageSnapshot({ ...snapshot, actualSwipeId: 1 }), false);
+    assert.equal(matchesCurrentMessageSnapshot({ ...snapshot, actualCleanText: '编辑后的正文' }), false);
+    assert.equal(matchesCurrentMessageSnapshot({ ...snapshot, expectedChatId: null, actualChatId: null }), false);
 });
