@@ -3,7 +3,7 @@
 // reaches the head of the serialized queue, so all mutations included in the
 // batch are captured together. Once a batch starts, later requests form a new
 // batch and cannot mutate the in-flight snapshot.
-export function createCoalescedSaveQueue({ cloneSnapshot, persistSnapshot }) {
+export function createCoalescedSaveQueue({ cloneSnapshot, persistSnapshot, getRevisionInfo = () => ({}) }) {
     if (typeof cloneSnapshot !== 'function' || typeof persistSnapshot !== 'function') {
         throw new TypeError('save queue requires cloneSnapshot and persistSnapshot functions');
     }
@@ -40,6 +40,7 @@ export function createCoalescedSaveQueue({ cloneSnapshot, persistSnapshot }) {
                     ledgerLength: db.ledger?.length ?? 0,
                     journal: db.journal,
                     journalLength: db.journal?.length ?? 0,
+                    ...getRevisionInfo(db),
                 };
                 return persistSnapshot({
                     handle,
