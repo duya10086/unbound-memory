@@ -1,0 +1,1 @@
+Temporary CI trigger for resource upload validation, safe rollback, and host import failure contracts. Do not merge.
