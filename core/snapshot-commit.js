@@ -8,6 +8,8 @@ export function createPendingSnapshotCommit({
     materializedSnapshotId = null,
     schemaVersion = null,
     parentSession = null,
+    branchRevision = 0,
+    pendingRevision = 0,
 }) {
     if (!isNonEmptyString(chatId) || !snapshot || !isNonEmptyString(snapshot.snapshotId)
         || snapshot.chatId !== chatId || !['base', 'delta'].includes(snapshot.kind)
@@ -32,6 +34,10 @@ export function createPendingSnapshotCommit({
             || snapshot.parentSequence !== expectedParentSequence))) {
         throw new TypeError('pending snapshot parent relationship is invalid');
     }
+    if (!Number.isSafeInteger(branchRevision) || branchRevision < 0
+        || !Number.isSafeInteger(pendingRevision) || pendingRevision < 0) {
+        throw new TypeError('snapshot projection revision is invalid');
+    }
     const database = snapshot.kind === 'base' ? snapshot.database : null;
     const lineage = {
         ownerChatId: chatId,
@@ -42,6 +48,8 @@ export function createPendingSnapshotCommit({
         schemaVersion: schemaVersion ?? database?.schemaVersion ?? null,
         parentSession: parentSession ?? snapshot.parentSession ?? database?.parentSession ?? null,
         materializedSnapshotId: materializedSnapshotId ?? null,
+        branchRevision,
+        pendingRevision,
     };
     return {
         kind: 'pending_snapshot_commit',
@@ -72,7 +80,9 @@ export function resolvePendingSnapshotCommit(marker, lineage, chatId) {
         || (marker.snapshotKind === 'base' && marker.lineage.snapshotDepth !== 0)
         || !isNonEmptyString(marker.lineage.branchId)
         || (marker.lineage.materializedSnapshotId != null
-            && !isNonEmptyString(marker.lineage.materializedSnapshotId))) {
+            && !isNonEmptyString(marker.lineage.materializedSnapshotId))
+        || !Number.isSafeInteger(marker.lineage.branchRevision) || marker.lineage.branchRevision < 0
+        || !Number.isSafeInteger(marker.lineage.pendingRevision) || marker.lineage.pendingRevision < 0) {
         throw new Error('待恢复的快照提交标记无效或会话归属不匹配');
     }
     const currentSnapshotId = lineage?.snapshotId ?? null;
