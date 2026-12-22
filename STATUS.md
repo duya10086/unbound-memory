@@ -269,3 +269,12 @@ Current version: **0.4.0-beta**
 - Cross-type replacement, stale-version retraction, same-batch add/retract, branch isolation, and existing state projection behaviors are covered. Proxy-based tests verify that a normal cross-type add no longer enumerates the full records object, and a state supersession performs only its required lifecycle scan rather than a second full state-index rebuild scan.
 - Full stacked CI passed via temporary validation-only PR #51, final run `51102893690`: `npm test` and `npm run check` both succeeded. Earlier failed validation attempts exposed a regression fixture issue and an existing object-identity contract; both were corrected and the final full run is green.
 - No live performance benchmark has been run. These are algorithmic and allocation reductions; actual speedup depends on history size and browser runtime. Live SillyTavern 1.19.1 verification remains outstanding.
+
+
+## Current character-state projection fast path (2026-12-22)
+
+- Added internal `getLiveStateView()` for prompt construction. It returns read-only references from the already-maintained state index; public `getLiveState()` continues returning defensive copies.
+- The prompt path filters invalidated state records from that read-only view without cloning every state record.
+- `projectCharacterStates()` now accepts an explicit `currentProjection` mode. Only the internal live-state-index path enables it; this skips rebuilding a latest-version map and retraction set that have already been resolved by the state index. General callers retain the original full-projection behavior.
+- Added equivalence and mutation-isolation tests. Full stacked CI passed in temporary validation PR #51, run `51103448886`: `npm test` and `npm run check` succeeded.
+- This removes redundant projection work and defensive-copy allocations on the prompt path; no runtime benchmark has been collected.
