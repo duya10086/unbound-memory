@@ -426,7 +426,9 @@ async function saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, con
 }
 
 async function onAssistantMessage(messageIndex, generationType = 'normal') {
-    const chatIdAtStart = activeChatId;
+    // Capture the host's stable identity even when the first response arrives
+    // before loadCurrentChat() has populated activeChatId.
+    const chatIdAtStart = currentStableChatId();
     const message = ctx.chat?.[messageIndex];
     if (!message) return;
 
