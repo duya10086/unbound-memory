@@ -5,7 +5,7 @@ import { mountLibraryCenter } from './modules/library-center.js';
 import { searchChatMessages } from './modules/history-search.js';
 import { assertChatScope } from './core/session-guard.js';
 import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentMessageSnapshot, matchesCurrentSource, withoutInvalidatedRecords } from './modules/source-invalidation.js';
-import { buildProjectionContextRecords, createProjectionContextIndex } from './modules/projection-context.js';
+import { buildProjectionContextRecords, createProjectionContextIndex, getCachedProjectionProvenanceIndex } from './modules/projection-context.js';
 import { createOrphanKey, getFailedOrphanOperations, prepareOrphanOperations } from './modules/orphan-recovery.js';
 import { createCoalescedSaveQueue } from './core/save-coordinator.js';
 import { createModuleManager } from './core/module-manager.js';
@@ -661,6 +661,7 @@ async function onPromptReady(eventData) {
         branchProjectionIndex,
         invalidatedRecordIds,
     );
+    const provenanceIndex = getCachedProjectionProvenanceIndex(branchProjectionIndex, invalidatedRecordIds);
     let historyHits = [];
     const searchHandle = targetHandle;
     if (query.trim().length >= 2 && typeof searchHandle?.searchMessages === 'function') {
@@ -679,7 +680,7 @@ async function onPromptReady(eventData) {
     if (activeChatId !== targetChatId || currentStableChatId() !== targetChatId
         || activeHandle !== targetHandle) return;
     const liveState = withoutInvalidatedRecords(getLiveStateView(db, targetChatId, db.activeBranchId), invalidatedRecordIds);
-    const injection = buildMemoryInjection(projectionRecords, branchPending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState, genericRecords: records, liveStateIsCurrentProjection: true });
+    const injection = buildMemoryInjection(projectionRecords, branchPending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState, genericRecords: records, liveStateIsCurrentProjection: true, provenanceIndex });
     const marker = '[UNBOUND MEMORY SYSTEM v1]';
     if (eventData.chat.some(item => typeof item?.content === 'string' && item.content.includes(marker))) return;
     const systemMessage = { role: 'system', content: injection };
