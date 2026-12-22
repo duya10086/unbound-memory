@@ -502,3 +502,20 @@ Deferred until the user can run the final host test:
 - Added tests for concurrent start/stop coalescing, stop-during-start, stopAll during startup, and synchronous hook failures.
 - Full stacked CI passed via temporary validation-only PR #104, workflow run `51128541757`: 249 tests passed, 0 failed; `npm run check` succeeded. PR #104 is closed and must not be merged.
 - This only affects runtime lifecycle coordination; module settings and memory database formats are unchanged.
+
+## WAL-backed incremental materialization and crash recovery (2026-12-23)
+
+- Delta saves no longer rewrite the full materialized database on every save. A delta snapshot and its per-chat pending-commit marker are written atomically in one IndexedDB readwrite transaction; strict transaction durability is requested where supported, with a compatibility fallback.
+- The snapshot is published to SillyTavern chat metadata only after the IndexedDB transaction completes. On restart or before a later save, the pending marker is validated against chat identity, expected parent snapshot ID and sequence, snapshot kind/depth, and reconstructed database identity before metadata is advanced. Conflicting or missing chains fail closed and retain the marker.
+- A failed delta commit attempts the previous full-database materialization fallback. Base checkpoints still write the full database. After a delta commit, the loader detects stale materialization by snapshot ID as well as sequence, including same-sequence pending-review and branch changes, then reconstructs and refreshes the materialized database.
+- Existing metadata without a `materializedSnapshotId` remains compatible and uses the legacy sequence check. The WAL and revision metadata are optional extension/store keys; no IndexedDB object-store version or memory database schema migration was introduced.
+- Added fault-order, WAL promotion, stale-marker, parent-sequence, missing-snapshot, and same-sequence reconstruction tests. Full stacked CI passed via temporary validation-only PR #98, workflow run `51127010762`: 238 tests passed, 0 failed; `npm run check` succeeded. PR #98 is closed and must not be merged.
+
+## Revision-aware delta projections and shallow save snapshots (2026-12-23)
+
+- Runtime-only branch and pending revisions now track all supported mutations. Delta snapshots omit the `branches` and `pending` replacement projections when those values have not changed; replay inherits the previous snapshot's values. Legacy deltas that include both fields remain unchanged.
+- Save batches capture the revisions alongside the immutable source arrays. The WAL metadata preserves the revisions needed to continue correctly after a failed save in the same runtime; after reload, revisions are reset against the restored database state.
+- Added `cloneDatabaseForPersistence`: it detaches mutable containers, branch metadata, pending-review objects, parent-session metadata, and unknown extension fields while sharing append-only record, ledger, and journal nodes. Audited current writers: committed records/ledger/journal entries are replaced or appended, not mutated in place. The general-purpose deep clone remains available for other paths.
+- Branch switching now goes through `switchActiveBranch`, ensuring branch revisions advance consistently. Tests cover revision increments, omitted delta projections and replay, and isolation of the shallow detached snapshot from later live database mutations.
+- Full stacked CI passed via temporary validation-only PR #103, workflow run `51128575890`: 249 tests passed, 0 failed; `npm run check` succeeded. PR #103 is closed and must not be merged.
+- These are algorithmic and allocation reductions; no live browser benchmark or SillyTavern runtime test has been run.
