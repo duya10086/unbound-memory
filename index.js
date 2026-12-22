@@ -8,11 +8,13 @@ import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidati
 import { buildProjectionContextRecords, createProjectionContextIndex, getCachedProjectionProvenanceIndex } from './modules/projection-context.js';
 import { createOrphanKey, getFailedOrphanOperations, prepareOrphanOperations } from './modules/orphan-recovery.js';
 import { createCoalescedSaveQueue } from './core/save-coordinator.js';
+import { commitSnapshotWithRecovery, createPendingSnapshotCommit, needsSnapshotReconstruction, resolvePendingSnapshotCommit } from './core/snapshot-commit.js';
 import { createModuleManager } from './core/module-manager.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
+const PENDING_COMMIT_KEY = 'pending-snapshot-commit';
 const CURRENT_VERSION = '0.4.0-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
@@ -101,6 +103,17 @@ async function idbSet(key, value) {
         tx.onabort = () => reject(tx.error);
     });
 }
+async function idbSetMany(entries) {
+    const db = await openMemoryDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        const store = tx.objectStore(IDB_STORE);
+        for (const [key, value] of entries) store.put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB batch write failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB batch write aborted'));
+    });
+}
 async function idbDelete(key) {
     const db = await openMemoryDb();
     return new Promise((resolve, reject) => {
@@ -109,6 +122,25 @@ async function idbDelete(key) {
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error ?? new Error('IndexedDB delete failed'));
         tx.onabort = () => reject(tx.error ?? new Error('IndexedDB delete transaction aborted'));
+    });
+}
+async function idbDeletePendingCommit(chatId, expectedSnapshotId) {
+    const key = `${STORE_NS}:${chatId}:${PENDING_COMMIT_KEY}`;
+    const db = await openMemoryDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        const store = tx.objectStore(IDB_STORE);
+        let deleted = false;
+        const request = store.get(key);
+        request.onsuccess = () => {
+            if (request.result?.snapshotId === expectedSnapshotId) {
+                store.delete(key);
+                deleted = true;
+            }
+        };
+        tx.oncomplete = () => resolve(deleted);
+        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB pending marker cleanup failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB pending marker cleanup aborted'));
     });
 }
 function getGlobalStore() {
@@ -176,6 +208,77 @@ function metadataLineage(meta) {
     return meta?.extensions?.[EXT_ID] ?? null;
 }
 
+function pendingCommitStorageKey(chatId) {
+    return `${STORE_NS}:${chatId}:${PENDING_COMMIT_KEY}`;
+}
+
+async function readPendingSnapshotCommit(chatId) {
+    return idbGet(pendingCommitStorageKey(chatId));
+}
+
+async function writeSnapshotAndPendingCommit(chatId, snapshot, marker) {
+    await idbSetMany([
+        [`${STORE_NS}:${snapshot.snapshotId}`, snapshot],
+        [pendingCommitStorageKey(chatId), marker],
+    ]);
+}
+
+async function clearPendingSnapshotCommit(chatId, snapshotId) {
+    return idbDeletePendingCommit(chatId, snapshotId);
+}
+
+async function snapshotIsAncestor(ancestorSnapshotId, descendantSnapshotId) {
+    let cursor = descendantSnapshotId;
+    let hops = 0;
+    while (cursor) {
+        if (cursor === ancestorSnapshotId) return true;
+        if (++hops > SNAPSHOT_CHECKPOINT_INTERVAL + 5) {
+            throw new Error('快照祖先校验超过安全深度');
+        }
+        const node = await readGlobalSnapshot(cursor);
+        if (!node) return false;
+        assertSnapshotStorageIdentity(node, cursor);
+        if (node.kind === 'base') return false;
+        if (node.kind !== 'delta' || !node.parentSnapshotId) {
+            throw new Error('快照祖先链格式错误');
+        }
+        cursor = node.parentSnapshotId;
+    }
+    return false;
+}
+
+async function reconcilePendingSnapshotCommit(handle, chatId, initialMeta = null) {
+    const meta = initialMeta ?? await handle.metadata.get();
+    const lineage = metadataLineage(meta);
+    const marker = await readPendingSnapshotCommit(chatId);
+    if (!marker) return lineage;
+
+    const decision = resolvePendingSnapshotCommit(marker, lineage, chatId);
+    if (decision.action === 'clear') {
+        try { await clearPendingSnapshotCommit(chatId, marker.snapshotId); } catch { /* safe to retry on next load */ }
+        return lineage;
+    }
+    if (decision.action === 'conflict') {
+        if (lineage?.snapshotId && await snapshotIsAncestor(marker.snapshotId, lineage.snapshotId)) {
+            try { await clearPendingSnapshotCommit(chatId, marker.snapshotId); } catch { /* safe to retry */ }
+            return lineage;
+        }
+        throw new Error('待恢复快照与当前会话元数据不属于同一提交链；已停止自动覆盖。');
+    }
+
+    const snapshot = await readGlobalSnapshot(marker.snapshotId);
+    if (!snapshot || snapshot.chatId !== chatId || snapshot.sequence !== marker.sequence) {
+        throw new Error('待恢复快照缺失或会话/序列校验失败；已保留恢复标记。');
+    }
+    const restored = await reconstructGlobalSnapshot(marker.snapshotId);
+    if (restored.chatId !== chatId || restored.sequence !== marker.sequence) {
+        throw new Error('待恢复快照重建结果不匹配；已保留恢复标记。');
+    }
+    await handle.metadata.setExtension({ namespace: EXT_ID, value: marker.lineage });
+    try { await clearPendingSnapshotCommit(chatId, marker.snapshotId); } catch { /* matching metadata makes retry safe */ }
+    return marker.lineage;
+}
+
 async function readGlobalSnapshot(snapshotId) {
     const store = getGlobalStore();
     if (!store || !snapshotId) return null;
@@ -227,35 +330,60 @@ async function loadCurrentChat(force = false) {
     ]);
     if (serial !== loadSerial) return null;
 
-    const lineage = metadataLineage(meta);
+    let lineage = metadataLineage(meta);
     let db = stored;
     let inheritedCopy = false;
 
-    // Chat copy: metadata carries an immutable snapshot pointer. A new stable chat ID
-    // gets a physically independent copy of that snapshot, never a shared DB handle.
+    // A copied chat may be created while its source has a durable WAL marker but
+    // has not yet published the matching chat metadata pointer.
     if (lineage?.ownerChatId && lineage.ownerChatId !== chatId) {
-        const sourceDb = await reconstructGlobalSnapshot(lineage.snapshotId);
+        let sourceSnapshotId = lineage.snapshotId;
+        const sourceMarker = await readPendingSnapshotCommit(lineage.ownerChatId);
+        if (sourceMarker) {
+            const sourceDecision = resolvePendingSnapshotCommit(sourceMarker, lineage, lineage.ownerChatId);
+            if (sourceDecision.action === 'promote' || sourceDecision.action === 'clear') {
+                const candidate = await reconstructGlobalSnapshot(sourceMarker.snapshotId);
+                if (candidate.chatId !== lineage.ownerChatId || candidate.sequence !== sourceMarker.sequence) {
+                    throw new Error('复制来源的待提交快照校验失败；已阻止继承不完整数据。');
+                }
+                sourceSnapshotId = sourceMarker.snapshotId;
+            }
+        }
+        const sourceDb = await reconstructGlobalSnapshot(sourceSnapshotId);
         if (serial !== loadSerial) return null;
         if (sourceDb.chatId !== lineage.ownerChatId) {
             throw new Error('复制会话继承快照的来源 ID 不匹配；已阻止创建空记忆库。');
         }
         db = forkSession(sourceDb, lineage.ownerChatId, chatId);
-        db.parentSession.snapshotId = lineage.snapshotId;
+        db.parentSession.snapshotId = sourceSnapshotId;
         db.parentSession.snapshotLabel = '复制会话自动继承';
         inheritedCopy = true;
         lastStatus = '已从复制来源继承完整记忆，并建立独立副本';
-    } else if (lineage?.snapshotId && (!db || db.chatId !== chatId || (db.sequence ?? 0) < (lineage.snapshotSequence ?? 0))) {
-        const restored = await reconstructGlobalSnapshot(lineage.snapshotId);
+    } else {
+        lineage = await reconcilePendingSnapshotCommit(handle, chatId, meta);
         if (serial !== loadSerial) return null;
-        if (restored.chatId !== chatId) throw new Error('当前会话的记忆快照归属不匹配，已拒绝加载。');
-        db = restored;
-        await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
-    } else if (db && db.chatId !== chatId) {
-        throw new Error('本地记忆库会话 ID 不匹配，已拒绝加载，防止串会话。');
+        if (lineage?.snapshotId && needsSnapshotReconstruction(lineage, db, chatId)) {
+            const restored = await reconstructGlobalSnapshot(lineage.snapshotId);
+            if (serial !== loadSerial) return null;
+            if (restored.chatId !== chatId) throw new Error('当前会话的记忆快照归属不匹配，已拒绝加载。');
+            db = restored;
+            await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
+            lineage = { ...lineage, materializedSnapshotId: lineage.snapshotId };
+            await handle.metadata.setExtension({ namespace: EXT_ID, value: lineage });
+        } else if (db && db.chatId !== chatId) {
+            throw new Error('本地记忆库会话 ID 不匹配，已拒绝加载，防止串会话。');
+        }
     }
 
     if (lineage?.ownerChatId === chatId && lineage.snapshotId) {
-        snapshotStateByChat.set(chatId, { snapshotId: lineage.snapshotId, sequence: lineage.snapshotSequence ?? 0, depth: lineage.snapshotDepth ?? 0 });
+        snapshotStateByChat.set(chatId, {
+            snapshotId: lineage.snapshotId,
+            sequence: lineage.snapshotSequence ?? 0,
+            depth: lineage.snapshotDepth ?? 0,
+            materializedSnapshotId: Object.hasOwn(lineage, 'materializedSnapshotId')
+                ? lineage.materializedSnapshotId
+                : lineage.snapshotId,
+        });
     } else {
         snapshotStateByChat.delete(chatId);
     }
@@ -274,43 +402,74 @@ async function loadCurrentChat(force = false) {
 
 async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = null) {
     if (!handle || !chatId || db?.chatId !== chatId) throw new Error('记忆保存被隔离校验拒绝');
-    await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
-
-    const globalStore = getGlobalStore();
-    if (!globalStore) throw new Error('缺少全局扩展存储，无法创建复制继承快照');
     const { snapshotId, parentSnapshotId, parentSequence, forceBase } = commitInfo;
-    const snapshot = forceBase || !parentSnapshotId
+    const materialize = forceBase || !parentSnapshotId;
+    const snapshot = materialize
         ? makeBaseSnapshot(db, snapshotId, isoNow(), { databaseIsDetached: true })
-        : makeDeltaSnapshot(db, { snapshotId, parentSnapshotId, parentSequence, parentDepth: commitInfo.parentDepth ?? 0, createdAt: isoNow(), snapshotDataIsDetached: true }, sourceIndex);
-    await globalStore.setJson({ namespace: STORE_NS, key: snapshotId, value: snapshot });
-    await handle.metadata.setExtension({
-        namespace: EXT_ID,
-        value: {
-            ownerChatId: chatId,
-            snapshotId,
-            snapshotSequence: db.sequence,
-            snapshotDepth: snapshot.depth ?? 0,
-            branchId: db.activeBranchId,
-            schemaVersion: db.schemaVersion,
-            parentSession: db.parentSession ?? null,
-        },
+        : makeDeltaSnapshot(db, {
+            snapshotId, parentSnapshotId, parentSequence,
+            parentDepth: commitInfo.parentDepth ?? 0,
+            createdAt: isoNow(),
+            snapshotDataIsDetached: true,
+        }, sourceIndex);
+    const materializedSnapshotId = materialize
+        ? snapshotId
+        : (commitInfo.materializedSnapshotId ?? null);
+    const marker = createPendingSnapshotCommit({
+        chatId,
+        snapshot,
+        expectedParentSnapshotId: commitInfo.expectedParentSnapshotId ?? null,
+        materializedSnapshotId,
+        schemaVersion: db.schemaVersion,
+        parentSession: db.parentSession ?? null,
     });
-    return { snapshotId, sequence: db.sequence, depth: snapshot.depth ?? 0 };
+
+    await commitSnapshotWithRecovery({
+        snapshot,
+        marker,
+        materialize,
+        writeMaterialized: value => handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db }),
+        writeSnapshotAndMarker: value => writeSnapshotAndPendingCommit(chatId, value, marker),
+        commitMetadata: value => handle.metadata.setExtension({ namespace: EXT_ID, value }),
+        clearMarker: snapshotId => clearPendingSnapshotCommit(chatId, snapshotId),
+    });
+    return {
+        snapshotId,
+        sequence: db.sequence,
+        depth: snapshot.depth ?? 0,
+        materializedSnapshotId,
+    };
 }
 
 const saveCoordinator = createCoalescedSaveQueue({
     cloneSnapshot: clone,
     persistSnapshot: async ({ handle, chatId, snapshot, sourceIndex, forceBase }) => {
-        const parent = snapshotStateByChat.get(chatId) ?? { snapshotId: null, sequence: 0 };
+        const lineage = await reconcilePendingSnapshotCommit(handle, chatId);
+        if (lineage?.ownerChatId === chatId && lineage.snapshotId) {
+            snapshotStateByChat.set(chatId, {
+                snapshotId: lineage.snapshotId,
+                sequence: lineage.snapshotSequence ?? 0,
+                depth: lineage.snapshotDepth ?? 0,
+                materializedSnapshotId: Object.hasOwn(lineage, 'materializedSnapshotId')
+                    ? lineage.materializedSnapshotId
+                    : lineage.snapshotId,
+            });
+        }
+        const parent = snapshotStateByChat.get(chatId) ?? {
+            snapshotId: null, sequence: 0, depth: 0, materializedSnapshotId: null,
+        };
         const checkpointDue = (parent.depth ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL - 1
             || snapshot.sequence - (parent.sequence ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL;
         const snapshotId = randomId('snap');
+        const isBase = forceBase || checkpointDue || !parent.snapshotId;
         const result = await persistDatabase(handle, chatId, snapshot, {
             snapshotId,
-            parentSnapshotId: forceBase || checkpointDue ? null : parent.snapshotId,
+            parentSnapshotId: isBase ? null : parent.snapshotId,
+            expectedParentSnapshotId: parent.snapshotId,
             parentSequence: parent.sequence ?? 0,
             parentDepth: parent.depth ?? 0,
-            forceBase: forceBase || checkpointDue || !parent.snapshotId,
+            materializedSnapshotId: parent.materializedSnapshotId,
+            forceBase: isBase,
         }, sourceIndex);
         snapshotStateByChat.set(chatId, result);
         if (activeChatId === chatId && activeHandle === handle) {
