@@ -79,3 +79,21 @@ test('legacy records without seq use journal sequence for fork visibility', () =
     assert.equal(ids.has(beforeFork), true);
     assert.equal(ids.has(afterFork), false);
 });
+
+
+test('cached token frequencies preserve repeated-token weights and detect in-place tag edits', () => {
+    const db = createDatabase('token-frequency-cache');
+    const repeated = add(db, 'token-frequency-cache', {
+        recordType: 'event', proposition: '火火火山', tags: ['旧城'], visibility: 'reader_known',
+    });
+    const single = add(db, 'token-frequency-cache', {
+        recordType: 'event', proposition: '火火山', visibility: 'reader_known',
+    });
+    const ranked = retrieve(db, 'token-frequency-cache', '火火', { topK: 2 });
+    assert.equal(ranked[0].recordId, repeated);
+    assert.ok(ranked[0].retrievalScore > ranked[1].retrievalScore);
+
+    assert.equal(retrieve(db, 'token-frequency-cache', '旧城')[0].recordId, repeated);
+    db.records[repeated].tags.push('新港');
+    assert.equal(retrieve(db, 'token-frequency-cache', '新港')[0].recordId, repeated);
+});
