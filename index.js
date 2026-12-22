@@ -1449,6 +1449,7 @@ async function toggleModule(moduleId, button) {
     settings.modules[moduleId] = nextEnabled;
     try {
         await saveSettings();
+        if (!nextEnabled && moduleId === 'memory-engine') await saveCoordinator.flush();
         if (nextEnabled) await moduleManager.start(moduleId, context);
         else await moduleManager.stop(moduleId, context);
         if (moduleId === 'memory-engine' && nextEnabled) await loadCurrentChat(true);
@@ -1539,6 +1540,8 @@ export async function activate() {
 }
 
 export async function deactivate() {
+    try { await saveCoordinator.flush(); }
+    catch (error) { console.error('[Unbound Toolbox] pending persistence did not flush before deactivation', error); }
     await moduleManager.stopAll({
         root: document.getElementById('ubm-extension-root'),
     });
