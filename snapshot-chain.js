@@ -14,7 +14,10 @@ const sequenceArrayCache = new WeakMap();
 function isMonotonicSequenceArray(array, length) {
     let cached = sequenceArrayCache.get(array);
     if (cached?.invalid) return false;
-    if (cached && cached.checkedLength > length) return cached.valid;
+    if (cached && cached.checkedLength > length) {
+        sequenceArrayCache.set(array, { invalid: true, valid: false, checkedLength: length });
+        return false;
+    }
     let previous = cached?.lastSequence ?? 0;
     let start = cached?.checkedLength ?? 0;
     if (!cached) {
