@@ -1,0 +1,1 @@
+Temporary validation-only branch for branch-state, supersession, rollback, and sibling-retraction regression coverage. Do not merge.
