@@ -108,11 +108,12 @@ export function makeDeltaSnapshot(db, options, sourceIndex = null) {
     const {
         snapshotId, parentSnapshotId, parentSequence = 0, parentDepth = 0,
         createdAt = new Date().toISOString(), snapshotDataIsDetached = false,
+        includeBranches = true, includePending = true, includeParentSession = true,
     } = options;
     if (!parentSnapshotId) throw new Error('delta snapshot requires parentSnapshotId');
     const ledgerAppend = appendTail(db.ledger, sourceIndex?.ledger, sourceIndex?.ledgerLength, parentSequence);
     const journalAppend = appendTail(db.journal, sourceIndex?.journal, sourceIndex?.journalLength, parentSequence);
-    return {
+    const snapshot = {
         kind: 'delta', snapshotId, parentSnapshotId, chatId: db.chatId,
         sequence: db.sequence, depth: parentDepth + 1,
         parentSequence,
@@ -121,12 +122,14 @@ export function makeDeltaSnapshot(db, options, sourceIndex = null) {
         ledgerAppend,
         journalAppend,
         recordsUpsert: recordsForDelta(db, journalAppend, parentSequence),
-        // The save queue already detached the whole database. Reuse these
-        // subtrees on that internal path; public callers retain owned copies.
-        branches: snapshotDataIsDetached ? db.branches : clone(db.branches),
-        pending: snapshotDataIsDetached ? db.pending : clone(db.pending),
-        parentSession: snapshotDataIsDetached ? db.parentSession : clone(db.parentSession),
     };
+    // Replaceable projections are included only when their runtime revision
+    // changes. Older snapshots without these fields continue replaying by
+    // inheriting the previous node's value.
+    if (includeBranches) snapshot.branches = snapshotDataIsDetached ? db.branches : clone(db.branches);
+    if (includePending) snapshot.pending = snapshotDataIsDetached ? db.pending : clone(db.pending);
+    if (includeParentSession) snapshot.parentSession = snapshotDataIsDetached ? db.parentSession : clone(db.parentSession);
+    return snapshot;
 }
 
 /**
