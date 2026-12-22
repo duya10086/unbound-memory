@@ -74,3 +74,5 @@ Current version: **0.4.0-beta**
 - Linear dependency traversal and per-revision invalidation caching passed full GitHub Actions validation on commit bf4ff52ae16f3fb501e6bb8e389d684b7e467312 via validation-only PR #27; `npm test` and `npm run check` both succeeded.
 
 - Orphaned memory increments are restored only if the exact current message content hash and swipe identity still match the captured source; missing or changed source metadata fails closed.
+
+- Orphan restoration source-identity checks passed in GitHub Actions via validation-only PR #28 on commit af7403127b2ef1b517853d8c32a8b0480bb2e607; `npm test` and `npm run check` both succeeded.
