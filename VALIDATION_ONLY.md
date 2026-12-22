@@ -1,0 +1,1 @@
+Temporary CI trigger for prompt render reduction, no-op capture, and history search frequency caching. Do not merge.
