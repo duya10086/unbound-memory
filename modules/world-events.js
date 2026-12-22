@@ -1,3 +1,5 @@
+import { createProvenanceIndex, resolveProvenanceLink } from './provenance.js';
+
 const EVENT_STATUSES = new Set(['planned', 'active', 'paused', 'resolved', 'cancelled']);
 
 function isExpired(record, now) {
@@ -31,8 +33,7 @@ function latestEvents(records, now) {
 export function projectWorldEvents(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
-    const recordsById = new Map(all.filter(record => record?.recordId).map(record => [record.recordId, record]));
-    const retractedIds = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
+    const provenanceIndex = createProvenanceIndex(all);
     return latestEvents(all, now)
         .map(record => ({
             recordId: record.recordId,
@@ -52,18 +53,14 @@ export function projectWorldEvents(records, options = {}) {
             links: (Array.isArray(record.sourceRefs) ? record.sourceRefs : [])
                 .filter(ref => ref && typeof ref.recordId === 'string' && ['caused_by', 'leads_to', 'depends_on', 'blocks', 'blocks_goal', 'advances_goal'].includes(ref.role))
                 .map(ref => {
-                    const source = recordsById.get(ref.recordId);
                     const sourceType = ['blocks_goal', 'advances_goal'].includes(ref.role) ? 'goal' : 'event';
-                    const resolved = Boolean(source && source.recordType === sourceType && source.visibility !== 'system_only');
+                    const link = resolveProvenanceLink(ref, sourceType, provenanceIndex);
+                    const source = provenanceIndex.byId.get(ref.recordId);
                     return {
-                        recordId: ref.recordId,
-                        role: ref.role,
+                        ...link,
                         sourceType,
-                        resolved,
-                        retracted: Boolean(source && (source.retracted || retractedIds.has(source.recordId))),
-                        proposition: resolved ? String(source.proposition ?? '') : '',
-                        eventStatus: resolved && sourceType === 'event' && EVENT_STATUSES.has(source.eventStatus) ? source.eventStatus : 'unknown',
-                        goalStatus: resolved && sourceType === 'goal' ? (source.goalStatus ?? 'unknown') : 'unknown',
+                        eventStatus: link.resolved && sourceType === 'event' && EVENT_STATUSES.has(source.eventStatus) ? source.eventStatus : 'unknown',
+                        goalStatus: link.resolved && sourceType === 'goal' ? (source.goalStatus ?? 'unknown') : 'unknown',
                     };
                 }),
             seq: record.seq ?? 0,
