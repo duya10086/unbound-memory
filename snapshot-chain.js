@@ -9,18 +9,50 @@ export function makeBaseSnapshot(db, snapshotId, createdAt = new Date().toISOStr
     };
 }
 
+function recordsForDelta(db, journalAppend, parentSequence) {
+    const recordIds = [];
+    let needsLegacyFallback = false;
+    for (const entry of journalAppend) {
+        const operation = entry?.operation;
+        if (!operation || typeof operation.op !== 'string') continue;
+        let recordId = null;
+        if (operation.op === 'add_record' || operation.op === 'supersede_record'
+            || operation.op === 'append_archive') {
+            recordId = operation.data?.recordId ?? null;
+        } else if (operation.op === 'retract_record') {
+            // Older journal entries predate tombstoneRecordId; use the safe
+            // full scan for those deltas so historical data remains complete.
+            recordId = operation.tombstoneRecordId ?? null;
+            if (!recordId) needsLegacyFallback = true;
+        }
+        if (recordId) {
+            if (!db.records[recordId] || (db.records[recordId].seq ?? 0) <= parentSequence) {
+                needsLegacyFallback = true;
+            } else {
+                recordIds.push(recordId);
+            }
+        }
+    }
+    if (needsLegacyFallback) {
+        return Object.values(db.records).filter(record => (record.seq ?? 0) > parentSequence);
+    }
+    return recordIds.map(recordId => db.records[recordId]);
+}
+
 export function makeDeltaSnapshot(db, options) {
     const { snapshotId, parentSnapshotId, parentSequence = 0, parentDepth = 0, createdAt = new Date().toISOString() } = options;
     if (!parentSnapshotId) throw new Error('delta snapshot requires parentSnapshotId');
+    const ledgerAppend = db.ledger.filter(entry => entry.seq > parentSequence);
+    const journalAppend = db.journal.filter(entry => entry.seq > parentSequence);
     return {
         kind: 'delta', snapshotId, parentSnapshotId, chatId: db.chatId,
         sequence: db.sequence, depth: parentDepth + 1,
         parentSequence,
         branchId: db.activeBranchId, activeBranchId: db.activeBranchId,
         createdAt,
-        ledgerAppend: db.ledger.filter(entry => entry.seq > parentSequence),
-        journalAppend: db.journal.filter(entry => entry.seq > parentSequence),
-        recordsUpsert: Object.values(db.records).filter(record => (record.seq ?? 0) > parentSequence),
+        ledgerAppend,
+        journalAppend,
+        recordsUpsert: recordsForDelta(db, journalAppend, parentSequence),
         branches: clone(db.branches),
         pending: clone(db.pending),
         parentSession: clone(db.parentSession),
