@@ -463,9 +463,11 @@ test('snapshot replay rejects non-monotonic base and delta ledger order', () => 
 
 test('snapshot replay rejects a record ID reused by a later delta node', () => {
     const db = createDatabase('record-id-chain-collision');
-    const originalId = addRecord(db, db.chatId, 'original record');
+    addRecord(db, db.chatId, 'original record');
+    const originalId = Object.values(db.records).find(record => record.proposition === 'original record').recordId;
     const base = makeBaseSnapshot(db, 'record-id-base');
-    const newId = addRecord(db, db.chatId, 'new record');
+    addRecord(db, db.chatId, 'new record');
+    const newId = Object.values(db.records).find(record => record.proposition === 'new record').recordId;
     const delta = makeDeltaSnapshot(db, {
         snapshotId: 'record-id-delta',
         parentSnapshotId: base.snapshotId,
