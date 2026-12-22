@@ -1,0 +1,1 @@
+Temporary CI trigger for shallow persistence snapshots, revision-aware delta projections, and batched snapshot-chain reads. Do not merge.
