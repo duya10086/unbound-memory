@@ -287,3 +287,13 @@ Current version: **0.4.0-beta**
 - Added tests for stable view identity between turns, invalidation after a state mutation, and public-copy isolation.
 - Full stacked CI passed in temporary validation PR #51, run `51103763560`: `npm test` and `npm run check` succeeded.
 - This removes repeated values-array allocations from the prompt path; no runtime benchmark has been collected.
+
+
+## Incremental branch record projection cache (2026-12-22)
+
+- The branch-visible record projection cache previously became stale after every journal append, forcing the next prompt/retrieval to rescan the full record set even when the write was an ordinary add, supersession, retraction, or archive append.
+- Added a guarded append-only cache update. When the cached branch, journal identity, record-object identity, and pre-append journal length all match, the new visible record is appended directly and the latest logical-record slot or retraction set is updated in place.
+- Cross-branch writes do not mutate a cached sibling/parent view. Branch switches, record-object replacement, journal replacement, unexpected journal-length changes, and any non-contiguous cache state still fall back to the authoritative full rebuild.
+- The cache remains runtime-only and bounded to one branch view per database. No persisted schema, snapshot format, memory semantics, AI/API calls, or historical record retention changed.
+- Regression tests cover ordinary adds, cross-type supersession, retraction, archive append, and branch isolation. Full stacked CI passed via temporary validation-only PR #52, commit `32b68b44ac85a460ae37dcd02b4e0f6af74479ef`, workflow run `51107436307`: all 172 tests and `npm run check` succeeded. PR #52 is closed and must not be merged.
+- This is an algorithmic optimization; no live latency benchmark or SillyTavern 1.19.1 runtime test has been performed.
