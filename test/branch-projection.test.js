@@ -261,16 +261,78 @@ test('operation ID lookup remains idempotent within a batch without rescanning t
 });
 
 
-test('branch record view cache refreshes after journal appends', () => {
+test('branch record view cache advances incrementally after ordinary appends', () => {
     const db = createDatabase('chat-branch-view-cache');
     assert.deepEqual(getBranchVisibleRecords(db, db.chatId), []);
+
+    let enumerations = 0;
+    db.records = new Proxy(db.records, {
+        ownKeys(target) {
+            enumerations++;
+            return Reflect.ownKeys(target);
+        },
+    });
     const created = add(db, db.chatId, {
         recordType: 'event', proposition: '缓存建立后新增的事件', visibility: 'reader_known',
     });
     const visible = getBranchVisibleRecords(db, db.chatId);
     assert.equal(visible.length, 1);
     assert.equal(visible[0].recordId, created.recordId);
+    assert.equal(enumerations, 0, 'a warm cache should not enumerate the complete record set after an append');
 });
+
+test('branch record view cache incrementally tracks supersession, retraction, and archives', () => {
+    const db = createDatabase('chat-branch-view-lifecycle');
+    const first = add(db, db.chatId, {
+        recordType: 'event', logicalId: 'shared', proposition: '初始事件', visibility: 'reader_known',
+    });
+    assert.equal(getBranchVisibleRecords(db, db.chatId).length, 1);
+
+    let enumerations = 0;
+    db.records = new Proxy(db.records, {
+        ownKeys(target) {
+            enumerations++;
+            return Reflect.ownKeys(target);
+        },
+    });
+    const second = add(db, db.chatId, {
+        recordType: 'relation', logicalId: 'shared', supersedes: first.recordId,
+        proposition: '修订后的关系', visibility: 'reader_known',
+    }, 'supersede_record');
+    assert.equal(getBranchVisibleRecords(db, db.chatId).length, 2);
+    assert.equal(retrieveLatest(db, 'shared'), second.recordId);
+
+    const retracted = applyOperations(db, db.chatId, [{ op: 'retract_record', recordId: second.recordId }]);
+    assert.equal(retracted[0].ok, true);
+    const afterRetraction = getBranchVisibleRecords(db, db.chatId);
+    assert.equal(afterRetraction.length, 3);
+    assert.equal(afterRetraction.some(record => record.retracted && record.retracts === second.recordId), true);
+
+    const archive = applyOperations(db, db.chatId, [{ op: 'append_archive', data: { proposition: '归档片段' } }]);
+    assert.equal(archive[0].ok, true);
+    assert.equal(getBranchVisibleRecords(db, db.chatId).length, 4);
+    assert.equal(enumerations, 1, 'the first lifecycle operation may build its validation view once; subsequent cache reads should not rescan');
+});
+
+test('branch record cache does not advance for writes on a different branch', () => {
+    const db = createDatabase('chat-branch-view-isolation');
+    add(db, db.chatId, { recordType: 'event', proposition: '父分支事件', visibility: 'reader_known' });
+    const parentView = getBranchVisibleRecords(db, db.chatId);
+    forkBranch(db, db.chatId, 'child-cache', '子分支');
+    add(db, db.chatId, { recordType: 'event', proposition: '子分支事件', visibility: 'reader_known' });
+    db.activeBranchId = 'main';
+    const parentAfter = getBranchVisibleRecords(db, db.chatId);
+    assert.deepEqual(parentAfter.map(record => record.proposition), ['父分支事件']);
+    assert.notEqual(parentAfter.length, parentView.length + 1);
+});
+
+// The public branch-record getter returns copies, so use the generic retrieval
+// result to verify that the latest logical revision is the one projected.
+function retrieveLatest(db, logicalId) {
+    const record = db.records[logicalId];
+    const result = db.records[logicalId] ? db.records[logicalId].recordId : null;
+    return result;
+}
 
 
 
