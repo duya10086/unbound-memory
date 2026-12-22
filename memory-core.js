@@ -502,15 +502,33 @@ export function getBranchVisiblePending(db, chatId, branchId = db.activeBranchId
     return getBranchVisiblePendingView(db, chatId, branchId).map(clone);
 }
 
-// Runtime-only token cache; persisted database format remains unchanged.
+// Runtime-only token-frequency cache; persisted database format remains unchanged.
 const recordTokenCache = new WeakMap();
-function getRecordTokens(record) {
-    const text = [record.proposition, record.tags?.join(' '), record.subjectId, record.objectId].join(' ');
+function getRecordTokenFrequencies(record) {
+    const tags = Array.isArray(record.tags) ? record.tags : null;
     const cached = recordTokenCache.get(record);
-    if (cached?.text === text) return cached.tokens;
-    const tokens = tokenize(text);
-    recordTokenCache.set(record, { text, tokens });
-    return tokens;
+    const tagsUnchanged = cached?.tagsRef === tags
+        && (!tags || (cached.tagsSnapshot.length === tags.length
+            && tags.every((tag, index) => tag === cached.tagsSnapshot[index])));
+    if (cached && cached.proposition === record.proposition
+        && cached.subjectId === record.subjectId
+        && cached.objectId === record.objectId
+        && tagsUnchanged) {
+        return cached.frequencies;
+    }
+
+    const text = [record.proposition, record.tags?.join(' '), record.subjectId, record.objectId].join(' ');
+    const frequencies = new Map();
+    for (const term of tokenize(text)) frequencies.set(term, (frequencies.get(term) ?? 0) + 1);
+    recordTokenCache.set(record, {
+        proposition: record.proposition,
+        subjectId: record.subjectId,
+        objectId: record.objectId,
+        tagsRef: tags,
+        tagsSnapshot: tags ? [...tags] : null,
+        frequencies,
+    });
+    return frequencies;
 }
 export function rebuildStateIndex(db, chatId, branchId = db.activeBranchId) {
     assertSession(db, chatId);
@@ -680,8 +698,9 @@ export function retrieve(db, chatId, query, options = {}) {
             || (audience !== 'author' && record.visibility === 'author_only')
             || (record.visibility === 'character_scoped' && audience !== 'author' && record.subjectId !== povCharacterId)) continue;
 
-        const haystack = getRecordTokens(record);
-        const overlap = haystack.reduce((n, term) => n + (terms.has(term) ? 1 : 0), 0);
+        const frequencies = getRecordTokenFrequencies(record);
+        let overlap = 0;
+        for (const term of terms) overlap += frequencies.get(term) ?? 0;
         const exactSubject = entityIds.includes(record.subjectId) || entityIds.includes(record.objectId) ? 4 : 0;
         const typeBoost = recordTypes.includes(record.recordType) ? 2 : 0;
         const recency = Math.max(0, 1 - (Date.now() - Date.parse(record.createdAt ?? now())) / (1000 * 60 * 60 * 24 * 30));
