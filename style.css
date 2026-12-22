@@ -217,3 +217,14 @@
 .ubm-json-details { margin-top: .55rem; border: 1px solid var(--SmartThemeBorderColor, rgba(128,128,128,.25)); border-radius: 7px; padding: .4rem .55rem; }
 .ubm-json-details summary { cursor: pointer; font-size: .82rem; opacity: .85; }
 .ubm-json-details pre { max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: .55rem 0 .1rem; font-size: .75rem; line-height: 1.4; }
+
+
+.ubt-module-toggle {
+  position: relative; z-index: 1; display: inline-flex; align-items: center;
+  margin-top: 7px; padding: 4px 8px; border: 1px solid var(--ubt-line);
+  border-radius: 7px; background: var(--ubt-surface-raised);
+  color: var(--SmartThemeBodyColor); font-size: 9px; font-weight: 700;
+  cursor: pointer; transition: border-color .16s ease, background .16s ease;
+}
+.ubt-module-toggle:hover { border-color: var(--ubt-accent); background: var(--ubt-surface); }
+.ubt-module-toggle:disabled { opacity: .5; cursor: wait; }
