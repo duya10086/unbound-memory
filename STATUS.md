@@ -155,3 +155,13 @@ Current version: **0.4.0-beta**
 - Added `modules/orphan-recovery.js` and regression tests for stable retry IDs, failed-operation retention, and missing operation results.
 - Full stacked CI passed via temporary validation-only PR #37, commit `cc911504d80288143282e7bb78cd6878214e8430`, workflow run `51068487935`: `npm test` and `npm run check` both succeeded. Temporary validation PRs #36 and #37 are not to be merged.
 - Main implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 runtime verification remains outstanding.
+
+
+## Orphan capture deduplication audit (2026-12-22)
+
+- Repeated host events could previously save the same orphaned assistant increment under a fresh random storage key, creating duplicate recovery cards for identical captured payloads.
+- Orphan storage keys are now deterministic across chat, message index, swipe ID, and a SHA-256 hash of the exact parsed operation/block payload. Repeated delivery of the same payload updates one entry; a changed payload remains a separate recovery item.
+- Stable operation IDs are derived from the deterministic orphan key, so a repeated capture remains idempotent even if the orphan was partially recovered or a prior store update failed.
+- Added regression tests for stable keys and separation across changed payloads/swipes.
+- Full stacked CI passed via temporary validation-only PR #38, commit `a6bd3914d7a503c2b191388d13bb4d7033f55f93`, workflow run `51069479809`: `npm test` and `npm run check` both succeeded. PR #38 is temporary and must not be merged.
+- Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
