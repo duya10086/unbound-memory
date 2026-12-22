@@ -102,18 +102,24 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
         }
     }
 
-    // Follow explicit record-to-record provenance. This preserves epistemic
-    // history while withholding conclusions whose evidence chain is under review.
-    let changed = true;
-    while (changed) {
-        changed = false;
-        for (const record of all) {
-            if (!record?.recordId || invalidated.has(record.recordId)) continue;
-            const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
-            if (refs.some(ref => typeof ref?.recordId === 'string' && invalidated.has(ref.recordId))) {
-                invalidated.add(record.recordId);
-                changed = true;
-            }
+    // Build reverse provenance once, then walk outward from invalidated
+    // sources. Queue traversal is O(records + sourceRefs), even for long chains.
+    const dependentsBySource = new Map();
+    for (const record of all) {
+        if (!record?.recordId) continue;
+        for (const ref of Array.isArray(record.sourceRefs) ? record.sourceRefs : []) {
+            if (typeof ref?.recordId !== 'string' || !ref.recordId) continue;
+            if (!dependentsBySource.has(ref.recordId)) dependentsBySource.set(ref.recordId, []);
+            dependentsBySource.get(ref.recordId).push(record.recordId);
+        }
+    }
+    const queue = [...invalidated];
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+        const sourceId = queue[cursor];
+        for (const dependentId of dependentsBySource.get(sourceId) ?? []) {
+            if (invalidated.has(dependentId)) continue;
+            invalidated.add(dependentId);
+            queue.push(dependentId);
         }
     }
 
