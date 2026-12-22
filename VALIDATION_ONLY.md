@@ -1,0 +1,1 @@
+Temporary CI trigger from the exact current PR #24 head for lifecycle generation guards and event task draining. Do not merge.
