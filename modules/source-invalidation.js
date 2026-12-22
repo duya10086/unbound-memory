@@ -8,10 +8,21 @@
  * This is a prompt-time projection only: persisted memories and historical
  * knowledge-transfer records are not rewritten or deleted.
  */
+export function hasSourceChangesPending(pending = []) {
+    return (Array.isArray(pending) ? pending : []).some(item =>
+        item?.status !== 'resolved'
+        && (item.invalidatesSources === true
+            || /聊天记录发生.*变化/.test(String(item.reason ?? ''))
+            || Array.isArray(item.detail?.eventArgsShape)));
+}
+
 export function collectInvalidatedRecordIds(records, pending = [], options = {}) {
     const all = Array.isArray(records) ? records : [];
     const activeChanges = (Array.isArray(pending) ? pending : []).filter(item =>
-        item?.status !== 'resolved' && item?.invalidatesSources === true);
+        item?.status !== 'resolved'
+        && (item.invalidatesSources === true
+            || /聊天记录发生.*变化/.test(String(item.reason ?? ''))
+            || Array.isArray(item.detail?.eventArgsShape)));
 
     if (!activeChanges.length) return new Set();
 
@@ -24,19 +35,29 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
     const invalidated = new Set();
 
     if (invalidateAll) {
-        for (const record of all) if (record?.recordId) invalidated.add(record.recordId);
-        return invalidated;
-    }
+        // Unknown event payload: withhold every chat-sourced record, but retain
+        // explicitly manual records that have no chat or record provenance.
+        for (const record of all) {
+            if (!record?.recordId) continue;
+            const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
+            if (refs.some(ref => ref && (
+                Number.isInteger(ref.messageIndex)
+                || (chatId && ref.chatId === chatId)
+            ))) invalidated.add(record.recordId);
+        }
+    } else {
 
-    for (const record of all) {
-        if (!record?.recordId) continue;
-        const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
-        const directlyAffected = refs.some(ref => {
-            if (!ref || !Number.isInteger(ref.messageIndex) || ref.messageIndex < earliestDirtyIndex) return false;
-            if (chatId && ref.chatId && ref.chatId !== chatId) return false;
-            return true;
-        });
-        if (directlyAffected) invalidated.add(record.recordId);
+    if (!invalidateAll) {
+        for (const record of all) {
+            if (!record?.recordId) continue;
+            const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
+            const directlyAffected = refs.some(ref => {
+                if (!ref || !Number.isInteger(ref.messageIndex) || ref.messageIndex < earliestDirtyIndex) return false;
+                if (chatId && ref.chatId && ref.chatId !== chatId) return false;
+                return true;
+            });
+            if (directlyAffected) invalidated.add(record.recordId);
+        }
     }
 
     // Follow explicit record-to-record provenance. This preserves epistemic
@@ -55,6 +76,7 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
     }
 
     return invalidated;
+    }
 }
 
 export function withoutInvalidatedRecords(records, invalidatedRecordIds) {
