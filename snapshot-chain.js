@@ -15,6 +15,7 @@ export function makeDeltaSnapshot(db, options) {
     return {
         kind: 'delta', snapshotId, parentSnapshotId, chatId: db.chatId,
         sequence: db.sequence, depth: parentDepth + 1,
+        parentSequence,
         branchId: db.activeBranchId, activeBranchId: db.activeBranchId,
         createdAt,
         ledgerAppend: db.ledger.filter(entry => entry.seq > parentSequence),
@@ -33,26 +34,53 @@ export function makeDeltaSnapshot(db, options) {
  */
 export function replaySnapshotChain(newestToOldest) {
     if (!Array.isArray(newestToOldest) || !newestToOldest.length) throw new Error('snapshot chain is empty');
-    const base = newestToOldest.at(-1);
-    if (base?.kind !== 'base' || !base.database) throw new Error('snapshot chain has no base snapshot');
-    const db = clone(base.database);
-    for (const node of newestToOldest.slice(0, -1).reverse()) {
-        if (node.kind !== 'delta') throw new Error('invalid snapshot node kind');
-        if (node.chatId !== db.chatId && node.parentSession?.chatId !== db.chatId) {
-            // Session forks deliberately change chatId; their delta carries parentSession.
-            if (!node.parentSession?.chatId) throw new Error('snapshot chain chat identity mismatch');
+    const ids = new Set();
+    for (let index = 0; index < newestToOldest.length; index++) {
+        const node = newestToOldest[index];
+        if (!node || typeof node.snapshotId !== 'string' || !node.snapshotId) throw new Error('snapshot ID is missing');
+        if (ids.has(node.snapshotId)) throw new Error('snapshot chain contains a cycle or duplicate node');
+        ids.add(node.snapshotId);
+        if (!Number.isSafeInteger(node.sequence) || node.sequence < 0) throw new Error('invalid snapshot sequence');
+        if (index < newestToOldest.length - 1) {
+            const parent = newestToOldest[index + 1];
+            if (node.kind !== 'delta' || !node.parentSnapshotId) throw new Error('invalid snapshot node kind');
+            if (node.parentSnapshotId !== parent?.snapshotId) throw new Error('snapshot parent pointer mismatch');
+            if (node.chatId !== parent.chatId) throw new Error('snapshot chain chat identity mismatch');
+            if (node.sequence < parent.sequence) throw new Error('snapshot sequence moved backwards');
+            if (node.parentSequence != null && node.parentSequence !== parent.sequence) throw new Error('snapshot parent sequence mismatch');
+            const parentSequence = node.parentSequence ?? parent.sequence;
+            for (const entry of [...(node.ledgerAppend ?? []), ...(node.journalAppend ?? [])]) {
+                if (!Number.isSafeInteger(entry?.seq) || entry.seq <= parentSequence || entry.seq > node.sequence) {
+                    throw new Error('snapshot append entry is outside its sequence range');
+                }
+            }
+            for (const record of node.recordsUpsert ?? []) {
+                if (!record?.recordId || record.chatId !== node.chatId ||
+                    !Number.isSafeInteger(record.seq) || record.seq <= parentSequence || record.seq > node.sequence) {
+                    throw new Error('snapshot record is outside its identity or sequence range');
+                }
+            }
+        } else if (node.kind !== 'base' || !node.database) {
+            throw new Error('snapshot chain has no base snapshot');
         }
+    }
+    const base = newestToOldest.at(-1);
+    const db = clone(base.database);
+    if (base.chatId !== db.chatId || base.sequence !== db.sequence ||
+        (base.branchId && base.branchId !== db.activeBranchId)) {
+        throw new Error('base snapshot metadata does not match its database');
+    }
+    for (const node of newestToOldest.slice(0, -1).reverse()) {
         db.ledger.push(...(node.ledgerAppend ?? []));
         db.journal.push(...(node.journalAppend ?? []));
         for (const record of node.recordsUpsert ?? []) db.records[record.recordId] = record;
         db.branches = clone(node.branches ?? db.branches);
         db.activeBranchId = node.activeBranchId ?? db.activeBranchId;
         db.pending = clone(node.pending ?? db.pending);
-        db.sequence = node.sequence ?? db.sequence;
-        db.chatId = node.chatId ?? db.chatId;
-        db.parentSession = node.parentSession ?? db.parentSession;
+        db.sequence = node.sequence;
         db.updatedAt = node.createdAt ?? db.updatedAt;
     }
+    if (!db.branches?.[db.activeBranchId]) throw new Error('restored snapshot points to an unknown active branch');
     rebuildStateIndex(db, db.chatId, db.activeBranchId);
     return db;
 }
