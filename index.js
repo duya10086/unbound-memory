@@ -463,9 +463,11 @@ function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending) {
     // changes when memory journal entries or source markers change. Cache by
     // branch + journal revision + marker signature to avoid rescanning each prompt.
     const markerSignature = sourceMarkers.map(item => [
-        item.pendingId ?? '', item.invalidationSequence ?? '', item.branchId ?? '',
+        item.pendingId ?? '', item.createdAt ?? '', item.reason ?? '',
+        item.invalidationSequence ?? '', item.branchId ?? '',
         item.messageIndex ?? '', item.swipeId ?? '', item.activeSwipeId ?? '',
         item.sourceChangeKind ?? '',
+        Array.isArray(item.detail?.eventArgsShape) ? item.detail.eventArgsShape.join(',') : '',
     ].join(':')).join('|');
     const key = `${branchId}|${db.journal?.length ?? 0}|${markerSignature}`;
     const cached = sourceInvalidationCache.get(db);
