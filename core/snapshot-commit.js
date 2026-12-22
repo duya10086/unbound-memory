@@ -79,7 +79,9 @@ export function resolvePendingSnapshotCommit(marker, lineage, chatId) {
     if (currentSnapshotId === marker.snapshotId) {
         return { action: 'clear', lineage };
     }
-    if (currentSnapshotId !== marker.expectedParentSnapshotId) {
+    if (currentSnapshotId !== marker.expectedParentSnapshotId
+        || (currentSnapshotId != null && lineage?.snapshotSequence != null
+            && lineage.snapshotSequence !== marker.expectedParentSequence)) {
         return { action: 'conflict', lineage };
     }
     return { action: 'promote', lineage: marker.lineage };
