@@ -598,13 +598,14 @@ async function onPromptReady(eventData) {
     // Defense in depth: never send machine memory blocks back to the model,
     // even if an older chat/swipe or another extension left one in the prompt.
     stripMemoryBlocksFromPrompt(eventData.chat);
-    const initialChatId = activeChatId;
-    const initialHandle = activeHandle;
+    const initialChatId = currentStableChatId() ?? activeChatId;
+    const initialHandle = initialChatId && initialChatId === activeChatId ? activeHandle : null;
     if (!settings.enabled || !settings.autoInject || eventData?.dryRun === true) return;
     const db = await loadCurrentChat();
     const targetChatId = initialChatId ?? activeChatId;
     const targetHandle = initialHandle ?? activeHandle;
-    if (!db || db.chatId !== targetChatId || activeChatId !== targetChatId || activeHandle !== targetHandle) return;
+    if (!db || db.chatId !== targetChatId || activeChatId !== targetChatId
+        || currentStableChatId() !== targetChatId || activeHandle !== targetHandle) return;
     const lastUserIndex = eventData.chat.reduce((last, item, index) => item?.role === 'user' ? index : last, -1);
     const query = lastUserIndex >= 0 ? contentToText(eventData.chat[lastUserIndex]?.content) : '';
     const retrievedRecords = retrieve(db, targetChatId, query, {
@@ -644,7 +645,8 @@ async function onPromptReady(eventData) {
             console.warn('[Unbound Memory] historical search failed', error);
         }
     }
-    if (activeChatId !== targetChatId || activeHandle !== targetHandle) return;
+    if (activeChatId !== targetChatId || currentStableChatId() !== targetChatId
+        || activeHandle !== targetHandle) return;
     const liveState = withoutInvalidatedRecords(getLiveStateView(db, targetChatId, db.activeBranchId), invalidatedRecordIds);
     const injection = buildMemoryInjection(projectionRecords, branchPending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState, genericRecords: records, liveStateIsCurrentProjection: true });
     const marker = '[UNBOUND MEMORY SYSTEM v1]';
@@ -658,9 +660,10 @@ async function onPromptReady(eventData) {
 
 async function onSourceChanged(type, messageIndex = null, swipeId = null, metadata = {}) {
     try {
-        const chatIdAtStart = activeChatId;
+        const chatIdAtStart = currentStableChatId();
+        if (!chatIdAtStart) return;
         await loadCurrentChat();
-        if (!activeDb || (chatIdAtStart && activeChatId !== chatIdAtStart)) return;
+        if (!activeDb || activeChatId !== chatIdAtStart || currentStableChatId() !== chatIdAtStart) return;
         // Advance the shared sequence for the source-change marker itself.
         // This distinguishes an edit before versus after a child branch fork,
         // even when no memory record was added between those two moments.
