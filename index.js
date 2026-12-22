@@ -685,6 +685,26 @@ function addText(parent, tag, text, className = '') {
     return el;
 }
 
+
+function addJsonDetails(parent, label, value, maxChars = 16000) {
+    const details = document.createElement('details');
+    details.className = 'ubm-json-details';
+    const summary = document.createElement('summary');
+    summary.textContent = label;
+    const pre = document.createElement('pre');
+    let serialized;
+    try {
+        serialized = JSON.stringify(value, null, 2) ?? '无可显示的数据';
+    } catch {
+        serialized = '数据无法序列化显示；原始暂存内容仍保留。';
+    }
+    if (serialized.length > maxChars) serialized = `${serialized.slice(0, maxChars)}\n…（内容过长，界面仅显示前 ${maxChars} 个字符）`;
+    pre.textContent = serialized;
+    details.append(summary, pre);
+    parent.append(details);
+    return details;
+}
+
 function setUpdateInfo(message, state = 'neutral') {
     const info = panel?.querySelector('#ubm-update-info');
     if (!info) return;
@@ -947,6 +967,7 @@ function renderPending() {
         const sourceInvalidation = isSourceInvalidation(item);
         addText(card, 'div', item.reason ?? '待核对事项');
         if (item.messageIndex != null) addText(card, 'div', `来源消息 #${item.messageIndex}`, 'ubm-meta');
+        if (item.detail != null) addJsonDetails(card, '查看失败操作详情', item.detail);
         if (sourceInvalidation) {
             addText(card, 'div',
                 item.status === 'resolved'
@@ -1041,6 +1062,10 @@ async function renderOrphans() {
             addText(card, 'div', `消息 #${orphan.messageIndex ?? '?'} · swipe ${orphan.swipeId ?? '?'}`, 'ubm-meta');
             addText(card, 'div', orphan.error ?? '记忆库暂不可用时暂存的增量');
             addText(card, 'div', `${orphan.parseableOps?.length ?? 0} 条可解析操作；${orphan.blocks?.filter(x => !x.ok).length ?? 0} 条解析失败`, 'ubm-meta');
+            addJsonDetails(card, '查看暂存内容', {
+                operations: orphan.parseableOps ?? [],
+                parseFailures: (orphan.blocks ?? []).filter(x => !x.ok),
+            });
             const apply = document.createElement('button');
             apply.type = 'button';
             apply.textContent = '应用到当前会话';
