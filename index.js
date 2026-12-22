@@ -38,6 +38,7 @@ let loadSerial = 0;
 let saveQueue = Promise.resolve();
 const snapshotStateByChat = new Map();
 const sourceInvalidationCache = new WeakMap();
+const branchProjectionRecordsCache = new WeakMap();
 const SNAPSHOT_CHECKPOINT_INTERVAL = 50;
 let lastStatus = '等待会话';
 
@@ -457,6 +458,15 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
     updatePanel();
 }
 
+function getCachedBranchProjectionRecords(db, chatId, branchId) {
+    const key = `${branchId}|${db.journal?.length ?? 0}`;
+    const cached = branchProjectionRecordsCache.get(db);
+    if (cached?.key === key) return cached.records;
+    const records = getBranchVisibleRecords(db, chatId, branchId);
+    branchProjectionRecordsCache.set(db, { key, records });
+    return records;
+}
+
 function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending) {
     const sourceMarkers = (Array.isArray(branchPending) ? branchPending : []).filter(isSourceInvalidation);
     if (!sourceMarkers.length) return new Set();
@@ -510,7 +520,7 @@ async function onPromptReady(eventData) {
     // Keep generic retrieval bounded; only linked context is expanded.
     const projectionRecords = buildProjectionContextRecords(
         records,
-        getBranchVisibleRecords(db, targetChatId, db.activeBranchId),
+        getCachedBranchProjectionRecords(db, targetChatId, db.activeBranchId),
         invalidatedRecordIds,
     );
     let historyHits = [];
