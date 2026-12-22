@@ -1,0 +1,1 @@
+Temporary CI trigger for snapshot replay bounded-memory and record-map safety. Do not merge.
