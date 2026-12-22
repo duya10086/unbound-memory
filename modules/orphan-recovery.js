@@ -16,3 +16,16 @@ export function getFailedOrphanOperations(operations, results) {
     if (!Array.isArray(operations) || !Array.isArray(results)) throw new TypeError('operations and results must be arrays');
     return operations.filter((operation, index) => results[index]?.ok !== true);
 }
+
+/**
+ * Derive an orphan storage key from the exact captured payload. Repeated host
+ * events for the same message/swipe/payload update one entry instead of
+ * creating duplicate recovery cards; different payloads remain independent.
+ */
+export function createOrphanKey({ chatKey, messageIndex, swipeId, payloadHash } = {}) {
+    if (typeof chatKey !== 'string' || !chatKey) throw new TypeError('chat key is required');
+    if (!Number.isInteger(messageIndex) || messageIndex < 0) throw new TypeError('message index is required');
+    if (!Number.isInteger(swipeId) || swipeId < 0) throw new TypeError('swipe ID is required');
+    if (typeof payloadHash !== 'string' || !payloadHash) throw new TypeError('payload hash is required');
+    return `orphan-${chatKey}-${messageIndex}-${swipeId}-${payloadHash}`;
+}
