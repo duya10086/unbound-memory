@@ -8,7 +8,7 @@ import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidati
 import { buildProjectionContextRecords, createProjectionContextIndex, getCachedProjectionProvenanceIndex } from './modules/projection-context.js';
 import { createOrphanKey, getFailedOrphanOperations, prepareOrphanOperations } from './modules/orphan-recovery.js';
 import { createCoalescedSaveQueue } from './core/save-coordinator.js';
-import { commitSnapshotWithRecovery, createPendingSnapshotCommit, needsSnapshotReconstruction, resolvePendingSnapshotCommit } from './core/snapshot-commit.js';
+import { commitSnapshotWithRecovery, createPendingSnapshotCommit, needsSnapshotReconstruction, recoverPendingSnapshotCommit, resolvePendingSnapshotCommit } from './core/snapshot-commit.js';
 import { createModuleManager } from './core/module-manager.js';
 
 const EXT_ID = 'unbound-memory';
@@ -251,32 +251,17 @@ async function reconcilePendingSnapshotCommit(handle, chatId, initialMeta = null
     const meta = initialMeta ?? await handle.metadata.get();
     const lineage = metadataLineage(meta);
     const marker = await readPendingSnapshotCommit(chatId);
-    if (!marker) return lineage;
-
-    const decision = resolvePendingSnapshotCommit(marker, lineage, chatId);
-    if (decision.action === 'clear') {
-        try { await clearPendingSnapshotCommit(chatId, marker.snapshotId); } catch { /* safe to retry on next load */ }
-        return lineage;
-    }
-    if (decision.action === 'conflict') {
-        if (lineage?.snapshotId && await snapshotIsAncestor(marker.snapshotId, lineage.snapshotId)) {
-            try { await clearPendingSnapshotCommit(chatId, marker.snapshotId); } catch { /* safe to retry */ }
-            return lineage;
-        }
-        throw new Error('待恢复快照与当前会话元数据不属于同一提交链；已停止自动覆盖。');
-    }
-
-    const snapshot = await readGlobalSnapshot(marker.snapshotId);
-    if (!snapshot || snapshot.chatId !== chatId || snapshot.sequence !== marker.sequence) {
-        throw new Error('待恢复快照缺失或会话/序列校验失败；已保留恢复标记。');
-    }
-    const restored = await reconstructGlobalSnapshot(marker.snapshotId);
-    if (restored.chatId !== chatId || restored.sequence !== marker.sequence) {
-        throw new Error('待恢复快照重建结果不匹配；已保留恢复标记。');
-    }
-    await handle.metadata.setExtension({ namespace: EXT_ID, value: marker.lineage });
-    try { await clearPendingSnapshotCommit(chatId, marker.snapshotId); } catch { /* matching metadata makes retry safe */ }
-    return marker.lineage;
+    if (!marker) return { lineage, database: null, action: 'none' };
+    return recoverPendingSnapshotCommit({
+        marker,
+        lineage,
+        chatId,
+        readSnapshot: readGlobalSnapshot,
+        reconstructSnapshot: reconstructGlobalSnapshot,
+        commitMetadata: value => handle.metadata.setExtension({ namespace: EXT_ID, value }),
+        clearMarker: snapshotId => clearPendingSnapshotCommit(chatId, snapshotId),
+        isAncestor: snapshotIsAncestor,
+    });
 }
 
 async function readGlobalSnapshot(snapshotId) {
@@ -360,9 +345,12 @@ async function loadCurrentChat(force = false) {
         inheritedCopy = true;
         lastStatus = '已从复制来源继承完整记忆，并建立独立副本';
     } else {
-        lineage = await reconcilePendingSnapshotCommit(handle, chatId, meta);
+        const recovery = await reconcilePendingSnapshotCommit(handle, chatId, meta);
+        lineage = recovery.lineage;
         if (serial !== loadSerial) return null;
-        if (lineage?.snapshotId && needsSnapshotReconstruction(lineage, db, chatId)) {
+        if (recovery.database) {
+            db = recovery.database;
+        } else if (lineage?.snapshotId && needsSnapshotReconstruction(lineage, db, chatId)) {
             const restored = await reconstructGlobalSnapshot(lineage.snapshotId);
             if (serial !== loadSerial) return null;
             if (restored.chatId !== chatId) throw new Error('当前会话的记忆快照归属不匹配，已拒绝加载。');
@@ -445,7 +433,8 @@ async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = nul
 const saveCoordinator = createCoalescedSaveQueue({
     cloneSnapshot: clone,
     persistSnapshot: async ({ handle, chatId, snapshot, sourceIndex, forceBase }) => {
-        const lineage = await reconcilePendingSnapshotCommit(handle, chatId);
+        const recovery = await reconcilePendingSnapshotCommit(handle, chatId);
+        const lineage = recovery.lineage;
         if (lineage?.ownerChatId === chatId && lineage.snapshotId) {
             snapshotStateByChat.set(chatId, {
                 snapshotId: lineage.snapshotId,
