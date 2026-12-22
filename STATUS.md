@@ -88,3 +88,12 @@ Current version: **0.4.0-beta**
 - Regression tests cover historical knowledge transfer after source retraction, cross-type revisions, irrelevant-record exclusion, branch-visible input isolation, and invalidation filtering.
 - Full stacked validation passed via validation-only PR #29, commit `c98976203c1cb0675d56ce00c4caf68dbf2aa05f`, workflow run `51006959132`: both `npm test` and `npm run check` succeeded. PR #29 is temporary and must not be merged.
 - The maintained implementation remains draft PR #24, not merged. Live SillyTavern 1.19.1 verification remains outstanding.
+
+
+## Branch projection audit (2026-12-22)
+
+- Added integration coverage for parent writes after child forks, cross-type supersession on child branches, rollback to a parent/child sequence boundary, and sibling-isolated retractions.
+- Found and fixed a state-index invalidation gap: an `add_record` using the logical ID of an existing live state could replace that state in global projections without marking the live state index dirty. The operation now triggers a rebuild when the current branch state index contains that logical ID.
+- Added a regression test proving that a cross-type add cannot leave a stale state in `getLiveState()`.
+- Full stacked validation passed via validation-only PR #30, commit `52d1d6c1258134fa087b39926419d5c99acf56dc`, workflow run `51009880228`: both `npm test` and `npm run check` succeeded. PR #30 is temporary and must not be merged.
+- No merge to main. Live SillyTavern 1.19.1 verification remains outstanding.
