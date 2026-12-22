@@ -330,6 +330,7 @@ async function loadCurrentChat(force = false, expectedGeneration = lifecycle.cap
     if (lineage?.ownerChatId && lineage.ownerChatId !== chatId) {
         let sourceSnapshotId = lineage.snapshotId;
         const sourceMarker = await readPendingSnapshotCommit(lineage.ownerChatId);
+        if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
         if (sourceMarker) {
             const sourceDecision = resolvePendingSnapshotCommit(sourceMarker, lineage, lineage.ownerChatId);
             if (sourceDecision.action === 'promote' || sourceDecision.action === 'clear') {
@@ -362,8 +363,10 @@ async function loadCurrentChat(force = false, expectedGeneration = lifecycle.cap
             db = recovery.database;
             if (materializationNeeded) {
                 await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
+                if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
                 lineage = { ...lineage, materializedSnapshotId: lineage.snapshotId };
                 await handle.metadata.setExtension({ namespace: EXT_ID, value: lineage });
+                if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
             }
         } else if (lineage?.snapshotId && materializationNeeded) {
             const restored = await reconstructGlobalSnapshot(lineage.snapshotId);
@@ -402,6 +405,7 @@ async function loadCurrentChat(force = false, expectedGeneration = lifecycle.cap
     activeDb = db;
     updatePanel();
     if (inheritedCopy) await queuePersist(true); // child gets its own base checkpoint
+    if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
     return db;
 }
 
