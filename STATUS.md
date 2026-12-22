@@ -307,3 +307,14 @@ Current version: **0.4.0-beta**
 - No low-risk change was made in this pass. Coalescing queued saves, deferring materialized-database writes, or introducing sequence indexes would affect crash durability, snapshot-parent ordering, and chat-switch isolation. These require a separate design with failure-injection tests before implementation.
 - Historical snapshot garbage collection remains deferred: parent-session metadata and other chat records may still reference older snapshot roots, and the current store has no authoritative cross-chat reference registry. Deleting old snapshots based only on the active chat pointer could break inherited sessions.
 - Next persistence work should first add instrumentation for clone time, IndexedDB write time, delta construction time, and snapshot replay time on representative large databases; then evaluate safe save coalescing and delta-indexing independently.
+
+
+## Coalesced persistence queue (2026-12-23)
+
+- Added `core/save-coordinator.js` and routed `queuePersist()` through it.
+- Save requests for the same live database coalesce while waiting behind earlier serialized writes. The coordinator captures one immutable database clone when the batch reaches the head of the queue, ORs together `forceBase` requests, and resolves every joined caller only after that shared persistence operation succeeds.
+- Once a batch starts, later requests create a separate batch; the in-flight clone cannot be mutated. Different database objects or handles never coalesce, and all actual writes remain globally serialized so each chat's snapshot parent pointer is advanced in order.
+- A failed batch rejects all callers joined to it; the queue recovers for subsequent writes. No caller is told the save succeeded before IndexedDB, snapshot storage, and chat metadata updates complete.
+- Added five regression tests covering same-turn coalescing, force-base propagation, immutable in-flight snapshots, different-chat serialization, failure recovery, and same-chat database replacement isolation.
+- Full stacked CI passed via temporary validation-only PR #53, commit `2519f89900ac41dd3a892669cc4f355cdcec75fb`, workflow run `51110761125`: 177 tests passed, 0 failed; `npm run check` succeeded. PR #53 is closed and must not be merged.
+- This reduces redundant full database clones and writes when multiple save requests accumulate while another save is in progress. It does not yet remove the per-save full clone, full materialized IndexedDB write, or full record filtering in delta snapshot construction. No live latency benchmark or SillyTavern runtime test has been performed.
