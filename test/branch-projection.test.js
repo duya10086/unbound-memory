@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase, applyOperations, forkBranch, rollbackTo, getBranchVisibleRecords, getLiveState, getLiveStateView, retrieve } from '../memory-core.js';
+import { createDatabase, applyOperations, forkBranch, rollbackTo, switchActiveBranch, getPersistenceRevisions, getBranchVisibleRecords, getLiveState, getLiveStateView, retrieve } from '../memory-core.js';
 import { projectCharacterStates } from '../modules/character-state.js';
 
 const add = (db, chatId, data, op = 'add_record') => {
@@ -429,4 +429,17 @@ test('branch projection skips full journal scans unless legacy records need sequ
     });
     assert.equal(getBranchVisibleRecords(legacy, legacy.chatId).length, 1);
     assert.equal(legacyJournalIterations, 1);
+});
+
+test('branch tree and active branch changes advance a runtime persistence revision', () => {
+    const db = createDatabase('branch-revision-test');
+    assert.deepEqual(getPersistenceRevisions(db), { branchRevision: 0, pendingRevision: 0 });
+    forkBranch(db, db.chatId, 'child');
+    assert.deepEqual(getPersistenceRevisions(db), { branchRevision: 1, pendingRevision: 0 });
+    switchActiveBranch(db, db.chatId, 'main');
+    assert.deepEqual(getPersistenceRevisions(db), { branchRevision: 2, pendingRevision: 0 });
+    switchActiveBranch(db, db.chatId, 'main');
+    assert.deepEqual(getPersistenceRevisions(db), { branchRevision: 2, pendingRevision: 0 });
+    rollbackTo(db, db.chatId, 0);
+    assert.deepEqual(getPersistenceRevisions(db), { branchRevision: 3, pendingRevision: 0 });
 });
