@@ -374,3 +374,11 @@ Current version: **0.4.0-beta**
 - Added regression coverage for repeated-token weighting and in-place tag-array edits; existing in-place proposition-edit coverage remains.
 - Full stacked CI passed via temporary validation-only PR #62, workflow run `51115282996`: 189 tests passed, 0 failed; `npm run check` succeeded. PR #62 is closed and must not be merged.
 - Runtime cache only; no persisted schema changes, AI calls, or additional memory database fields. No live browser benchmark or SillyTavern runtime test has been performed.
+
+## First-message and asynchronous host-context identity guards (2026-12-23)
+
+- User-message capture previously relied on `activeChatId`, which can still be empty before the first database load. A delayed load could then associate a captured message with whichever chat became active afterward.
+- User and assistant message capture now capture the host's stable chat ID before asynchronous work and verify the same chat, message object, swipe ID, and message text before writing. The user path checks again after hashing/loading; unknown chat identity fails closed.
+- Prompt injection and source-change event handling now also capture/check the host's stable chat identity across asynchronous loads and history search, preventing stale work from being applied to a newly active chat.
+- Full stacked CI passed via temporary validation-only PR #64, workflow run `51116041016`: 189 tests passed, 0 failed; `npm run check` succeeded. PR #64 is closed and must not be merged.
+- No data format or model/API behavior changed. Host event timing still needs the final user-side ST 1.19.1 regression pass.
