@@ -38,6 +38,12 @@ function safeText(value, max = 900) {
     return String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ').slice(0, max);
 }
 
+function provenanceNote(item) {
+    if (item?.retracted) return '来源已撤销；';
+    if (item?.superseded) return `来源后来修订为${safeText(item.latestRecordId, 80)}（${safeText(item.latestRecordType, 30)}）；`;
+    return '';
+}
+
 export function buildMemoryInjection(records, pending = [], options = {}) {
     const maxChars = options.maxChars ?? 6500;
     const projectedStates = options.liveState?.length
@@ -114,7 +120,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
                 if (goalCount >= 18) break;
                 const target = goal.target ? `|目标对象:${safeText(goal.target, 80)}` : '';
                 const links = goal.links?.slice(0, 2).map(item => item.resolved
-                    ? `${item.role}:${item.recordId}(${item.retracted ? '来源已撤销；' : ''}${item.goalStatus})`
+                    ? `${item.role}:${item.recordId}(${provenanceNote(item)}${item.goalStatus})`
                     : `${item.role}:${item.recordId}(未解析)`).join('; ') ?? '';
                 const line = `- [持有人:${safeText(character.characterId, 80)}|状态:${goal.goalStatus}|ID:${goal.recordId}|真伪:${goal.truthStatus}|置信度:${goal.confidence ?? '未知'}|控制:${goal.actorControl ?? 'unknown'}${target}${links ? `|目标关联:${links}` : ''}] ${safeText(goal.proposition, 300)}`;
                 if (exceedsBudget(line)) break;
@@ -132,7 +138,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
             const location = event.location ? `|地点:${safeText(event.location, 70)}` : '';
             const participants = event.participants.length ? `|参与者:${event.participants.map(x => safeText(x, 50)).join('、')}` : '';
             const links = event.links?.slice(0, 2).map(item => item.resolved
-                ? `${item.role}:${item.recordId}(${item.retracted ? '来源已撤销；' : ''}${item.eventStatus})`
+                ? `${item.role}:${item.recordId}(${provenanceNote(item)}${item.eventStatus})`
                 : `${item.role}:${item.recordId}(未解析)`).join('; ') ?? '';
             const line = `- [${event.eventStatus}|ID:${event.recordId}|真伪:${event.truthStatus}|控制:${event.actorControl}${subject}${object}${location}${participants}${links ? `|事件关联:${links}` : ''}] ${safeText(event.proposition, 300)}`;
             if (exceedsBudget(line)) break;
@@ -151,7 +157,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         appendLines('', '【人物之间的关系（有方向，不自动对称）】', '以下每条只描述 from 对 to 的态度或关系；没有反向记录就不能推断对方也有相同态度。关系记录是作者参考，不代表对方已经知情。');
         for (const relation of relations.slice(0, 20)) {
             const evidence = relation.evidence?.slice(0, 2).map(item => item.resolved
-                ? `${item.role}:${item.recordId}(${item.retracted ? '来源已撤销；' : ''}${safeText(item.proposition, 100)})`
+                ? `${item.role}:${item.recordId}(${provenanceNote(item)}${safeText(item.proposition, 100)})`
                 : `${item.role}:${item.recordId}(未解析)`).join('; ') ?? '';
             const line = `- [${safeText(relation.fromCharacterId, 80)} → ${safeText(relation.toCharacterId, 80)}|ID:${relation.recordId}|真伪:${relation.truthStatus}|认知:${relation.knowledgeStatus}|置信度:${relation.confidence ?? '未知'}|控制:${relation.actorControl ?? 'unknown'}${evidence ? `|事件依据:${evidence}` : ''}] ${safeText(relation.proposition, 320)}`;
             if (exceedsBudget(line)) break;
