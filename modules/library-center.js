@@ -276,7 +276,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
             throw new Error('GitHub 返回的 catalog.json 缺少有效内容或版本 SHA。');
         }
         const catalogText = new TextDecoder().decode(
-            Uint8Array.from(atob(catalogFile.content.replace(/\\s/g, '')), char => char.charCodeAt(0)),
+            Uint8Array.from(atob(catalogFile.content.replace(/\s/g, '')), char => char.charCodeAt(0)),
         );
         const catalog = JSON.parse(catalogText);
         const checked = validateCatalog(catalog);
@@ -298,7 +298,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         try {
             await githubRequest(apiRoot + '/contents/catalog.json', 'PUT', {
                 message: 'Register personal resource: ' + name + ' v' + version,
-                content: bytesToBase64(new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\\n')),
+                content: bytesToBase64(new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\n')),
                 sha: catalogFile.sha,
                 branch,
             }, accessToken);
@@ -313,7 +313,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
                     throw new Error('最新 catalog.json 内容无效');
                 }
                 const latestText = new TextDecoder().decode(
-                    Uint8Array.from(atob(latestFile.content.replace(/\\s/g, '')), char => char.charCodeAt(0)),
+                    Uint8Array.from(atob(latestFile.content.replace(/\s/g, '')), char => char.charCodeAt(0)),
                 );
                 latestCatalog = validateCatalog(JSON.parse(latestText));
             } catch (verificationError) {
