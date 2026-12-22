@@ -286,20 +286,69 @@ async function readGlobalSnapshot(snapshotId) {
     }
 }
 
+async function readGlobalSnapshotChain(snapshotId) {
+    if (typeof snapshotId !== 'string' || !snapshotId) throw new Error('快照链起点 ID 无效');
+    const db = await openMemoryDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const store = tx.objectStore(IDB_STORE);
+        const chain = [];
+        const seen = new Set();
+        let cursor = snapshotId;
+        let failure = null;
+        const abortWith = error => {
+            failure = error;
+            try { tx.abort(); } catch { reject(error); }
+        };
+        const readNext = () => {
+            if (!cursor || seen.has(cursor) || chain.length >= SNAPSHOT_CHECKPOINT_INTERVAL + 5) {
+                abortWith(new Error('记忆继承快照链过长、循环或缺少检查点'));
+                return;
+            }
+            const currentId = cursor;
+            seen.add(currentId);
+            const request = store.get(`${STORE_NS}:${currentId}`);
+            request.onsuccess = () => {
+                const node = request.result;
+                if (!node) {
+                    abortWith(new Error(`继承快照不存在：${currentId}`));
+                    return;
+                }
+                try { assertSnapshotStorageIdentity(node, currentId); }
+                catch (error) { abortWith(error); return; }
+                chain.push(node);
+                if (node.kind === 'base') {
+                    cursor = null;
+                    return;
+                }
+                if (node.kind !== 'delta' || !node.parentSnapshotId) {
+                    abortWith(new Error('继承快照链格式错误'));
+                    return;
+                }
+                cursor = node.parentSnapshotId;
+                // Queue the parent read inside the current IDB request callback
+                // so the whole chain remains within one readonly transaction.
+                readNext();
+            };
+            request.onerror = () => {
+                abortWith(request.error ?? new Error('读取继承快照失败'));
+            };
+        };
+        tx.oncomplete = () => {
+            if (!chain.length || chain.at(-1)?.kind !== 'base') {
+                reject(failure ?? new Error('继承快照链没有基础检查点'));
+                return;
+            }
+            resolve(chain);
+        };
+        tx.onerror = () => reject(failure ?? tx.error ?? new Error('读取继承快照事务失败'));
+        tx.onabort = () => reject(failure ?? tx.error ?? new Error('读取继承快照事务已中止'));
+        readNext();
+    });
+}
+
 async function reconstructGlobalSnapshot(snapshotId) {
-    const chain = [];
-    let cursor = snapshotId;
-    let hops = 0;
-    while (cursor) {
-        if (++hops > SNAPSHOT_CHECKPOINT_INTERVAL + 5) throw new Error('记忆继承快照链过长或缺少检查点');
-        const node = await readGlobalSnapshot(cursor);
-        if (!node) throw new Error(`继承快照不存在：${cursor}`);
-        assertSnapshotStorageIdentity(node, cursor);
-        chain.push(node);
-        if (node.kind === 'base') break;
-        if (node.kind !== 'delta' || !node.parentSnapshotId) throw new Error('继承快照链格式错误');
-        cursor = node.parentSnapshotId;
-    }
+    const chain = await readGlobalSnapshotChain(snapshotId);
     return replaySnapshotChain(chain);
 }
 
