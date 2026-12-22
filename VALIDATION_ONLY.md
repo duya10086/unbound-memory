@@ -1,0 +1,1 @@
+Temporary CI trigger for upload safety, import failure contracts, and final resource/module integration. Do not merge.
