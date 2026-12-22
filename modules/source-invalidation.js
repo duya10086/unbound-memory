@@ -35,8 +35,16 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
     };
 
     for (const change of activeChanges) {
-        const index = Number.isInteger(change.messageIndex) ? change.messageIndex : null;
-        const kind = change.sourceChangeKind ?? 'message-range';
+        const legacyReason = String(change.reason ?? '');
+        const inferredKind = /message_deleted/.test(legacyReason)
+            ? 'unknown-delete'
+            : /message_swipe_deleted/.test(legacyReason)
+                ? 'swipe-deleted'
+                : 'message-range';
+        const kind = change.sourceChangeKind ?? inferredKind;
+        const index = kind === 'unknown-delete'
+            ? null
+            : (Number.isInteger(change.messageIndex) ? change.messageIndex : null);
         const swipeId = Number.isInteger(change.swipeId) ? change.swipeId : null;
         const activeSwipeId = Number.isInteger(change.activeSwipeId) ? change.activeSwipeId : null;
 
