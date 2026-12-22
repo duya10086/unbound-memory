@@ -14,6 +14,8 @@ function deltaSnapshot(overrides = {}) {
         snapshotId: 'snap-next',
         chatId: 'chat-a',
         sequence: 12,
+        parentSnapshotId: 'snap-parent',
+        parentSequence: 0,
         depth: 3,
         activeBranchId: 'main',
         parentSession: null,
@@ -196,7 +198,7 @@ test('recovery promotes a durable marker after a simulated metadata-write crash'
         chatId: 'chat-a',
         readSnapshot: async id => {
             order.push('read-snapshot');
-            return { snapshotId: id, chatId: 'chat-a', sequence: 12, kind: 'delta', depth: 3 };
+            return { snapshotId: id, chatId: 'chat-a', sequence: 12, parentSnapshotId: 'snap-parent', parentSequence: 0, kind: 'delta', depth: 3 };
         },
         reconstructSnapshot: async () => {
             order.push('reconstruct');
