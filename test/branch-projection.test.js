@@ -158,3 +158,23 @@ test('record lifecycle rejects duplicate retraction in the same branch lineage',
     assert.equal(second[0].ok, false);
     assert.match(second[0].error, /already retracted/);
 });
+
+
+test('operation ID lookup remains idempotent within a batch without rescanning the journal per operation', () => {
+    const db = createDatabase('chat-operation-index');
+    const first = {
+        op: 'add_record', opId: 'same-operation',
+        data: { recordType: 'event', recordId: 'first-record', proposition: '首次写入' },
+    };
+    const duplicate = {
+        op: 'add_record', opId: 'same-operation',
+        data: { recordType: 'event', recordId: 'duplicate-record', proposition: '重复写入不应落库' },
+    };
+    const results = applyOperations(db, db.chatId, [first, duplicate]);
+    assert.equal(results[0].ok, true);
+    assert.equal(results[1].ok, true);
+    assert.equal(results[1].duplicate, true);
+    assert.equal(db.journal.length, 1);
+    assert.ok(db.records['first-record']);
+    assert.equal(db.records['duplicate-record'], undefined);
+});
