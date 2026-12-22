@@ -26,35 +26,51 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
 
     if (!activeChanges.length) return new Set();
 
-    const dirtyIndices = activeChanges
-        .map(item => item.messageIndex)
-        .filter(Number.isInteger);
-    const invalidateAll = dirtyIndices.length !== activeChanges.length;
-    const earliestDirtyIndex = dirtyIndices.length ? Math.min(...dirtyIndices) : null;
     const chatId = options.chatId ?? null;
     const invalidated = new Set();
 
-    if (invalidateAll) {
-        // Unknown event payload: withhold every chat-sourced record, but retain
-        // explicitly manual records that have no chat or record provenance.
-        for (const record of all) {
-            if (!record?.recordId) continue;
-            const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
-            if (refs.some(ref => {
-                if (!ref || (chatId && ref.chatId && ref.chatId !== chatId)) return false;
-                return Number.isInteger(ref.messageIndex) || Boolean(chatId && ref.chatId === chatId);
-            })) invalidated.add(record.recordId);
-        }
-    }
+    const belongsToChat = ref => {
+        if (!ref) return false;
+        return !(chatId && ref.chatId && ref.chatId !== chatId);
+    };
 
-    if (!invalidateAll) {
+    for (const change of activeChanges) {
+        const index = Number.isInteger(change.messageIndex) ? change.messageIndex : null;
+        const kind = change.sourceChangeKind ?? 'message-range';
+        const swipeId = Number.isInteger(change.swipeId) ? change.swipeId : null;
+        const activeSwipeId = Number.isInteger(change.activeSwipeId) ? change.activeSwipeId : null;
+
         for (const record of all) {
             if (!record?.recordId) continue;
             const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
             const directlyAffected = refs.some(ref => {
-                if (!ref || !Number.isInteger(ref.messageIndex) || ref.messageIndex < earliestDirtyIndex) return false;
-                if (chatId && ref.chatId && ref.chatId !== chatId) return false;
-                return true;
+                if (!belongsToChat(ref)) return false;
+
+                // Deleting a swipe affects only records derived from that exact
+                // message branch, not every later message in the conversation.
+                if (kind === 'swipe-deleted') {
+                    return index !== null && swipeId !== null
+                        && ref.messageIndex === index && ref.swipeId === swipeId;
+                }
+
+                // Selecting another swipe makes memories from the previous
+                // branch stale, while preserving memories for the active branch.
+                if (kind === 'swipe-selected') {
+                    return index !== null && activeSwipeId !== null
+                        && ref.messageIndex === index
+                        && Number.isInteger(ref.swipeId)
+                        && ref.swipeId !== activeSwipeId;
+                }
+
+                // MESSAGE_DELETED does not expose the deleted message index in
+                // ST 1.19.1; unknown-index changes therefore fail closed.
+                if (index === null) {
+                    return Number.isInteger(ref.messageIndex) || Boolean(chatId && ref.chatId === chatId);
+                }
+
+                // Editing a message may invalidate later conclusions through
+                // chronological dependence; retain the conservative range rule.
+                return Number.isInteger(ref.messageIndex) && ref.messageIndex >= index;
             });
             if (directlyAffected) invalidated.add(record.recordId);
         }
