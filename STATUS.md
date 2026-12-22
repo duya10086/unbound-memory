@@ -112,3 +112,15 @@ Current version: **0.4.0-beta**
 - Maintained implementation remains draft PR #24 and is not merged. Live SillyTavern 1.19.1 recovery/import testing remains outstanding.
 
 - Follow-up integrity checks now also verify that the snapshot object's embedded ID matches the IndexedDB storage key and reject duplicate operation sequence numbers across base and delta nodes. These checks passed the full stacked workflow via validation-only PR #32, commit `1690d38c60f64e1255796b4c327290479654f188`, run `51035070265` (`npm test` and `npm run check`). PR #32 is temporary and must not be merged.
+
+
+## Record lifecycle and branch-safety audit (2026-12-22)
+
+- `supersede_record` and `retract_record` now reject targets outside the active branch lineage. A branch can no longer mutate a record that exists only on a sibling branch.
+- `supersede_record` must target the latest visible, non-retracted version of that logical record. This prevents a stale reference from reviving an older state after a newer version has already been written.
+- New records cannot reuse an existing `recordId`, preventing accidental overwrite of historical provenance.
+- Repeated retraction of the same record in the same visible lineage is rejected rather than creating redundant tombstones.
+- Explicit operation-ID retries remain idempotent and are recognized before record-ID collision checks.
+- Added regression tests for sibling-branch mutation, stale supersession, record-ID overwrite, operation retry, and duplicate retraction.
+- Full stacked CI passed via temporary validation-only PR #33, commit `46d016b154ec63b5384b0bfb5b17c54ba4064bf7`, run `51036211242`: `npm test` and `npm run check` both succeeded. PR #33 is temporary and must not be merged.
+- Maintained implementation remains draft PR #24, unmerged. Live SillyTavern branch and rollback testing remains outstanding.
