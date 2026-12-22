@@ -81,3 +81,17 @@ test('marks an event dependency as superseded without rewriting its historical t
     assert.equal(link.latestRecordId, 'cause-new');
     assert.equal(link.proposition, '旧版起因');
 });
+
+test('marks a superseding event dependency as withdrawn when its latest revision was retracted', () => {
+    const result = projectWorldEvents([
+        event({ recordId: 'cause-old', logicalId: 'cause-logical', proposition: '旧版起因', seq: 1 }),
+        event({ recordId: 'cause-new', logicalId: 'cause-logical', proposition: '修订起因', seq: 2 }),
+        { recordType: 'event', recordId: 'retract-cause-new', retracted: true, retracts: 'cause-new', seq: 3 },
+        event({ recordId: 'effect', logicalId: 'effect', sourceRefs: [{ recordId: 'cause-old', role: 'caused_by' }], seq: 4 }),
+    ]);
+    const link = result.find(item => item.recordId === 'effect').links[0];
+    assert.equal(link.superseded, true);
+    assert.equal(link.latestRecordId, 'cause-new');
+    assert.equal(link.latestRecordRetracted, true);
+    assert.equal(link.sourceStatus, 'superseded_retracted');
+});
