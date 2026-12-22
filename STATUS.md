@@ -348,3 +348,12 @@ Current version: **0.4.0-beta**
 - Regression tests verify both default isolation and the explicit detached fast path.
 - Full stacked CI passed via temporary validation-only PR #56, workflow run `51113244830`: 183 tests passed, 0 failed; `npm run check` succeeded. PRs #56 and #57 are closed and must not be merged.
 - This is a narrow checkpoint-only allocation reduction. It does not remove the required queue snapshot clone, full materialized IndexedDB write, or reduce the dominant per-save persistence cost. No live benchmark or SillyTavern runtime test has been performed.
+
+
+## Branch ancestry projection indexing (2026-12-23)
+
+- Branch-visible record projection and state-index rebuild previously used `path.findIndex()` for every record, making visibility checks proportional to record count multiplied by branch depth.
+- Both paths now build one branch-ID-to-depth map per projection and use constant-time ancestry lookup for each record. Branch path construction also uses append plus one reverse rather than repeated front insertion, avoiding quadratic array movement on deep branch histories.
+- Branch lineage cutoffs remain unchanged: ancestor records written after the next child fork are still excluded. A regression test covers an 80-level branch chain and post-fork ancestor writes.
+- Full stacked CI passed via temporary validation-only PR #59, workflow run `51113818035`: 184 tests passed, 0 failed; `npm run check` succeeded. PR #59 is closed and must not be merged.
+- This reduces branch-projection CPU work when histories have deep branch trees; it does not change storage format or AI/model calls. No live browser benchmark or SillyTavern runtime test has been performed.
