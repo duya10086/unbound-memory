@@ -37,13 +37,15 @@ export function resolveProvenanceLink(ref, expectedType, index) {
     const retracted = Boolean(source.retracted || index.retractedIds?.has(source.recordId));
     const latest = index.latestByLogicalId?.get(source.logicalId ?? source.recordId) ?? source;
     const superseded = !retracted && latest.recordId !== source.recordId;
+    const latestRecordRetracted = Boolean(index.retractedIds?.has(latest.recordId));
     return {
         recordId,
         role: ref?.role ?? '',
         resolved: true,
         retracted,
         superseded,
-        sourceStatus: retracted ? 'retracted' : superseded ? 'superseded' : 'current',
+        sourceStatus: retracted ? 'retracted' : superseded ? (latestRecordRetracted ? 'superseded_retracted' : 'superseded') : 'current',
+        latestRecordRetracted,
         latestRecordId: latest.recordId,
         latestRecordType: latest.recordType,
         proposition: String(source.proposition ?? ''),
