@@ -1,0 +1,1 @@
+Temporary CI trigger for revision-aware delta projections, shallow snapshots, and updated module lifecycle tests. Do not merge.
