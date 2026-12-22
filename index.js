@@ -63,12 +63,19 @@ const IDB_NAME = 'unbound-memory-st-1191';
 const IDB_STORE = 'kv';
 let idbPromise;
 function openMemoryDb() {
-    if (!idbPromise) idbPromise = new Promise((resolve, reject) => {
-        const request = indexedDB.open(IDB_NAME, 1);
-        request.onupgradeneeded = () => request.result.createObjectStore(IDB_STORE);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-    });
+    if (!idbPromise) {
+        idbPromise = new Promise((resolve, reject) => {
+            const request = indexedDB.open(IDB_NAME, 1);
+            request.onupgradeneeded = () => request.result.createObjectStore(IDB_STORE);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error ?? new Error('IndexedDB open failed'));
+        }).catch(error => {
+            // A transient open failure must not poison the adapter for the
+            // lifetime of the page; the next storage operation may retry.
+            idbPromise = null;
+            throw error;
+        });
+    }
     return idbPromise;
 }
 async function idbGet(key) {
@@ -95,7 +102,8 @@ async function idbDelete(key) {
         const tx = db.transaction(IDB_STORE, 'readwrite');
         tx.objectStore(IDB_STORE).delete(key);
         tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB delete failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB delete transaction aborted'));
     });
 }
 function getGlobalStore() {
