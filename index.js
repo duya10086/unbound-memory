@@ -1097,7 +1097,7 @@ async function applyOrphan(key, orphan) {
                     lastAttemptAt: isoNow(),
                 },
             });
-            setStatus(`恢复成功 ${ops.length - failedOps.length} 条；失败 ${failedOps.length} 条、解析异常 ${remainingBlocks.length} 块，未完成内容已保留`, failedOps.length > 0 || remainingBlocks.length > 0);
+            setStatus(`恢复成功 ${ops.length - failedOps.length} 条；失败 ${failedOps.length} 条、解析异常 ${remainingBlocks.length} 块，未完成内容已保留`, failedOps.length === 0 && remainingBlocks.length === 0);
         } else {
             await store.deleteJson({ namespace: STORE_NS, key });
             const chatKey = (await sha256(activeChatId))?.slice(0, 24) ?? 'unknown';
