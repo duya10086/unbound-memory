@@ -358,7 +358,7 @@ function attachSourceRefs(ops, ref) {
 }
 
 async function saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, contentHash = null, chatIdOverride = null) {
-    if (!parsed?.blocks?.length) return;
+    if (!parsed || (!parsed.blocks?.length && !parsed.ops?.length)) return;
     try {
         const handle = host?.api?.chat?.current?.handle?.();
         const chatId = chatIdOverride ?? (handle ? await handle.stableId() : 'unknown-chat');
@@ -459,14 +459,33 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
             db.pending.push({ pendingId: randomId('pending'), reason: `记忆增量解析失败：${block.error}`, raw: block.raw, messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
         }
         const ref = sourceRef(messageIndex, swipeId, hash);
-        const ops = attachSourceRefs(parsed.ops, ref);
+        const captureKey = `capture:${activeChatId}:${messageIndex}:${swipeId}:${hash}`;
+        const preparedOps = prepareOrphanOperations(captureKey, parsed.ops);
+        const ops = attachSourceRefs(preparedOps, ref);
         if (ops.length) {
             const results = applyOperations(db, activeChatId, ops, {
                 source: { chatId: activeChatId, messageIndex, swipeId, contentHash: hash, generationType },
             });
-            const failures = results.filter(x => !x.ok);
+            const failedOps = getFailedOrphanOperations(ops, results);
+            const failures = results.map((result, index) => ({ ...result, operationData: result?.ok ? undefined : ops[index] })).filter(x => !x.ok);
             if (failures.length) {
-                db.pending.push({ pendingId: randomId('pending'), reason: '部分记忆增量未通过校验', detail: failures, messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
+                db.pending.push({
+                    pendingId: `capture-failures:${messageIndex}:${swipeId}:${hash}`,
+                    reason: '部分记忆增量未通过校验；失败操作已保留在暂存区',
+                    detail: failures,
+                    messageIndex,
+                    swipeId,
+                    createdAt: isoNow(),
+                    status: 'needs_review',
+                });
+                await saveOrphanedMemoryBlock(
+                    messageIndex,
+                    swipeId,
+                    { blocks: parsed.blocks.filter(x => !x.ok), ops: failedOps },
+                    'partial memory increment application failure',
+                    hash,
+                    activeChatId,
+                );
             }
             lastStatus = `已处理记忆增量：${ops.length - failures.length} 项成功`;
         } else if (parsed.blocks.some(x => x.ok)) {
