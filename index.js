@@ -1,11 +1,21 @@
-import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, rebuildStateIndex } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getLiveStateView, getBranchVisibleRecords, getBranchVisiblePendingView, addPendingItem, updatePendingItem, removePendingItem, rebuildStateIndex, validateDatabaseForImport } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
-import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
+import { assertSnapshotStorageIdentity, makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
+import { searchChatMessages } from './modules/history-search.js';
+import { assertChatScope } from './core/session-guard.js';
+import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentMessageSnapshot, matchesCurrentSource, withoutInvalidatedRecords } from './modules/source-invalidation.js';
+import { buildProjectionContextRecords, createProjectionContextIndex, getCachedProjectionProvenanceIndex } from './modules/projection-context.js';
+import { createOrphanKey, getFailedOrphanOperations, prepareOrphanOperations } from './modules/orphan-recovery.js';
+import { createCoalescedSaveQueue } from './core/save-coordinator.js';
+import { commitSnapshotWithRecovery, createPendingSnapshotCommit, needsSnapshotReconstruction, recoverPendingSnapshotCommit, resolvePendingSnapshotCommit } from './core/snapshot-commit.js';
+import { createModuleManager } from './core/module-manager.js';
+import { createAsyncTaskTracker, createLifecycleGuard } from './core/lifecycle.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
+const PENDING_COMMIT_KEY = 'pending-snapshot-commit';
 const CURRENT_VERSION = '0.4.0-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
@@ -18,6 +28,10 @@ const DEFAULT_SETTINGS = {
     autoCapture: true,
     topK: 12,
     maxInjectionChars: 6500,
+    modules: {
+        'memory-engine': true,
+        'resource-center': true,
+    },
 };
 
 let host;
@@ -27,12 +41,17 @@ let eventTypes;
 let activeHandle;
 let activeChatId;
 let activeDb;
-let settings = { ...DEFAULT_SETTINGS };
+let settings = { ...DEFAULT_SETTINGS, modules: { ...DEFAULT_SETTINGS.modules } };
 let panel;
 let listeners = [];
 let loadSerial = 0;
-let saveQueue = Promise.resolve();
+const lifecycle = createLifecycleGuard();
+const eventTasks = createAsyncTaskTracker();
+const isCurrentLifecycle = token => lifecycle.isCurrent(token);
 const snapshotStateByChat = new Map();
+const sourceInvalidationCache = new WeakMap();
+const sourceMarkerViewCache = new WeakMap();
+const branchProjectionRecordsCache = new WeakMap();
 const SNAPSHOT_CHECKPOINT_INTERVAL = 50;
 let lastStatus = '等待会话';
 
@@ -55,12 +74,19 @@ const IDB_NAME = 'unbound-memory-st-1191';
 const IDB_STORE = 'kv';
 let idbPromise;
 function openMemoryDb() {
-    if (!idbPromise) idbPromise = new Promise((resolve, reject) => {
-        const request = indexedDB.open(IDB_NAME, 1);
-        request.onupgradeneeded = () => request.result.createObjectStore(IDB_STORE);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-    });
+    if (!idbPromise) {
+        idbPromise = new Promise((resolve, reject) => {
+            const request = indexedDB.open(IDB_NAME, 1);
+            request.onupgradeneeded = () => request.result.createObjectStore(IDB_STORE);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error ?? new Error('IndexedDB open failed'));
+        }).catch(error => {
+            // A transient open failure must not poison the adapter for the
+            // lifetime of the page; the next storage operation may retry.
+            idbPromise = null;
+            throw error;
+        });
+    }
     return idbPromise;
 }
 async function idbGet(key) {
@@ -81,13 +107,44 @@ async function idbSet(key, value) {
         tx.onabort = () => reject(tx.error);
     });
 }
+async function idbSetMany(entries) {
+    const db = await openMemoryDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        const store = tx.objectStore(IDB_STORE);
+        for (const [key, value] of entries) store.put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB batch write failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB batch write aborted'));
+    });
+}
 async function idbDelete(key) {
     const db = await openMemoryDb();
     return new Promise((resolve, reject) => {
         const tx = db.transaction(IDB_STORE, 'readwrite');
         tx.objectStore(IDB_STORE).delete(key);
         tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB delete failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB delete transaction aborted'));
+    });
+}
+async function idbDeletePendingCommit(chatId, expectedSnapshotId) {
+    const key = `${STORE_NS}:${chatId}:${PENDING_COMMIT_KEY}`;
+    const db = await openMemoryDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        const store = tx.objectStore(IDB_STORE);
+        let deleted = false;
+        const request = store.get(key);
+        request.onsuccess = () => {
+            if (request.result?.snapshotId === expectedSnapshotId) {
+                store.delete(key);
+                deleted = true;
+            }
+        };
+        tx.oncomplete = () => resolve(deleted);
+        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB pending marker cleanup failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB pending marker cleanup aborted'));
     });
 }
 function getGlobalStore() {
@@ -110,9 +167,17 @@ function getLegacyHandle() {
             getJson: ({ namespace, key }) => idbGet(`${namespace}:${chatId}:${key}`),
             setJson: ({ namespace, key, value }) => idbSet(`${namespace}:${chatId}:${key}`, value),
         },
+        searchMessages: async ({ query, limit = 5, filters = {} } = {}) =>
+            searchChatMessages(globalThis.SillyTavern?.getContext?.()?.chat ?? ctx?.chat, query, { limit, filters }),
         metadata: {
-            get: async () => ctx.chatMetadata ?? {},
+            get: async () => {
+                assertChatScope(currentStableChatId, chatId);
+                return ctx.chatMetadata ?? {};
+            },
             setExtension: async ({ namespace, value }) => {
+                // A queued save may outlive the chat that created this handle.
+                // Never write its snapshot pointer into whichever chat is active later.
+                assertChatScope(currentStableChatId, chatId);
                 const metadata = ctx.chatMetadata ?? {};
                 metadata.extensions ??= {};
                 metadata.extensions[namespace] = value;
@@ -124,18 +189,83 @@ function getLegacyHandle() {
 
 async function loadSettings() {
     const saved = ctx?.extensionSettings?.[EXT_ID];
-    if (saved && typeof saved === 'object') settings = { ...DEFAULT_SETTINGS, ...saved };
+    if (saved && typeof saved === 'object') {
+        settings = {
+            ...DEFAULT_SETTINGS,
+            ...saved,
+            modules: { ...DEFAULT_SETTINGS.modules, ...(saved.modules ?? {}) },
+        };
+    }
 }
 
 async function saveSettings() {
     if (ctx?.extensionSettings) {
-        ctx.extensionSettings[EXT_ID] = { ...settings };
+        ctx.extensionSettings[EXT_ID] = {
+            ...settings,
+            modules: { ...settings.modules },
+        };
         ctx.saveSettingsDebounced?.();
     }
 }
 
 function metadataLineage(meta) {
     return meta?.extensions?.[EXT_ID] ?? null;
+}
+
+function pendingCommitStorageKey(chatId) {
+    return `${STORE_NS}:${chatId}:${PENDING_COMMIT_KEY}`;
+}
+
+async function readPendingSnapshotCommit(chatId) {
+    return idbGet(pendingCommitStorageKey(chatId));
+}
+
+async function writeSnapshotAndPendingCommit(chatId, snapshot, marker) {
+    await idbSetMany([
+        [`${STORE_NS}:${snapshot.snapshotId}`, snapshot],
+        [pendingCommitStorageKey(chatId), marker],
+    ]);
+}
+
+async function clearPendingSnapshotCommit(chatId, snapshotId) {
+    return idbDeletePendingCommit(chatId, snapshotId);
+}
+
+async function snapshotIsAncestor(ancestorSnapshotId, descendantSnapshotId) {
+    let cursor = descendantSnapshotId;
+    let hops = 0;
+    while (cursor) {
+        if (cursor === ancestorSnapshotId) return true;
+        if (++hops > SNAPSHOT_CHECKPOINT_INTERVAL + 5) {
+            throw new Error('快照祖先校验超过安全深度');
+        }
+        const node = await readGlobalSnapshot(cursor);
+        if (!node) return false;
+        assertSnapshotStorageIdentity(node, cursor);
+        if (node.kind === 'base') return false;
+        if (node.kind !== 'delta' || !node.parentSnapshotId) {
+            throw new Error('快照祖先链格式错误');
+        }
+        cursor = node.parentSnapshotId;
+    }
+    return false;
+}
+
+async function reconcilePendingSnapshotCommit(handle, chatId, initialMeta = null) {
+    const meta = initialMeta ?? await handle.metadata.get();
+    const lineage = metadataLineage(meta);
+    const marker = await readPendingSnapshotCommit(chatId);
+    if (!marker) return { lineage, database: null, action: 'none' };
+    return recoverPendingSnapshotCommit({
+        marker,
+        lineage,
+        chatId,
+        readSnapshot: readGlobalSnapshot,
+        reconstructSnapshot: reconstructGlobalSnapshot,
+        commitMetadata: value => handle.metadata.setExtension({ namespace: EXT_ID, value }),
+        clearMarker: snapshotId => clearPendingSnapshotCommit(chatId, snapshotId),
+        isAncestor: snapshotIsAncestor,
+    });
 }
 
 async function readGlobalSnapshot(snapshotId) {
@@ -156,6 +286,7 @@ async function reconstructGlobalSnapshot(snapshotId) {
         if (++hops > SNAPSHOT_CHECKPOINT_INTERVAL + 5) throw new Error('记忆继承快照链过长或缺少检查点');
         const node = await readGlobalSnapshot(cursor);
         if (!node) throw new Error(`继承快照不存在：${cursor}`);
+        assertSnapshotStorageIdentity(node, cursor);
         chain.push(node);
         if (node.kind === 'base') break;
         if (node.kind !== 'delta' || !node.parentSnapshotId) throw new Error('继承快照链格式错误');
@@ -164,8 +295,9 @@ async function reconstructGlobalSnapshot(snapshotId) {
     return replaySnapshotChain(chain);
 }
 
-async function loadCurrentChat(force = false) {
+async function loadCurrentChat(force = false, expectedGeneration = lifecycle.capture()) {
     const serial = ++loadSerial;
+    if (!isCurrentLifecycle(expectedGeneration)) return null;
     const handle = getLegacyHandle();
     if (!handle) {
         activeHandle = null;
@@ -175,6 +307,7 @@ async function loadCurrentChat(force = false) {
         return null;
     }
     const chatId = await handle.stableId();
+    if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
     if (!force && activeChatId === chatId && activeDb) return activeDb;
 
     activeHandle = handle;
@@ -186,108 +319,191 @@ async function loadCurrentChat(force = false) {
         handle.metadata.get(),
         handle.store.getJson({ namespace: STORE_NS, key: DB_KEY }).catch(() => null),
     ]);
-    if (serial !== loadSerial) return null;
+    if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
 
-    const lineage = metadataLineage(meta);
+    let lineage = metadataLineage(meta);
     let db = stored;
     let inheritedCopy = false;
 
-    // Chat copy: metadata carries an immutable snapshot pointer. A new stable chat ID
-    // gets a physically independent copy of that snapshot, never a shared DB handle.
+    // A copied chat may be created while its source has a durable WAL marker but
+    // has not yet published the matching chat metadata pointer.
     if (lineage?.ownerChatId && lineage.ownerChatId !== chatId) {
-        const sourceDb = await reconstructGlobalSnapshot(lineage.snapshotId);
-        if (serial !== loadSerial) return null;
+        let sourceSnapshotId = lineage.snapshotId;
+        const sourceMarker = await readPendingSnapshotCommit(lineage.ownerChatId);
+        if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
+        if (sourceMarker) {
+            const sourceDecision = resolvePendingSnapshotCommit(sourceMarker, lineage, lineage.ownerChatId);
+            if (sourceDecision.action === 'promote' || sourceDecision.action === 'clear') {
+                const candidate = await reconstructGlobalSnapshot(sourceMarker.snapshotId);
+                if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
+                if (candidate.chatId !== lineage.ownerChatId || candidate.sequence !== sourceMarker.sequence) {
+                    throw new Error('复制来源的待提交快照校验失败；已阻止继承不完整数据。');
+                }
+                sourceSnapshotId = sourceMarker.snapshotId;
+            }
+        }
+        const sourceDb = await reconstructGlobalSnapshot(sourceSnapshotId);
+        if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
         if (sourceDb.chatId !== lineage.ownerChatId) {
             throw new Error('复制会话继承快照的来源 ID 不匹配；已阻止创建空记忆库。');
         }
         db = forkSession(sourceDb, lineage.ownerChatId, chatId);
-        db.parentSession.snapshotId = lineage.snapshotId;
+        db.parentSession.snapshotId = sourceSnapshotId;
         db.parentSession.snapshotLabel = '复制会话自动继承';
         inheritedCopy = true;
         lastStatus = '已从复制来源继承完整记忆，并建立独立副本';
-    } else if (lineage?.snapshotId && (!db || db.chatId !== chatId || (db.sequence ?? 0) < (lineage.snapshotSequence ?? 0))) {
-        const restored = await reconstructGlobalSnapshot(lineage.snapshotId);
-        if (serial !== loadSerial) return null;
-        if (restored.chatId !== chatId) throw new Error('当前会话的记忆快照归属不匹配，已拒绝加载。');
-        db = restored;
-        await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
-    } else if (db && db.chatId !== chatId) {
-        throw new Error('本地记忆库会话 ID 不匹配，已拒绝加载，防止串会话。');
+    } else {
+        const recovery = await reconcilePendingSnapshotCommit(handle, chatId, meta);
+        lineage = recovery.lineage;
+        if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
+        const materializationNeeded = lineage?.snapshotId
+            ? needsSnapshotReconstruction(lineage, db, chatId)
+            : false;
+        if (recovery.database) {
+            db = recovery.database;
+            if (materializationNeeded) {
+                await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
+                if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
+                lineage = { ...lineage, materializedSnapshotId: lineage.snapshotId };
+                await handle.metadata.setExtension({ namespace: EXT_ID, value: lineage });
+                if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
+            }
+        } else if (lineage?.snapshotId && materializationNeeded) {
+            const restored = await reconstructGlobalSnapshot(lineage.snapshotId);
+            if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
+            if (restored.chatId !== chatId) throw new Error('当前会话的记忆快照归属不匹配，已拒绝加载。');
+            db = restored;
+            await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
+            if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
+            lineage = { ...lineage, materializedSnapshotId: lineage.snapshotId };
+            await handle.metadata.setExtension({ namespace: EXT_ID, value: lineage });
+            if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
+        } else if (db && db.chatId !== chatId) {
+            throw new Error('本地记忆库会话 ID 不匹配，已拒绝加载，防止串会话。');
+        }
     }
 
     if (lineage?.ownerChatId === chatId && lineage.snapshotId) {
-        snapshotStateByChat.set(chatId, { snapshotId: lineage.snapshotId, sequence: lineage.snapshotSequence ?? 0, depth: lineage.snapshotDepth ?? 0 });
+        snapshotStateByChat.set(chatId, {
+            snapshotId: lineage.snapshotId,
+            sequence: lineage.snapshotSequence ?? 0,
+            depth: lineage.snapshotDepth ?? 0,
+            materializedSnapshotId: Object.hasOwn(lineage, 'materializedSnapshotId')
+                ? lineage.materializedSnapshotId
+                : lineage.snapshotId,
+        });
     } else {
         snapshotStateByChat.delete(chatId);
     }
     if (!db) db = createDatabase(chatId);
     if (db.chatId !== chatId) throw new Error('记忆库隔离校验失败');
     rebuildStateIndex(db, chatId, db.activeBranchId);
-    if (serial !== loadSerial) return null;
+    if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
 
     activeHandle = handle;
     activeChatId = chatId;
     activeDb = db;
     updatePanel();
     if (inheritedCopy) await queuePersist(true); // child gets its own base checkpoint
+    if (serial !== loadSerial || !isCurrentLifecycle(expectedGeneration)) return null;
     return db;
 }
 
-async function persistDatabase(handle, chatId, db, commitInfo) {
+async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = null) {
     if (!handle || !chatId || db?.chatId !== chatId) throw new Error('记忆保存被隔离校验拒绝');
-    await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
-
-    const globalStore = getGlobalStore();
-    if (!globalStore) throw new Error('缺少全局扩展存储，无法创建复制继承快照');
     const { snapshotId, parentSnapshotId, parentSequence, forceBase } = commitInfo;
-    const snapshot = forceBase || !parentSnapshotId
-        ? makeBaseSnapshot(db, snapshotId, isoNow())
-        : makeDeltaSnapshot(db, { snapshotId, parentSnapshotId, parentSequence, parentDepth: commitInfo.parentDepth ?? 0, createdAt: isoNow() });
-    await globalStore.setJson({ namespace: STORE_NS, key: snapshotId, value: snapshot });
-    await handle.metadata.setExtension({
-        namespace: EXT_ID,
-        value: {
-            ownerChatId: chatId,
-            snapshotId,
-            snapshotSequence: db.sequence,
-            snapshotDepth: snapshot.depth ?? 0,
-            branchId: db.activeBranchId,
-            schemaVersion: db.schemaVersion,
-            parentSession: db.parentSession ?? null,
-        },
+    const materialize = forceBase || !parentSnapshotId;
+    const snapshot = materialize
+        ? makeBaseSnapshot(db, snapshotId, isoNow(), { databaseIsDetached: true })
+        : makeDeltaSnapshot(db, {
+            snapshotId, parentSnapshotId, parentSequence,
+            parentDepth: commitInfo.parentDepth ?? 0,
+            createdAt: isoNow(),
+            snapshotDataIsDetached: true,
+        }, sourceIndex);
+    const materializedSnapshotId = materialize
+        ? snapshotId
+        : (commitInfo.materializedSnapshotId ?? null);
+    const marker = createPendingSnapshotCommit({
+        chatId,
+        snapshot,
+        expectedParentSnapshotId: commitInfo.expectedParentSnapshotId ?? null,
+        expectedParentSequence: parentSequence ?? 0,
+        materializedSnapshotId,
+        schemaVersion: db.schemaVersion,
+        parentSession: db.parentSession ?? null,
     });
-    return { snapshotId, sequence: db.sequence, depth: snapshot.depth ?? 0 };
+
+    await commitSnapshotWithRecovery({
+        snapshot,
+        marker,
+        materialize,
+        writeMaterialized: value => handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db }),
+        writeSnapshotAndMarker: value => writeSnapshotAndPendingCommit(chatId, value, marker),
+        commitMetadata: value => handle.metadata.setExtension({ namespace: EXT_ID, value }),
+        clearMarker: snapshotId => clearPendingSnapshotCommit(chatId, snapshotId),
+        fallbackMaterializeOnFailure: true,
+    });
+    return {
+        snapshotId,
+        sequence: db.sequence,
+        depth: snapshot.depth ?? 0,
+        materializedSnapshotId,
+    };
 }
 
-function queuePersist(forceBase = false) {
-    if (!activeHandle || !activeChatId || !activeDb) return Promise.resolve();
-    const handle = activeHandle;
-    const chatId = activeChatId;
-    const snapshot = clone(activeDb);
-    saveQueue = saveQueue.catch(() => {}).then(async () => {
-        const parent = snapshotStateByChat.get(chatId) ?? { snapshotId: null, sequence: 0 };
-        const checkpointDue = (parent.depth ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL - 1 || snapshot.sequence - (parent.sequence ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL;
+const saveCoordinator = createCoalescedSaveQueue({
+    cloneSnapshot: clone,
+    persistSnapshot: async ({ handle, chatId, snapshot, sourceIndex, forceBase }) => {
+        const recovery = await reconcilePendingSnapshotCommit(handle, chatId);
+        const lineage = recovery.lineage;
+        if (lineage?.ownerChatId === chatId && lineage.snapshotId) {
+            snapshotStateByChat.set(chatId, {
+                snapshotId: lineage.snapshotId,
+                sequence: lineage.snapshotSequence ?? 0,
+                depth: lineage.snapshotDepth ?? 0,
+                materializedSnapshotId: Object.hasOwn(lineage, 'materializedSnapshotId')
+                    ? lineage.materializedSnapshotId
+                    : lineage.snapshotId,
+            });
+        }
+        const parent = snapshotStateByChat.get(chatId) ?? {
+            snapshotId: null, sequence: 0, depth: 0, materializedSnapshotId: null,
+        };
+        const checkpointDue = (parent.depth ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL - 1
+            || snapshot.sequence - (parent.sequence ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL;
         const snapshotId = randomId('snap');
+        const isBase = forceBase || checkpointDue || !parent.snapshotId;
         const result = await persistDatabase(handle, chatId, snapshot, {
             snapshotId,
-            parentSnapshotId: forceBase || checkpointDue ? null : parent.snapshotId,
+            parentSnapshotId: isBase ? null : parent.snapshotId,
+            expectedParentSnapshotId: parent.snapshotId,
             parentSequence: parent.sequence ?? 0,
             parentDepth: parent.depth ?? 0,
-            forceBase: forceBase || checkpointDue || !parent.snapshotId,
-        });
+            materializedSnapshotId: parent.materializedSnapshotId,
+            forceBase: isBase,
+        }, sourceIndex);
         snapshotStateByChat.set(chatId, result);
         if (activeChatId === chatId && activeHandle === handle) {
-            // Current metadata pointer is now advanced to this immutable snapshot.
             lastStatus = lastStatus || '记忆已保存';
         }
         return result;
+    },
+});
+
+function queuePersist(forceBase = false) {
+    if (!activeHandle || !activeChatId || !activeDb) return Promise.resolve();
+    return saveCoordinator.enqueue({
+        handle: activeHandle,
+        chatId: activeChatId,
+        db: activeDb,
+        forceBase,
     });
-    return saveQueue;
 }
 
-function addPending(reason, messageIndex = null, swipeId = null, detail = null) {
+function addPending(reason, messageIndex = null, swipeId = null, detail = null, metadata = {}) {
     if (!activeDb || !activeChatId) return;
-    activeDb.pending.push({
+    addPendingItem(activeDb, {
         pendingId: randomId('pending'),
         reason,
         messageIndex,
@@ -296,6 +512,7 @@ function addPending(reason, messageIndex = null, swipeId = null, detail = null) 
         branchId: activeDb.activeBranchId,
         createdAt: isoNow(),
         status: 'needs_review',
+        ...metadata,
     });
     lastStatus = `记忆待核对：${reason}`;
     queuePersist().catch(error => setStatus(`待核对记录保存失败：${error.message}`, false));
@@ -312,20 +529,44 @@ function sourceRef(messageIndex, swipeId, contentHash) {
 }
 
 async function onUserMessage(messageIndex) {
-    if (!settings.enabled || !settings.autoCapture) return;
-    const chatIdAtStart = activeChatId;
+    if (!lifecycle.active || !settings.enabled || !settings.autoCapture) return;
+    const generation = lifecycle.capture();
+    // The first user message may arrive before the initial database load has
+    // populated activeChatId. Capture the host's stable chat identity directly;
+    // never let a delayed load attach an earlier chat message to a new session.
+    const chatIdAtStart = currentStableChatId();
     const message = ctx.chat?.[messageIndex];
-    const db = await loadCurrentChat();
-    if (chatIdAtStart && activeChatId !== chatIdAtStart) return;
-    if (!db || !message) return;
-    const hash = await sha256(message.mes ?? '');
-    appendTurn(db, activeChatId, {
+    if (!chatIdAtStart || !message) return;
+    const originalText = String(message.mes ?? '');
+    const swipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+    const hash = await sha256(originalText);
+    if (!isCurrentLifecycle(generation)) return;
+    const db = await loadCurrentChat(false, generation);
+    if (!isCurrentLifecycle(generation)) return;
+    const currentMessage = ctx.chat?.[messageIndex];
+    const currentSwipeId = Number.isInteger(currentMessage?.swipe_id) ? currentMessage.swipe_id : 0;
+    if (!db || activeDb !== db || activeChatId !== chatIdAtStart
+        || currentStableChatId() !== chatIdAtStart
+        || !matchesCurrentMessageSnapshot({
+            expectedChatId: chatIdAtStart,
+            actualChatId: activeChatId,
+            expectedMessage: message,
+            actualMessage: currentMessage,
+            expectedSwipeId: swipeId,
+            actualSwipeId: currentSwipeId,
+            expectedCleanText: originalText,
+            actualCleanText: currentMessage ? String(currentMessage.mes ?? '') : null,
+        })) return;
+
+    appendTurn(db, chatIdAtStart, {
         role: 'user', messageIndex, swipeId: null, contentHash: hash,
         content: '', source: 'chat_message_reference',
     });
     await queuePersist();
+    if (!isCurrentLifecycle(generation) || activeChatId !== chatIdAtStart) return;
     lastStatus = '已记录用户消息场记';
-    updatePanel();
+    setStatus(lastStatus);
+    updateOverview();
 }
 
 function attachSourceRefs(ops, ref) {
@@ -341,14 +582,23 @@ function attachSourceRefs(ops, ref) {
 }
 
 async function saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, contentHash = null, chatIdOverride = null) {
-    if (!parsed?.blocks?.length) return;
+    if (!parsed || (!parsed.blocks?.length && !parsed.ops?.length)) return;
     try {
         const handle = host?.api?.chat?.current?.handle?.();
         const chatId = chatIdOverride ?? (handle ? await handle.stableId() : 'unknown-chat');
         const store = getGlobalStore();
         if (!store) return;
         const chatKey = (await sha256(chatId))?.slice(0, 24) ?? 'unknown';
-        const key = `orphan-${chatKey}-${messageIndex}-${crypto.randomUUID()}`;
+        const payloadHash = await sha256(JSON.stringify({
+            ops: parsed.ops,
+            blocks: (parsed.blocks ?? []).map(block => ({ ok: block.ok, error: block.error, raw: block.raw })),
+        })) ?? crypto.randomUUID();
+        const key = createOrphanKey({
+            chatKey,
+            messageIndex: Number.isInteger(messageIndex) && messageIndex >= 0 ? messageIndex : 0,
+            swipeId: Number.isInteger(swipeId) && swipeId >= 0 ? swipeId : 0,
+            payloadHash,
+        });
         await store.setJson({
             namespace: STORE_NS,
             key,
@@ -373,7 +623,11 @@ async function saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, con
 }
 
 async function onAssistantMessage(messageIndex, generationType = 'normal') {
-    const chatIdAtStart = activeChatId;
+    if (!lifecycle.active) return;
+    const lifecycleToken = lifecycle.capture();
+    // Capture the host's stable identity even when the first response arrives
+    // before loadCurrentChat() has populated activeChatId.
+    const chatIdAtStart = currentStableChatId();
     const message = ctx.chat?.[messageIndex];
     if (!message) return;
 
@@ -392,21 +646,45 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
         }
     }
 
-    if (!settings.enabled) return;
+    if (!isCurrentLifecycle(lifecycleToken) || !settings.enabled) return;
+    // With capture disabled and no machine-memory block, this response has no
+    // memory-side effect. Avoid loading/cloning/saving the database needlessly.
+    if (!settings.autoCapture && parsed.blocks.length === 0) return;
     let db;
     try {
-        db = await loadCurrentChat();
-        if (chatIdAtStart && activeChatId !== chatIdAtStart) {
-            await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, 'chat changed while handling assistant response', hash, chatIdAtStart);
+        db = await loadCurrentChat(false, lifecycleToken);
+        if (!isCurrentLifecycle(lifecycleToken)) return;
+        const currentMessage = ctx.chat?.[messageIndex];
+        const currentSwipeId = Number.isInteger(currentMessage?.swipe_id) ? currentMessage.swipe_id : 0;
+        const currentCleanText = currentMessage
+            ? parseMemoryBlocks(String(currentMessage.mes ?? '')).clean
+            : null;
+        if (!matchesCurrentMessageSnapshot({
+            expectedChatId: chatIdAtStart,
+            actualChatId: activeChatId,
+            expectedMessage: message,
+            actualMessage: currentMessage,
+            expectedSwipeId: swipeId,
+            actualSwipeId: currentSwipeId,
+            expectedCleanText: parsed.clean,
+            actualCleanText: currentCleanText,
+        })) {
+            await saveOrphanedMemoryBlock(
+                messageIndex, swipeId, parsed,
+                'assistant message, swipe, or chat changed while memory storage was loading',
+                hash, chatIdAtStart,
+            );
             return;
         }
     } catch (error) {
-        await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, hash, chatIdAtStart);
+        if (!isCurrentLifecycle(lifecycleToken)) return;
+        await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, hash, chatIdAtStart ?? 'unknown-chat');
         setStatus(`记忆库不可用；正文已清理，增量已尽力暂存：${error.message}`, false);
         return;
     }
     if (!db) {
-        await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, 'current chat database unavailable', hash, chatIdAtStart);
+        if (!isCurrentLifecycle(lifecycleToken)) return;
+        await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, 'current chat database unavailable', hash, chatIdAtStart ?? 'unknown-chat');
         return;
     }
 
@@ -416,22 +694,45 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
             content: '', source: `chat_message_reference:${generationType}`,
         });
     } else if (parsed.blocks.length) {
-        db.pending.push({ pendingId: randomId('pending'), reason: '自动记忆记录已关闭；本轮机器增量未自动应用', raw: parsed.blocks.map(x => x.raw).join('\n'), messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
+        addPendingItem(db, { pendingId: randomId('pending'), reason: '自动记忆记录已关闭；本轮机器增量未自动应用', raw: parsed.blocks.map(x => x.raw).join('\n'), messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
     }
 
     if (settings.autoCapture && parsed.blocks.length) {
         for (const block of parsed.blocks.filter(x => !x.ok)) {
-            db.pending.push({ pendingId: randomId('pending'), reason: `记忆增量解析失败：${block.error}`, raw: block.raw, messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
+            addPendingItem(db, { pendingId: randomId('pending'), reason: `记忆增量解析失败：${block.error}`, raw: block.raw, messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
         }
         const ref = sourceRef(messageIndex, swipeId, hash);
-        const ops = attachSourceRefs(parsed.ops, ref);
+        const captureKey = `capture:${activeChatId}:${messageIndex}:${swipeId}:${hash}`;
+        const preparedOps = prepareOrphanOperations(captureKey, parsed.ops);
+        const ops = attachSourceRefs(preparedOps, ref);
         if (ops.length) {
             const results = applyOperations(db, activeChatId, ops, {
                 source: { chatId: activeChatId, messageIndex, swipeId, contentHash: hash, generationType },
             });
-            const failures = results.filter(x => !x.ok);
+            const failedOps = getFailedOrphanOperations(ops, results);
+            const failures = results.map((result, index) => ({ ...result, operationData: result?.ok ? undefined : ops[index] })).filter(x => !x.ok);
             if (failures.length) {
-                db.pending.push({ pendingId: randomId('pending'), reason: '部分记忆增量未通过校验', detail: failures, messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
+                const pendingId = `capture-failures:${messageIndex}:${swipeId}:${hash}`;
+                const pendingItem = {
+                    pendingId,
+                    reason: '部分记忆增量未通过校验；失败操作已保留在暂存区',
+                    detail: failures,
+                    messageIndex,
+                    swipeId,
+                    createdAt: db.pending.find(item => item.pendingId === pendingId)?.createdAt ?? isoNow(),
+                    status: 'needs_review',
+                };
+                const existingPending = db.pending.find(item => item.pendingId === pendingId);
+                if (existingPending) updatePendingItem(db, pendingId, pendingItem);
+                else addPendingItem(db, pendingItem);
+                await saveOrphanedMemoryBlock(
+                    messageIndex,
+                    swipeId,
+                    { blocks: parsed.blocks.filter(x => !x.ok), ops: failedOps },
+                    'partial memory increment application failure',
+                    hash,
+                    activeChatId,
+                );
             }
             lastStatus = `已处理记忆增量：${ops.length - failures.length} 项成功`;
         } else if (parsed.blocks.some(x => x.ok)) {
@@ -440,21 +741,83 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
     }
 
     await queuePersist();
-    updatePanel();
+    if (!isCurrentLifecycle(lifecycleToken) || activeChatId !== db.chatId) return;
+    if (parsed.blocks.length) updatePanel();
+    else {
+        setStatus(lastStatus);
+        updateOverview();
+    }
+}
+
+function getCachedBranchProjectionRecords(db, chatId, branchId) {
+    const cached = branchProjectionRecordsCache.get(db);
+    if (cached?.branchId === branchId && cached.journal === db.journal
+        && cached.journalLength === (db.journal?.length ?? 0)
+        && cached.recordsObject === db.records) return cached.records;
+    const records = createProjectionContextIndex(getBranchVisibleRecords(db, chatId, branchId));
+    branchProjectionRecordsCache.set(db, {
+        branchId,
+        journal: db.journal,
+        journalLength: db.journal?.length ?? 0,
+        recordsObject: db.records,
+        records,
+    });
+    return records;
+}
+
+function getSourceMarkersForPendingView(branchPending) {
+    if (!Array.isArray(branchPending)) return [];
+    const cached = sourceMarkerViewCache.get(branchPending);
+    if (cached) return cached;
+    const markers = branchPending.filter(isSourceInvalidation);
+    sourceMarkerViewCache.set(branchPending, markers);
+    return markers;
+}
+
+function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending, branchRecords = null) {
+    const sourceMarkers = getSourceMarkersForPendingView(branchPending);
+    const cached = sourceInvalidationCache.get(db);
+    if (cached?.branchId === branchId && cached.journal === db.journal
+        && cached.journalLength === (db.journal?.length ?? 0)
+        && cached.recordsObject === db.records && cached.pendingView === branchPending) return cached.invalidated;
+    if (!sourceMarkers.length) {
+        const empty = new Set();
+        sourceInvalidationCache.set(db, {
+            branchId, journal: db.journal, journalLength: db.journal?.length ?? 0,
+            recordsObject: db.records, pendingView: branchPending, invalidated: empty,
+        });
+        return empty;
+    }
+    const invalidated = collectInvalidatedRecordIds(
+        Array.isArray(branchRecords) ? branchRecords : getBranchVisibleRecords(db, chatId, branchId),
+        sourceMarkers, { chatId },
+    );
+    sourceInvalidationCache.set(db, {
+        branchId,
+        journal: db.journal,
+        journalLength: db.journal?.length ?? 0,
+        recordsObject: db.records,
+        pendingView: branchPending,
+        invalidated,
+    });
+    return invalidated;
 }
 
 async function onPromptReady(eventData) {
-    if (!Array.isArray(eventData?.chat)) return;
+    if (!lifecycle.active || !Array.isArray(eventData?.chat)) return;
+    const generation = lifecycle.capture();
     // Defense in depth: never send machine memory blocks back to the model,
     // even if an older chat/swipe or another extension left one in the prompt.
     stripMemoryBlocksFromPrompt(eventData.chat);
-    const initialChatId = activeChatId;
-    const initialHandle = activeHandle;
+    const initialChatId = currentStableChatId() ?? activeChatId;
+    const initialHandle = initialChatId && initialChatId === activeChatId ? activeHandle : null;
     if (!settings.enabled || !settings.autoInject || eventData?.dryRun === true) return;
-    const db = await loadCurrentChat();
+    const db = await loadCurrentChat(false, generation);
+    if (!isCurrentLifecycle(generation)) return;
     const targetChatId = initialChatId ?? activeChatId;
     const targetHandle = initialHandle ?? activeHandle;
-    if (!db || db.chatId !== targetChatId || activeChatId !== targetChatId || activeHandle !== targetHandle) return;
+    if (!db || db.chatId !== targetChatId || activeChatId !== targetChatId
+        || currentStableChatId() !== targetChatId || activeHandle !== targetHandle) return;
     const lastUserIndex = eventData.chat.reduce((last, item, index) => item?.role === 'user' ? index : last, -1);
     const query = lastUserIndex >= 0 ? contentToText(eventData.chat[lastUserIndex]?.content) : '';
     const retrievedRecords = retrieve(db, targetChatId, query, {
@@ -462,12 +825,24 @@ async function onPromptReady(eventData) {
         branchId: db.activeBranchId,
         topK: settings.topK,
     });
-    const unresolvedIndices = db.pending.filter(item => item.status !== 'resolved' && Number.isInteger(item.messageIndex)).map(item => item.messageIndex);
-    const earliestDirtyIndex = unresolvedIndices.length ? Math.min(...unresolvedIndices) : null;
-    // Until a user reviews a changed/deleted/swiped source, hide records from that
-    // point onward rather than inject potentially stale downstream conclusions.
-    const records = earliestDirtyIndex == null ? retrievedRecords : retrievedRecords.filter(record =>
-        !(record.sourceRefs ?? []).some(ref => Number.isInteger(ref.messageIndex) && ref.messageIndex >= earliestDirtyIndex));
+    // Source changes invalidate direct message-derived records and every record
+    // that explicitly depends on them. Include superseded branch-visible records
+    // when walking the dependency graph, not only the top-K retrieval result.
+    const branchPending = getBranchVisiblePendingView(db, targetChatId, db.activeBranchId);
+    const branchProjectionIndex = getCachedBranchProjectionRecords(db, targetChatId, db.activeBranchId);
+    const invalidatedRecordIds = getInvalidatedRecordsForBranch(
+        db, targetChatId, db.activeBranchId, branchPending, branchProjectionIndex.records,
+    );
+    const records = withoutInvalidatedRecords(retrievedRecords, invalidatedRecordIds);
+    // Specialized projections need exact provenance targets (and their later
+    // revisions/retractions), even when those records do not rank in top-K.
+    // Keep generic retrieval bounded; only linked context is expanded.
+    const projectionRecords = buildProjectionContextRecords(
+        records,
+        branchProjectionIndex,
+        invalidatedRecordIds,
+    );
+    const provenanceIndex = getCachedProjectionProvenanceIndex(branchProjectionIndex, invalidatedRecordIds);
     let historyHits = [];
     const searchHandle = targetHandle;
     if (query.trim().length >= 2 && typeof searchHandle?.searchMessages === 'function') {
@@ -483,43 +858,91 @@ async function onPromptReady(eventData) {
             console.warn('[Unbound Memory] historical search failed', error);
         }
     }
-    if (activeChatId !== targetChatId || activeHandle !== targetHandle) return;
-    const liveState = getLiveState(db, targetChatId, db.activeBranchId);
-    const injection = buildMemoryInjection(records, db.pending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState });
+    if (!isCurrentLifecycle(generation) || activeChatId !== targetChatId
+        || currentStableChatId() !== targetChatId || activeHandle !== targetHandle) return;
+    const liveState = withoutInvalidatedRecords(getLiveStateView(db, targetChatId, db.activeBranchId), invalidatedRecordIds);
+    const injection = buildMemoryInjection(projectionRecords, branchPending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState, genericRecords: records, liveStateIsCurrentProjection: true, provenanceIndex });
     const marker = '[UNBOUND MEMORY SYSTEM v1]';
     if (eventData.chat.some(item => typeof item?.content === 'string' && item.content.includes(marker))) return;
     const systemMessage = { role: 'system', content: injection };
     if (lastUserIndex >= 0) eventData.chat.splice(lastUserIndex, 0, systemMessage);
     else eventData.chat.push(systemMessage);
     lastStatus = `已注入 ${records.length} 条相关记忆`;
-    updatePanel();
+    setStatus(lastStatus);
 }
 
-function eventIndex(args) {
-    if (Number.isInteger(args?.[0])) return args[0];
-    if (Number.isInteger(args?.[0]?.messageId)) return args[0].messageId;
-    if (Number.isInteger(args?.[0]?.index)) return args[0].index;
-    return null;
-}
-
-async function onSourceChanged(...args) {
+async function onSourceChanged(type, messageIndex = null, swipeId = null, metadata = {}) {
     try {
-        const chatIdAtStart = activeChatId;
-        const index = eventIndex(args);
-        const type = args[1] ?? 'message_changed';
-        await loadCurrentChat();
-        if (!activeDb || (chatIdAtStart && activeChatId !== chatIdAtStart)) return;
-        addPending(`聊天记录发生${type}变化，相关记忆需要重新核对`, index, null, { eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) });
+        if (!lifecycle.active) return;
+        const generation = lifecycle.capture();
+        const chatIdAtStart = currentStableChatId();
+        if (!chatIdAtStart) return;
+        await loadCurrentChat(false, generation);
+        if (!isCurrentLifecycle(generation) || !activeDb
+            || activeChatId !== chatIdAtStart || currentStableChatId() !== chatIdAtStart) return;
+        // Advance the shared sequence for the source-change marker itself.
+        // This distinguishes an edit before versus after a child branch fork,
+        // even when no memory record was added between those two moments.
+        activeDb.sequence = (activeDb.sequence ?? 0) + 1;
+        addPending(
+            `聊天记录发生${type}变化，相关记忆及其依赖记录需要重新核对`,
+            Number.isInteger(messageIndex) ? messageIndex : null,
+            Number.isInteger(swipeId) ? swipeId : null,
+            { eventType: type },
+            {
+                invalidatesSources: true,
+                sourceChangeKind: metadata.sourceChangeKind ?? 'message-range',
+                activeSwipeId: Number.isInteger(metadata.activeSwipeId) ? metadata.activeSwipeId : null,
+                invalidationSequence: activeDb.sequence ?? 0,
+            },
+        );
     } catch (error) {
         setStatus(`处理聊天记录变更失败：${error.message}`, false);
     }
 }
 
+function onMessageEdited(messageIndex) {
+    return onSourceChanged('message_edited', messageIndex, null, { sourceChangeKind: 'message-range' });
+}
+
+function onMessageDeleted() {
+    // SillyTavern 1.19.1 emits chat.length after deletion, not the deleted
+    // message ID. Do not misinterpret the new length as a source index.
+    return onSourceChanged('message_deleted', null, null, { sourceChangeKind: 'unknown-delete' });
+}
+
+function onMessageSwiped(messageIndex) {
+    const message = Number.isInteger(messageIndex) ? ctx?.chat?.[messageIndex] : null;
+    const activeSwipeId = Number.isInteger(message?.swipe_id) ? message.swipe_id : null;
+    return onSourceChanged('message_swiped', messageIndex, null, {
+        sourceChangeKind: 'swipe-selected',
+        activeSwipeId,
+    });
+}
+
+function onSwipeDeleted(payload) {
+    if (!payload || typeof payload !== 'object') {
+        return onSourceChanged('message_swipe_deleted', null, null, { sourceChangeKind: 'unknown-delete' });
+    }
+    return onSourceChanged(
+        'message_swipe_deleted',
+        Number.isInteger(payload.messageId) ? payload.messageId : null,
+        Number.isInteger(payload.swipeId) ? payload.swipeId : null,
+        { sourceChangeKind: 'swipe-deleted' },
+    );
+}
+
 function bindEvent(name, handler) {
     const eventName = eventTypes?.[name];
     if (!eventName) return;
-    eventSource.on(eventName, handler);
-    listeners.push([eventName, handler]);
+    const wrapped = (...args) => {
+        if (!lifecycle.active) return;
+        const task = eventTasks.track(() => handler(...args));
+        task.catch(error => console.error('[Unbound Toolbox] host event handler failed', name, error));
+        return task;
+    };
+    eventSource.on(eventName, wrapped);
+    listeners.push([eventName, wrapped]);
 }
 
 function setStatus(message, good = true) {
@@ -539,6 +962,26 @@ function addText(parent, tag, text, className = '') {
     if (className) el.className = className;
     parent.append(el);
     return el;
+}
+
+
+function addJsonDetails(parent, label, value, maxChars = 16000) {
+    const details = document.createElement('details');
+    details.className = 'ubm-json-details';
+    const summary = document.createElement('summary');
+    summary.textContent = label;
+    const pre = document.createElement('pre');
+    let serialized;
+    try {
+        serialized = JSON.stringify(value, null, 2) ?? '无可显示的数据';
+    } catch {
+        serialized = '数据无法序列化显示；原始暂存内容仍保留。';
+    }
+    if (serialized.length > maxChars) serialized = `${serialized.slice(0, maxChars)}\n…（内容过长，界面仅显示前 ${maxChars} 个字符）`;
+    pre.textContent = serialized;
+    details.append(summary, pre);
+    parent.append(details);
+    return details;
 }
 
 function setUpdateInfo(message, state = 'neutral') {
@@ -644,12 +1087,13 @@ function mountPanel() {
             <div class="ubt-hero-title">无界 · 创作工具箱</div>
             <div class="ubt-hero-subtitle">记忆、角色卡与预设，统一管理的创作工作台</div>
           </div>
-          <div class="ubt-version">BETA <span>0.3.0</span></div>
+          <div class="ubt-version">${CURRENT_VERSION}</div>
         </div>
         <div class="ubt-module-grid" aria-label="功能模块">
-          <div class="ubt-module-tile ubt-module-active">
+          <div class="ubt-module-tile ubt-module-active" data-module-id="memory-engine">
             <div class="ubt-module-icon">◈</div><div class="ubt-module-name">记忆引擎</div>
             <div class="ubt-module-desc">会话记忆 · 检索 · 继承</div><span class="ubt-module-state">运行中</span>
+            <button type="button" class="ubt-module-toggle" data-module-toggle="memory-engine">停用</button>
           </div>
           <div class="ubt-module-tile">
             <div class="ubt-module-icon">▤</div><div class="ubt-module-name">预设管理</div>
@@ -659,9 +1103,10 @@ function mountPanel() {
             <div class="ubt-module-icon">▧</div><div class="ubt-module-name">角色卡管理</div>
             <div class="ubt-module-desc">PNG / JSON 解析基础已建立</div><span class="ubt-module-state ubt-state-building">接入中</span>
           </div>
-          <div class="ubt-module-tile">
+          <div class="ubt-module-tile" data-module-id="resource-center">
             <div class="ubt-module-icon">⌘</div><div class="ubt-module-name">GitHub 资源中心</div>
             <div class="ubt-module-desc">正式版与个人修改版分离</div><span class="ubt-module-state ubt-state-planned">待接入</span>
+            <button type="button" class="ubt-module-toggle" data-module-toggle="resource-center">停用</button>
           </div>
         </div>
         <section id="ubt-library-center" class="ubt-library-center"></section>
@@ -670,7 +1115,7 @@ function mountPanel() {
           <div id="ubm-status" data-state="good"></div>
           <section class="ubm-update-section" aria-label="插件更新">
             <div class="ubm-update-heading">插件版本</div>
-            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.3.0-beta。通过 GitHub API 检查版本；更新包以 ZIP 方式下载。</div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：${CURRENT_VERSION}。通过 GitHub API 检查版本；更新包以 ZIP 方式下载。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
               <a id="ubm-install-update" href="#" target="_blank" rel="noopener" hidden>下载更新 ZIP</a>
@@ -698,16 +1143,17 @@ function mountPanel() {
           <div class="ubm-actions"><button id="ubm-add" type="button">保存记忆</button><button id="ubm-branch" type="button">创建剧情分支</button><button id="ubm-rollback" type="button">回滚到序号</button></div>
           <div class="ubm-actions"><select id="ubm-branch-select" aria-label="当前剧情分支"></select><button id="ubm-switch-branch" type="button">切换分支</button></div>
           <div class="ubm-actions"><button id="ubm-export" type="button">导出本会话记忆</button><label class="ubm-file">导入记忆<input id="ubm-import" type="file" accept="application/json,.json" /></label><button id="ubm-snapshot" type="button">创建继承快照</button></div>
-          <p class="ubm-note">记忆按会话独立保存。复制会话默认从复制时的快照继承，随后独立更新。人物认知与作者资料分开标记。聊天编辑、删除或切换旧 swipe 后，插件会暂时停止注入受影响楼层及其后续来源的记忆；你核对后再标记已解决。</p>
+          <p class="ubm-note">记忆按会话独立保存。复制会话默认从复制时的快照继承，随后独立更新。人物认知与作者资料分开标记。聊天编辑、删除或切换旧 swipe 后，插件会停止注入受影响来源及其依赖记忆。标记待办已处理不会恢复旧记忆；请依据当前聊天内容重新建立有效记录。</p>
         </section>
       </div>
     `;
     settingsHost.append(root);
     panel = root.querySelector('#ubm-panel');
-    try { mountLibraryCenter(root.querySelector('#ubt-library-center')); }
-    catch (error) { console.error('[Unbound Toolbox] resource center failed to mount', error); }
     root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
     root.querySelector('#ubm-check-updates').addEventListener('click', checkForUpdates);
+    for (const button of root.querySelectorAll('[data-module-toggle]')) {
+        button.addEventListener('click', () => { void toggleModule(button.dataset.moduleToggle, button); });
+    }
     
     root.querySelector('#ubm-search').addEventListener('input', renderRecords);
     root.querySelector('#ubm-toggle-inject').addEventListener('click', async () => { settings.autoInject = !settings.autoInject; await saveSettings(); updatePanel(); });
@@ -722,21 +1168,25 @@ function mountPanel() {
     updatePanel();
 }
 
+function updateOverview() {
+    if (!panel) return;
+    const overview = panel.querySelector('#ubm-overview');
+    if (!overview) return;
+    overview.replaceChildren();
+    if (!activeDb || !activeChatId) {
+        addText(overview, 'p', '当前没有已加载的聊天记忆。');
+        return;
+    }
+    const stats = getStats(activeDb, activeChatId);
+    addText(overview, 'p', `会话：${activeChatId}`);
+    addText(overview, 'p', `记录 ${stats.records} 条 · 场记 ${stats.turns} 条 · 当前状态 ${stats.liveStateRecords} 项 · 分支 ${stats.branches} 个 · 待核对 ${stats.pending} 项`);
+    addText(overview, 'p', `当前分支：${stats.activeBranchId} · 版本序号：${stats.sequence}`);
+}
+
 function updatePanel() {
     if (!panel) return;
     setStatus(lastStatus, !/失败|拒绝|不存在|不匹配/.test(lastStatus));
-    const overview = panel.querySelector('#ubm-overview');
-    if (overview) {
-        overview.replaceChildren();
-        if (!activeDb || !activeChatId) {
-            addText(overview, 'p', '当前没有已加载的聊天记忆。');
-        } else {
-            const stats = getStats(activeDb, activeChatId);
-            addText(overview, 'p', `会话：${activeChatId}`);
-            addText(overview, 'p', `记录 ${stats.records} 条 · 场记 ${stats.turns} 条 · 当前状态 ${stats.liveStateRecords} 项 · 分支 ${stats.branches} 个 · 待核对 ${stats.pending} 项`);
-            addText(overview, 'p', `当前分支：${stats.activeBranchId} · 版本序号：${stats.sequence}`);
-        }
-    }
+    updateOverview();
     const inject = panel.querySelector('#ubm-toggle-inject');
     const capture = panel.querySelector('#ubm-toggle-capture');
     if (inject) inject.textContent = `自动注入：${settings.autoInject ? '开' : '关'}`;
@@ -793,29 +1243,54 @@ function renderPending() {
     const container = panel?.querySelector('#ubm-pending');
     if (!container) return;
     container.replaceChildren();
-    const pending = (activeDb?.pending ?? []).filter(x => x.status !== 'resolved');
+    // Keep resolved source invalidations visible: closing their review task must
+    // not hide the fact that the old evidence remains withheld.
+    const pending = (activeDb?.pending ?? []).filter(x => x.status !== 'resolved' || isSourceInvalidation(x));
     if (!pending.length) return addText(container, 'p', '没有待核对事项。', 'ubm-note');
     for (const item of pending.slice(-12).reverse()) {
         const card = document.createElement('article');
         card.className = 'ubm-record';
+        const sourceInvalidation = isSourceInvalidation(item);
         addText(card, 'div', item.reason ?? '待核对事项');
         if (item.messageIndex != null) addText(card, 'div', `来源消息 #${item.messageIndex}`, 'ubm-meta');
-        const resolve = document.createElement('button');
-        resolve.type = 'button';
-        resolve.textContent = '标记已核对';
-        resolve.addEventListener('click', async () => {
-            item.status = 'resolved';
-            item.resolvedAt = isoNow();
-            await queuePersist();
-            updatePanel();
-        });
-        card.append(resolve);
+        if (item.detail != null) addJsonDetails(card, '查看失败操作详情', item.detail);
+        if (sourceInvalidation) {
+            addText(card, 'div',
+                item.status === 'resolved'
+                    ? '待办已处理；变更前的旧记忆仍保持隔离，变更后新建的有效记录不受影响。'
+                    : '处理待办不会恢复旧记忆。变更后基于当前聊天内容新建的记录可正常使用，但引用旧记录的仍会被隔离。',
+                'ubm-note');
+        }
+        if (item.status !== 'resolved') {
+            const resolve = document.createElement('button');
+            resolve.type = 'button';
+            resolve.textContent = '标记已处理';
+            resolve.addEventListener('click', async () => {
+                updatePendingItem(activeDb, item.pendingId, { status: 'resolved', resolvedAt: isoNow() });
+                await queuePersist();
+                updatePanel();
+            });
+            card.append(resolve);
+        }
         container.append(card);
     }
 }
 
 async function editRecord(record) {
     try {
+        // The manual editor carries forward the old sourceRefs unchanged. It
+        // cannot prove that an invalidated record has been re-grounded in the
+        // current chat, so do not let this shortcut create a fresh-looking copy.
+        if (activeDb && activeChatId && hasSourceInvalidations(getBranchVisiblePendingView(activeDb, activeChatId, activeDb.activeBranchId))) {
+            const branchPending = getBranchVisiblePendingView(activeDb, activeChatId, activeDb.activeBranchId);
+            const invalidated = getInvalidatedRecordsForBranch(
+                activeDb, activeChatId, activeDb.activeBranchId, branchPending,
+            );
+            if (invalidated.has(record.recordId)) {
+                window.alert('这条记忆的原始来源已经失效。请根据当前聊天内容重新建立一条记忆，不要直接沿用旧来源修正。');
+                return;
+            }
+        }
         const proposition = window.prompt('修正这条记忆（旧版本会保留在历史记录中）：', record.proposition);
         if (proposition === null || proposition.trim() === '' || proposition.trim() === record.proposition) return;
         const data = {
@@ -872,6 +1347,10 @@ async function renderOrphans() {
             addText(card, 'div', `消息 #${orphan.messageIndex ?? '?'} · swipe ${orphan.swipeId ?? '?'}`, 'ubm-meta');
             addText(card, 'div', orphan.error ?? '记忆库暂不可用时暂存的增量');
             addText(card, 'div', `${orphan.parseableOps?.length ?? 0} 条可解析操作；${orphan.blocks?.filter(x => !x.ok).length ?? 0} 条解析失败`, 'ubm-meta');
+            addJsonDetails(card, '查看暂存内容', {
+                operations: orphan.parseableOps ?? [],
+                parseFailures: (orphan.blocks ?? []).filter(x => !x.ok),
+            });
             const apply = document.createElement('button');
             apply.type = 'button';
             apply.textContent = '应用到当前会话';
@@ -888,22 +1367,87 @@ async function applyOrphan(key, orphan) {
     try {
         const db = await loadCurrentChat();
         if (!db || db.chatId !== orphan.chatId || db.chatId !== activeChatId) throw new Error('暂存增量与当前会话不匹配');
-        const ref = sourceRef(orphan.messageIndex, orphan.swipeId, orphan.contentHash);
-        const ops = attachSourceRefs(orphan.parseableOps ?? [], ref);
-        const results = ops.length ? applyOperations(db, activeChatId, ops, { source: { chatId: activeChatId, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, contentHash: orphan.contentHash } }) : [];
-        const failures = results.filter(x => !x.ok);
-        for (const block of (orphan.blocks ?? []).filter(x => !x.ok)) {
-            db.pending.push({ pendingId: randomId('pending'), reason: `暂存增量解析失败：${block.error}`, raw: block.raw, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, createdAt: isoNow(), status: 'needs_review' });
+
+        // Orphaned machine increments may outlive edits or swipe changes. Never
+        // turn an old captured increment into a fresh post-invalidation record
+        // based on message index alone.
+        const sourceMessage = Number.isInteger(orphan.messageIndex) ? ctx?.chat?.[orphan.messageIndex] : null;
+        if (!sourceMessage) throw new Error('原始聊天消息已不存在；暂存增量保留，但不能自动恢复');
+        const actualSwipeId = Number.isInteger(sourceMessage.swipe_id) ? sourceMessage.swipe_id : 0;
+        const normalizedSourceText = parseMemoryBlocks(String(sourceMessage.mes ?? '')).clean;
+        const actualContentHash = await sha256(normalizedSourceText);
+        const sourceMessageAfterHash = ctx?.chat?.[orphan.messageIndex];
+        const textAfterHash = sourceMessageAfterHash
+            ? parseMemoryBlocks(String(sourceMessageAfterHash.mes ?? '')).clean
+            : null;
+        const swipeAfterHash = Number.isInteger(sourceMessageAfterHash?.swipe_id) ? sourceMessageAfterHash.swipe_id : 0;
+        if (activeChatId !== db.chatId || currentStableChatId() !== db.chatId
+            || sourceMessageAfterHash !== sourceMessage
+            || textAfterHash !== normalizedSourceText
+            || !matchesCurrentSource({
+                expectedContentHash: orphan.contentHash,
+                actualContentHash,
+                expectedSwipeId: orphan.swipeId,
+                actualSwipeId: actualSwipeId,
+            })
+            || swipeAfterHash !== actualSwipeId) {
+            throw new Error('暂存增量的原始消息或 swipe 已变化；请保留暂存内容并重新核对，不能自动恢复旧来源');
         }
-        if (failures.length) db.pending.push({ pendingId: randomId('pending'), reason: '暂存增量应用失败', detail: failures, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, createdAt: isoNow(), status: 'needs_review' });
+        const ref = sourceRef(orphan.messageIndex, orphan.swipeId, orphan.contentHash);
+        // Stable IDs make a retry safe even if the database save succeeds but
+        // updating/deleting the orphan file fails afterward.
+        const preparedOps = prepareOrphanOperations(key, orphan.parseableOps ?? []);
+        const ops = attachSourceRefs(preparedOps, ref);
+        const results = ops.length ? applyOperations(db, activeChatId, ops, { source: { chatId: activeChatId, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, contentHash: orphan.contentHash } }) : [];
+        const failedOps = getFailedOrphanOperations(ops, results);
+        const failures = results.map((result, index) => ({ ...result, operationData: result?.ok ? undefined : ops[index] })).filter(x => !x.ok);
+        const remainingBlocks = (orphan.blocks ?? []).filter(x => !x.ok);
+        const pendingId = `orphan-recovery:${key}`;
+        const existingPending = db.pending.find(item => item.pendingId === pendingId);
+        if (failures.length) {
+            const pendingItem = {
+                pendingId,
+                reason: '暂存增量应用失败；失败操作仍保留在暂存区，可修复后重试',
+                detail: failures,
+                messageIndex: orphan.messageIndex,
+                swipeId: orphan.swipeId,
+                createdAt: existingPending?.createdAt ?? isoNow(),
+                status: 'needs_review',
+            };
+            if (existingPending) updatePendingItem(db, pendingId, pendingItem);
+            else addPendingItem(db, pendingItem);
+        } else {
+            removePendingItem(db, pendingId);
+        }
         await queuePersist();
+
         const store = getGlobalStore();
-        await store.deleteJson({ namespace: STORE_NS, key });
-        const chatKey = (await sha256(activeChatId))?.slice(0, 24) ?? 'unknown';
-        const indexKey = `orphan-index-${chatKey}`;
-        const index = await store.getJson({ namespace: STORE_NS, key: indexKey }).catch(() => []);
-        await store.setJson({ namespace: STORE_NS, key: indexKey, value: (Array.isArray(index) ? index : []).filter(item => item !== key) });
-        setStatus(`已恢复 ${results.length - failures.length} 条记忆增量`);
+        const remainingOps = failedOps;
+        if (remainingOps.length || remainingBlocks.length) {
+            // Keep only operations that did not commit. Successfully committed
+            // operations have stable opIds, so even a stale orphan copy is safe.
+            await store.setJson({
+                namespace: STORE_NS,
+                key,
+                value: {
+                    ...orphan,
+                    parseableOps: remainingOps,
+                    blocks: remainingBlocks,
+                    error: remainingOps.length
+                        ? `部分恢复成功；仍有 ${remainingOps.length} 条操作失败，已保留待重试`
+                        : `可解析操作已恢复；仍有 ${remainingBlocks.length} 个解析失败区块待人工处理`,
+                    lastAttemptAt: isoNow(),
+                },
+            });
+            setStatus(`恢复成功 ${ops.length - failedOps.length} 条；失败 ${failedOps.length} 条、解析异常 ${remainingBlocks.length} 块，未完成内容已保留`, failedOps.length === 0 && remainingBlocks.length === 0);
+        } else {
+            await store.deleteJson({ namespace: STORE_NS, key });
+            const chatKey = (await sha256(activeChatId))?.slice(0, 24) ?? 'unknown';
+            const indexKey = `orphan-index-${chatKey}`;
+            const index = await store.getJson({ namespace: STORE_NS, key: indexKey }).catch(() => []);
+            await store.setJson({ namespace: STORE_NS, key: indexKey, value: (Array.isArray(index) ? index : []).filter(item => item !== key) });
+            setStatus(`已恢复 ${results.length} 条记忆增量`);
+        }
         updatePanel();
     } catch (error) { setStatus(`恢复失败：${error.message}`, false); }
 }
@@ -994,14 +1538,22 @@ function exportDatabase() {
 
 async function importDatabase(event) {
     const file = event.target.files?.[0];
-    if (!file || !activeChatId) return;
+    const targetChatId = activeChatId;
+    const targetHandle = activeHandle;
+    if (!file || !targetChatId || !targetHandle) return;
     try {
         const imported = JSON.parse(await file.text());
-        if (!imported?.chatId || !imported?.branches || !Array.isArray(imported?.journal)) throw new Error('文件不是有效的无界记忆数据库');
+        // Reading a file is asynchronous; never let a pending import follow a chat switch.
+        if (activeChatId !== targetChatId || activeHandle !== targetHandle) {
+            throw new Error('读取文件期间会话已切换，请在目标会话重新导入');
+        }
+        validateDatabaseForImport(imported);
         const importedId = imported.chatId;
-        const newDb = forkSession(imported, importedId, activeChatId);
+        const newDb = forkSession(imported, importedId, targetChatId);
         activeDb = newDb;
-        await queuePersist();
+        // An imported session is a new lineage. It must start with a full base snapshot,
+        // never append onto the destination chat's previous snapshot chain.
+        await queuePersist(true);
         setStatus(`已导入并独立继承 ${importedId} 的记忆`);
         updatePanel();
     } catch (error) { setStatus(`导入失败：${error.message}`, false); }
@@ -1029,35 +1581,192 @@ function bindEvents() {
         try { await onPromptReady(eventData); }
         catch (error) { setStatus(`记忆注入失败：${error.message}`, false); }
     });
-    bindEvent('MESSAGE_EDITED', onSourceChanged);
-    bindEvent('MESSAGE_UPDATED', onSourceChanged);
-    bindEvent('MESSAGE_DELETED', onSourceChanged);
-    bindEvent('MESSAGE_SWIPED', onSourceChanged);
-    bindEvent('MESSAGE_SWIPE_DELETED', onSourceChanged);
+    bindEvent('MESSAGE_EDITED', onMessageEdited);
+    // MESSAGE_UPDATED also fires when the user cancels editing; MESSAGE_EDITED
+    // is the precise event for committed message edits in ST 1.19.1.
+    bindEvent('MESSAGE_DELETED', onMessageDeleted);
+    bindEvent('MESSAGE_SWIPED', onMessageSwiped);
+    bindEvent('MESSAGE_SWIPE_DELETED', onSwipeDeleted);
+}
+
+function unbindEvents() {
+    if (eventSource) {
+        for (const [eventName, handler] of listeners) eventSource.removeListener?.(eventName, handler);
+    }
+    listeners = [];
+}
+
+const moduleManager = createModuleManager({
+    onError: (...args) => console.error(...args),
+});
+
+moduleManager.register({
+    id: 'memory-engine',
+    name: '记忆引擎',
+    description: '会话记忆、检索、注入与来源保护',
+    start: async () => {
+        try { bindEvents(); }
+        catch (error) { unbindEvents(); throw error; }
+    },
+    stop: async () => {
+        unbindEvents();
+        await eventTasks.flush();
+    },
+    getStatus: () => 'Chat Completion lifecycle',
+});
+
+moduleManager.register({
+    id: 'resource-center',
+    name: 'GitHub 资源中心',
+    description: '角色卡与预设资源浏览、导入和个人修改版管理',
+    start: async ({ root } = {}) => {
+        const container = root?.querySelector('#ubt-library-center');
+        if (!container) throw new Error('资源中心容器不存在');
+        try {
+            mountLibraryCenter(container);
+        } catch (error) {
+            container.replaceChildren();
+            throw error;
+        }
+    },
+    stop: async ({ root } = {}) => {
+        root?.querySelector('#ubt-library-center')?.replaceChildren();
+    },
+});
+
+async function toggleModule(moduleId, button) {
+    const generation = lifecycle.capture();
+    const wasStarted = moduleManager.list().find(module => module.id === moduleId)?.started === true;
+    const nextEnabled = !wasStarted;
+    const context = { root: document.getElementById('ubm-extension-root') };
+    button.disabled = true;
+    settings.modules ??= {};
+    settings.modules[moduleId] = nextEnabled;
+    try {
+        await saveSettings();
+        if (!isCurrentLifecycle(generation)) return;
+        if (nextEnabled) {
+            await moduleManager.start(moduleId, context);
+            if (!isCurrentLifecycle(generation)) {
+                if (moduleManager.list().find(module => module.id === moduleId)?.started) {
+                    try { await moduleManager.stop(moduleId, context); } catch {}
+                }
+                return;
+            }
+        } else {
+            await moduleManager.stop(moduleId, context);
+            if (moduleId === 'memory-engine') await saveCoordinator.flush();
+        }
+        if (moduleId === 'memory-engine' && nextEnabled) await loadCurrentChat(true, generation);
+        if (!isCurrentLifecycle(generation)) return;
+        refreshModuleTiles();
+        if (moduleId === 'memory-engine') {
+            lastStatus = nextEnabled ? '记忆引擎已启用' : '记忆引擎已停用；自动记录与注入已停止';
+            if (!panel.hidden) setStatus(lastStatus);
+        }
+    } catch (error) {
+        if (!isCurrentLifecycle(generation)) return;
+        if (nextEnabled && moduleManager.list().find(module => module.id === moduleId)?.started) {
+            try { await moduleManager.stop(moduleId, context); } catch {}
+        }
+        settings.modules[moduleId] = wasStarted;
+        await saveSettings();
+        refreshModuleTiles();
+        console.error('[Unbound Toolbox] module toggle failed', moduleId, error);
+        if (moduleId === 'memory-engine' && !panel.hidden) setStatus('模块切换失败：' + error.message, false);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function startEnabledModules(root, generation) {
+    const results = [];
+    for (const module of moduleManager.list()) {
+        if (!isCurrentLifecycle(generation)) return results;
+        if (settings.modules?.[module.id] === false) {
+            results.push({ id: module.id, ok: true, skipped: true });
+            continue;
+        }
+        try {
+            await moduleManager.start(module.id, { root });
+            if (!isCurrentLifecycle(generation)) {
+                if (moduleManager.list().find(item => item.id === module.id)?.started) {
+                    try { await moduleManager.stop(module.id, { root }); } catch {}
+                }
+                return results;
+            }
+            results.push({ id: module.id, ok: true });
+        } catch (error) {
+            results.push({ id: module.id, ok: false, error });
+        }
+    }
+    return results;
+}
+
+function refreshModuleTiles() {
+    if (!panel) return;
+    const modules = new Map(moduleManager.list().map(module => [module.id, module]));
+    const memoryModule = modules.get('memory-engine');
+    if (memoryModule) panel.hidden = !memoryModule.started;
+    for (const tile of panel.closest('#ubm-extension-root')?.querySelectorAll('[data-module-id]') ?? []) {
+        const module = modules.get(tile.dataset.moduleId);
+        if (!module) continue;
+        tile.classList.toggle('ubt-module-active', module.started);
+        const state = tile.querySelector('.ubt-module-state');
+        if (state) {
+            state.textContent = module.started ? '运行中' : '未启动';
+            state.classList.remove('ubt-state-planned');
+            state.classList.toggle('ubt-state-building', !module.started);
+        }
+        const toggle = tile.querySelector('[data-module-toggle]');
+        if (toggle) toggle.textContent = module.started ? '停用' : '启用';
+    }
 }
 
 export async function activate() {
+    const generation = lifecycle.activate();
     if (document.readyState === 'loading') await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+    if (!isCurrentLifecycle(generation)) return;
     ctx = globalThis.SillyTavern?.getContext?.();
     eventSource = ctx?.eventSource;
     eventTypes = ctx?.event_types ?? ctx?.eventTypes;
     if (!ctx || !eventSource || !eventTypes) throw new Error('SillyTavern 1.19.1 context/event API unavailable');
     host = { api: { chat: { current: { handle: getLegacyHandle } }, extension: { store: getGlobalStore() } } };
     await loadSettings();
+    if (!isCurrentLifecycle(generation)) return;
     mountPanel();
-    bindEvents();
-    try {
-        await loadCurrentChat(true);
-        lastStatus = '记忆插件已启动；当前会话已隔离加载';
-    } catch (error) {
-        lastStatus = error.message;
+    const root = document.getElementById('ubm-extension-root');
+    const moduleResults = await startEnabledModules(root, generation);
+    if (!isCurrentLifecycle(generation)) {
+        await moduleManager.stopAll({ root });
+        return;
+    }
+    refreshModuleTiles();
+    const failedModules = moduleResults.filter(result => !result.ok);
+    if (failedModules.length) {
+        console.warn('[Unbound Toolbox] some modules did not start', failedModules.map(result => result.id));
+    }
+    if (settings.modules?.['memory-engine'] !== false) {
+        try {
+            await loadCurrentChat(true, generation);
+            if (!isCurrentLifecycle(generation)) return;
+            lastStatus = '记忆插件已启动；当前会话已隔离加载';
+        } catch (error) {
+            lastStatus = error.message;
+        }
+    } else {
+        lastStatus = '记忆引擎已停用；可从模块卡片重新启用';
     }
     updatePanel();
 }
 
 export async function deactivate() {
-    if (eventSource) for (const [eventName, handler] of listeners) eventSource.removeListener?.(eventName, handler);
-    listeners = [];
+    lifecycle.deactivate();
+    loadSerial++;
+    const root = document.getElementById('ubm-extension-root');
+    await moduleManager.stopAll({ root });
+    try { await saveCoordinator.flush(); }
+    catch (error) { console.error('[Unbound Toolbox] pending persistence did not flush before deactivation', error); }
     document.getElementById('ubm-extension-root')?.remove();
     document.getElementById('ubm-panel')?.remove();
     panel = null;

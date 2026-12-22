@@ -44,3 +44,78 @@ test('memory protocol is sanitized independently of Regex scripts', () => {
     assert.match(entry, /stripMemoryBlocksFromPrompt\(eventData\.chat\)/);
     assert.match(entry, /MESSAGE_RECEIVED/);
 });
+
+
+test('IndexedDB adapter resets a rejected open promise and handles delete aborts', () => {
+    assert.match(entry, /idbPromise = null/);
+    assert.match(entry, /request\.onerror = \(\) => reject\(request\.error/);
+    assert.match(entry, /tx\.onabort = \(\) => reject\(tx\.error \?\? new Error\('IndexedDB delete transaction aborted'\)\)/);
+});
+
+
+test('management panel displays the same version used by the manifest and update checker', () => {
+    assert.match(entry, /ubt-version">\$\{CURRENT_VERSION\}/);
+    assert.match(entry, /当前版本：\$\{CURRENT_VERSION\}/);
+});
+
+
+test('main entrypoint manages memory and resource center through independent module lifecycles', () => {
+    assert.match(entry, /import \{ createModuleManager \} from '\.\/core\/module-manager\.js'/);
+    assert.match(entry, /id: 'memory-engine'/);
+    assert.match(entry, /id: 'resource-center'/);
+    assert.match(entry, /startEnabledModules/);
+    assert.match(entry, /moduleManager\.stopAll/);
+    assert.doesNotMatch(entry, /try \{ mountLibraryCenter\(/);
+});
+
+
+test('resource center uses local content validation and the tested catalog rollback helper', () => {
+    const libraryCenter = fs.readFileSync(path.join(root, 'modules/library-center.js'), 'utf8');
+    assert.match(libraryCenter, /validateResourceUploadFile/);
+    assert.match(libraryCenter, /uploadAndRegisterResource/);
+});
+
+
+test('module tiles discard planned styling when a registered module starts', () => {
+    assert.match(entry, /state\.classList\.remove\('ubt-state-planned'\)/);
+});
+
+
+test('registered modules expose persisted independent enable and disable controls', () => {
+    assert.match(entry, /'memory-engine': true/);
+    assert.match(entry, /'resource-center': true/);
+    assert.match(entry, /data-module-toggle="memory-engine"/);
+    assert.match(entry, /data-module-toggle="resource-center"/);
+    assert.match(entry, /moduleManager\.start\(moduleId/);
+    assert.match(entry, /moduleManager\.stop\(moduleId/);
+    assert.match(entry, /modules: \{ \.\.\.DEFAULT_SETTINGS\.modules, \.\.\.\(saved\.modules \?\? \{\}\) \}/);
+    assert.match(entry, /panel\.hidden = !memoryModule\.started/);
+    const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
+    assert.match(css, /\.ubt-module-toggle/);
+});
+
+
+test('re-enabling the memory module reloads the currently active chat', () => {
+    assert.match(entry, /moduleId === 'memory-engine' && nextEnabled\) await loadCurrentChat\(true\)/);
+    assert.match(entry, /settings\.modules\?\.\['memory-engine'\] !== false/);
+});
+
+
+test('memory module startup rolls back partial host event bindings on failure', () => {
+    assert.match(entry, /try \{ bindEvents\(\); \}\s*catch \(error\) \{ unbindEvents\(\); throw error; \}/);
+});
+
+
+test('memory module disable and plugin deactivation flush queued persistence first', () => {
+    assert.match(entry, /if \(!nextEnabled && moduleId === 'memory-engine'\) await saveCoordinator\.flush\(\)/);
+    assert.match(entry, /export async function deactivate\(\) \{\s*try \{ await saveCoordinator\.flush\(\); \}/);
+});
+
+
+test('deactivation invalidates stale async work and drains active host event handlers', () => {
+    assert.match(entry, /createLifecycleGuard/);
+    assert.match(entry, /eventTasks\.track\(\(\) => handler\(\.\.\.args\)\)/);
+    assert.match(entry, /await eventTasks\.flush\(\)/);
+    assert.match(entry, /lifecycle\.deactivate\(\);\s*loadSerial\+\+/);
+    assert.match(entry, /loadCurrentChat\(force = false, expectedGeneration = lifecycle\.capture\(\)\)/);
+});
