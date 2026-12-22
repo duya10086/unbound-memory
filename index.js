@@ -25,6 +25,10 @@ const DEFAULT_SETTINGS = {
     autoCapture: true,
     topK: 12,
     maxInjectionChars: 6500,
+    modules: {
+        'memory-engine': true,
+        'resource-center': true,
+    },
 };
 
 let host;
@@ -34,7 +38,7 @@ let eventTypes;
 let activeHandle;
 let activeChatId;
 let activeDb;
-let settings = { ...DEFAULT_SETTINGS };
+let settings = { ...DEFAULT_SETTINGS, modules: { ...DEFAULT_SETTINGS.modules } };
 let panel;
 let listeners = [];
 let loadSerial = 0;
@@ -149,12 +153,21 @@ function getLegacyHandle() {
 
 async function loadSettings() {
     const saved = ctx?.extensionSettings?.[EXT_ID];
-    if (saved && typeof saved === 'object') settings = { ...DEFAULT_SETTINGS, ...saved };
+    if (saved && typeof saved === 'object') {
+        settings = {
+            ...DEFAULT_SETTINGS,
+            ...saved,
+            modules: { ...DEFAULT_SETTINGS.modules, ...(saved.modules ?? {}) },
+        };
+    }
 }
 
 async function saveSettings() {
     if (ctx?.extensionSettings) {
-        ctx.extensionSettings[EXT_ID] = { ...settings };
+        ctx.extensionSettings[EXT_ID] = {
+            ...settings,
+            modules: { ...settings.modules },
+        };
         ctx.saveSettingsDebounced?.();
     }
 }
