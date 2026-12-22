@@ -1,1 +1,1 @@
-Temporary CI trigger for source invalidation indexing validation (final semantic regression pass). Do not merge this file.
+Temporary CI trigger for final source invalidation indexing and cache-signature validation. Do not merge this file.
