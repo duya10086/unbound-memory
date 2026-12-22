@@ -9,8 +9,11 @@ export function createPendingSnapshotCommit({
     parentSession = null,
 }) {
     if (!isNonEmptyString(chatId) || !snapshot || !isNonEmptyString(snapshot.snapshotId)
-        || snapshot.chatId !== chatId || !Number.isSafeInteger(snapshot.sequence)
-        || snapshot.sequence < 0 || !Number.isSafeInteger(snapshot.depth) || snapshot.depth < 0) {
+        || snapshot.chatId !== chatId || !['base', 'delta'].includes(snapshot.kind)
+        || !Number.isSafeInteger(snapshot.sequence) || snapshot.sequence < 0
+        || !Number.isSafeInteger(snapshot.depth) || snapshot.depth < 0
+        || (snapshot.kind === 'base' && snapshot.depth !== 0)
+        || (snapshot.kind === 'delta' && snapshot.depth < 1)) {
         throw new TypeError('pending snapshot commit metadata is invalid');
     }
     if (expectedParentSnapshotId != null && !isNonEmptyString(expectedParentSnapshotId)) {
@@ -18,6 +21,10 @@ export function createPendingSnapshotCommit({
     }
     if (materializedSnapshotId != null && !isNonEmptyString(materializedSnapshotId)) {
         throw new TypeError('materialized snapshot ID is invalid');
+    }
+    if (expectedParentSnapshotId === snapshot.snapshotId
+        || (snapshot.kind === 'delta' && !expectedParentSnapshotId)) {
+        throw new TypeError('pending snapshot parent relationship is invalid');
     }
     const database = snapshot.kind === 'base' ? snapshot.database : null;
     const lineage = {
@@ -46,9 +53,18 @@ export function resolvePendingSnapshotCommit(marker, lineage, chatId) {
     if (!marker || marker.kind !== 'pending_snapshot_commit'
         || marker.chatId !== chatId || !isNonEmptyString(marker.snapshotId)
         || !Number.isSafeInteger(marker.sequence) || marker.sequence < 0
+        || !['base', 'delta'].includes(marker.snapshotKind)
+        || (marker.snapshotKind === 'delta' && !isNonEmptyString(marker.expectedParentSnapshotId))
+        || marker.expectedParentSnapshotId === marker.snapshotId
         || !marker.lineage || marker.lineage.ownerChatId !== chatId
         || marker.lineage.snapshotId !== marker.snapshotId
-        || marker.lineage.snapshotSequence !== marker.sequence) {
+        || marker.lineage.snapshotSequence !== marker.sequence
+        || !Number.isSafeInteger(marker.lineage.snapshotDepth)
+        || marker.lineage.snapshotDepth < (marker.snapshotKind === 'base' ? 0 : 1)
+        || (marker.snapshotKind === 'base' && marker.lineage.snapshotDepth !== 0)
+        || !isNonEmptyString(marker.lineage.branchId)
+        || (marker.lineage.materializedSnapshotId != null
+            && !isNonEmptyString(marker.lineage.materializedSnapshotId))) {
         throw new Error('待恢复的快照提交标记无效或会话归属不匹配');
     }
     const currentSnapshotId = lineage?.snapshotId ?? null;
