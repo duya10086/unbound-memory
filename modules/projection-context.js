@@ -58,3 +58,32 @@ export function buildProjectionContextRecords(selectedRecords, branchVisibleReco
 
     return [...result.values()];
 }
+
+
+const projectionProvenanceCache = new WeakMap();
+
+/**
+ * Cache provenance lookup for one immutable branch projection and one
+ * invalidation-set identity. The source index is reused across prompts until
+ * the branch journal or source invalidation view changes.
+ */
+export function getCachedProjectionProvenanceIndex(branchProjectionIndex, invalidatedRecordIds = new Set()) {
+    if (!branchProjectionIndex || typeof branchProjectionIndex !== 'object') {
+        return createProvenanceIndex([]);
+    }
+    let byInvalidation = projectionProvenanceCache.get(branchProjectionIndex);
+    if (!byInvalidation) {
+        byInvalidation = new WeakMap();
+        projectionProvenanceCache.set(branchProjectionIndex, byInvalidation);
+    }
+    const invalidated = invalidatedRecordIds instanceof Set ? invalidatedRecordIds : new Set();
+    const cached = byInvalidation.get(invalidated);
+    if (cached) return cached;
+    const records = Array.isArray(branchProjectionIndex.records) ? branchProjectionIndex.records : [];
+    const visible = invalidated.size
+        ? records.filter(record => !invalidated.has(record.recordId))
+        : records;
+    const index = createProvenanceIndex(visible);
+    byInvalidation.set(invalidated, index);
+    return index;
+}
