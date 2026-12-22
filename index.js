@@ -39,6 +39,7 @@ let loadSerial = 0;
 let saveQueue = Promise.resolve();
 const snapshotStateByChat = new Map();
 const sourceInvalidationCache = new WeakMap();
+const sourceMarkerViewCache = new WeakMap();
 const branchProjectionRecordsCache = new WeakMap();
 const SNAPSHOT_CHECKPOINT_INTERVAL = 50;
 let lastStatus = '等待会话';
@@ -526,24 +527,29 @@ function getCachedBranchProjectionRecords(db, chatId, branchId) {
     return records;
 }
 
+function getSourceMarkersForPendingView(branchPending) {
+    if (!Array.isArray(branchPending)) return [];
+    const cached = sourceMarkerViewCache.get(branchPending);
+    if (cached) return cached;
+    const markers = branchPending.filter(isSourceInvalidation);
+    sourceMarkerViewCache.set(branchPending, markers);
+    return markers;
+}
+
 function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending, branchRecords = null) {
-    const sourceMarkers = (Array.isArray(branchPending) ? branchPending : []).filter(isSourceInvalidation);
-    if (!sourceMarkers.length) return new Set();
-    // Chat turns advance db.sequence frequently, but the dependency graph only
-    // changes when memory journal entries or source markers change. Cache by
-    // branch, journal/record identity, and marker signature.
-    const markerSignature = sourceMarkers.map(item => [
-        item.pendingId ?? '', item.createdAt ?? '', item.reason ?? '',
-        item.invalidatesSources === true ? '1' : '0',
-        item.invalidationSequence ?? '', item.branchId ?? '',
-        item.messageIndex ?? '', item.swipeId ?? '', item.activeSwipeId ?? '',
-        item.sourceChangeKind ?? '',
-        Array.isArray(item.detail?.eventArgsShape) ? `array:${item.detail.eventArgsShape.join(',')}` : 'no-array',
-    ].join(':')).join('|');
+    const sourceMarkers = getSourceMarkersForPendingView(branchPending);
     const cached = sourceInvalidationCache.get(db);
     if (cached?.branchId === branchId && cached.journal === db.journal
         && cached.journalLength === (db.journal?.length ?? 0)
-        && cached.recordsObject === db.records && cached.markerSignature === markerSignature) return cached.invalidated;
+        && cached.recordsObject === db.records && cached.pendingView === branchPending) return cached.invalidated;
+    if (!sourceMarkers.length) {
+        const empty = new Set();
+        sourceInvalidationCache.set(db, {
+            branchId, journal: db.journal, journalLength: db.journal?.length ?? 0,
+            recordsObject: db.records, pendingView: branchPending, invalidated: empty,
+        });
+        return empty;
+    }
     const invalidated = collectInvalidatedRecordIds(
         Array.isArray(branchRecords) ? branchRecords : getBranchVisibleRecords(db, chatId, branchId),
         sourceMarkers, { chatId },
@@ -553,7 +559,7 @@ function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending, bra
         journal: db.journal,
         journalLength: db.journal?.length ?? 0,
         recordsObject: db.records,
-        markerSignature,
+        pendingView: branchPending,
         invalidated,
     });
     return invalidated;
