@@ -11,10 +11,14 @@ function getMessageIndex(message) {
     if (cached?.sourceText === sourceText) return cached;
 
     const cleanText = parseMemoryBlocks(sourceText).clean.trim();
+    const tokens = cleanText ? tokenizeText(cleanText) : [];
+    const frequencies = new Map();
+    for (const token of tokens) frequencies.set(token, (frequencies.get(token) ?? 0) + 1);
     const entry = {
         sourceText,
         cleanText,
-        tokens: cleanText ? tokenizeText(cleanText) : [],
+        lowerText: cleanText.toLocaleLowerCase(),
+        frequencies,
     };
     messageTokenCache.set(message, entry);
     return entry;
@@ -26,13 +30,12 @@ function messageRole(message) {
     return 'assistant';
 }
 
-function makeSnippet(text, terms, maxLength = 520) {
+function makeSnippet(text, lowerText, terms, maxLength = 520) {
     if (text.length <= maxLength) return text;
-    const lower = text.toLocaleLowerCase();
     let firstMatch = -1;
     for (const term of terms) {
         if (term.length < 2) continue;
-        const position = lower.indexOf(term);
+        const position = lowerText.indexOf(term);
         if (position >= 0 && (firstMatch < 0 || position < firstMatch)) firstMatch = position;
     }
     const start = firstMatch < 0 ? 0 : Math.max(0, firstMatch - 160);
@@ -78,12 +81,11 @@ export function searchChatMessages(chat, query, options = {}) {
         const cleanText = indexed.cleanText;
         if (!cleanText) continue;
 
-        const tokens = indexed.tokens;
         let overlap = 0;
-        for (const token of tokens) if (terms.has(token)) overlap++;
+        for (const term of terms) overlap += indexed.frequencies.get(term) ?? 0;
         if (!overlap) continue;
 
-        const phraseBoost = normalizedQuery.length >= 2 && cleanText.toLocaleLowerCase().includes(normalizedQuery) ? 5 : 0;
+        const phraseBoost = normalizedQuery.length >= 2 && indexed.lowerText.includes(normalizedQuery) ? 5 : 0;
         const distance = Math.max(0, endIndex - index);
         const recencyBoost = 0.15 / (distance + 1);
         const score = overlap + phraseBoost + recencyBoost;
@@ -95,7 +97,7 @@ export function searchChatMessages(chat, query, options = {}) {
             swipeId: Number.isInteger(message.swipe_id) ? message.swipe_id : 0,
             timestamp: message.send_date ?? null,
             score: Number(score.toFixed(3)),
-            text: makeSnippet(cleanText, terms),
+            text: makeSnippet(cleanText, indexed.lowerText, terms),
         });
     }
 

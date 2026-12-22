@@ -126,3 +126,192 @@ test('resource upload validates semantic versions and normalizes GitHub reposito
     assert.equal(repositoryApiRoot('https://github.com/duya10086/u-assets-7f3c2'), 'https://api.github.com/repos/duya10086/u-assets-7f3c2');
     assert.equal(repositoryApiRoot('duya10086/u-assets-7f3c2'), 'https://api.github.com/repos/duya10086/u-assets-7f3c2');
 });
+
+
+test('module manager starts independent modules with shared context and stops in reverse order', async () => {
+    const manager = createModuleManager();
+    const calls = [];
+    manager.register({
+        id: 'memory-engine',
+        start: async context => calls.push(['start-memory', context.session]),
+        stop: async context => calls.push(['stop-memory', context.session]),
+    });
+    manager.register({
+        id: 'resource-center',
+        start: async context => calls.push(['start-resource', context.root]),
+        stop: async context => calls.push(['stop-resource', context.root]),
+    });
+    const context = { session: 'chat-a', root: 'panel-root' };
+    const results = await manager.startAll(context);
+    assert.deepEqual(results.map(result => result.ok), [true, true]);
+    assert.deepEqual(calls, [['start-memory', 'chat-a'], ['start-resource', 'panel-root']]);
+    await manager.stopAll(context);
+    assert.deepEqual(calls.slice(2), [['stop-resource', 'panel-root'], ['stop-memory', 'chat-a']]);
+    assert.equal(manager.list().some(module => module.started), false);
+});
+
+
+test('SillyTavern character import reports HTTP and host-level failures', async () => {
+    class FakeFormData { append() {} }
+    const httpFailure = createSillyTavernAdapter({
+        FormDataCtor: FakeFormData,
+        fetchImpl: async () => ({ ok: false, status: 500 }),
+    });
+    await assert.rejects(httpFailure.importCharacter({ name: 'card.png' }), /HTTP 500/);
+
+    const hostFailure = createSillyTavernAdapter({
+        FormDataCtor: FakeFormData,
+        fetchImpl: async () => ({ ok: true, json: async () => ({ error: 'invalid card' }) }),
+    });
+    await assert.rejects(hostFailure.importCharacter({ name: 'card.png' }), /未能完成角色卡导入/);
+});
+
+test('SillyTavern preset import validates JSON and runtime before sending requests', async () => {
+    let runtimeCalls = 0;
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => {
+            runtimeCalls++;
+            return { main_api: 'openai', getRequestHeaders: () => ({}) };
+        },
+        fetchImpl: async () => { throw new Error('must not fetch'); },
+    });
+    await assert.rejects(
+        adapter.importPreset({ name: 'broken.json', text: async () => '{bad' }),
+        /无法解析/,
+    );
+    assert.equal(runtimeCalls, 0);
+
+    const missingHeaders = createSillyTavernAdapter({
+        getRuntime: async () => ({ main_api: 'openai' }),
+        fetchImpl: async () => { throw new Error('must not fetch'); },
+    });
+    await assert.rejects(
+        missingHeaders.importPreset({ name: 'preset.json', text: async () => '{}' }),
+        /无法读取 SillyTavern 请求头/,
+    );
+});
+
+test('SillyTavern preset import rejects HTTP errors and malformed success responses', async () => {
+    const httpFailure = createSillyTavernAdapter({
+        getRuntime: async () => ({ main_api: 'openai', getRequestHeaders: () => ({}) }),
+        fetchImpl: async () => ({ ok: false, status: 500 }),
+    });
+    await assert.rejects(
+        httpFailure.importPreset({ name: 'preset.json', text: async () => '{}' }),
+        /HTTP 500/,
+    );
+
+    const malformedSuccess = createSillyTavernAdapter({
+        getRuntime: async () => ({ main_api: 'openai', getRequestHeaders: () => ({}) }),
+        fetchImpl: async () => ({ ok: true, json: async () => ({}) }),
+    });
+    await assert.rejects(
+        malformedSuccess.importPreset({ name: 'preset.json', text: async () => '{}' }),
+        /未返回已保存的预设名称/,
+    );
+});
+
+
+test('module manager can stop one module without stopping its peers', async () => {
+    const manager = createModuleManager();
+    const calls = [];
+    manager.register({ id: 'memory-engine', start: async () => calls.push('start-memory'), stop: async () => calls.push('stop-memory') });
+    manager.register({ id: 'resource-center', start: async () => calls.push('start-resource'), stop: async () => calls.push('stop-resource') });
+    await manager.startAll({});
+    await manager.stop('resource-center', {});
+    assert.deepEqual(calls, ['start-memory', 'start-resource', 'stop-resource']);
+    assert.deepEqual(manager.list().map(module => [module.id, module.started]), [
+        ['memory-engine', true],
+        ['resource-center', false],
+    ]);
+    await manager.stop('resource-center', {});
+    assert.deepEqual(calls, ['start-memory', 'start-resource', 'stop-resource']);
+    await assert.rejects(manager.stop('missing', {}), /Unknown module/);
+});
+
+
+test('module manager coalesces concurrent starts for the same module', async () => {
+    const manager = createModuleManager();
+    let releaseStart;
+    let startCalls = 0;
+    manager.register({
+        id: 'resource-center',
+        start: () => {
+            startCalls++;
+            return new Promise(resolve => { releaseStart = resolve; });
+        },
+    });
+    const first = manager.start('resource-center', {});
+    const second = manager.start('resource-center', {});
+    assert.equal(manager.list()[0].starting, true);
+    await Promise.resolve();
+    assert.equal(startCalls, 1);
+    releaseStart();
+    await Promise.all([first, second]);
+    assert.equal(manager.list()[0].started, true);
+});
+
+test('module stop waits for an in-flight start and stopAll includes starting modules', async () => {
+    const manager = createModuleManager();
+    const calls = [];
+    let releaseStart;
+    manager.register({
+        id: 'memory-engine',
+        start: () => {
+            calls.push('start');
+            return new Promise(resolve => { releaseStart = resolve; });
+        },
+        stop: async () => calls.push('stop'),
+    });
+    const start = manager.start('memory-engine', {});
+    const stopAll = manager.stopAll({});
+    await Promise.resolve();
+    assert.deepEqual(calls, ['start']);
+    releaseStart();
+    await Promise.all([start, stopAll]);
+    assert.deepEqual(calls, ['start', 'stop']);
+    assert.equal(manager.list()[0].started, false);
+});
+
+test('module manager coalesces concurrent stops for the same module', async () => {
+    const manager = createModuleManager();
+    let releaseStop;
+    let stopCalls = 0;
+    manager.register({
+        id: 'resource-center',
+        start: async () => {},
+        stop: () => {
+            stopCalls++;
+            return new Promise(resolve => { releaseStop = resolve; });
+        },
+    });
+    await manager.start('resource-center', {});
+    const first = manager.stop('resource-center', {});
+    const second = manager.stop('resource-center', {});
+    assert.equal(manager.list()[0].stopping, true);
+    await Promise.resolve();
+    assert.equal(stopCalls, 1);
+    releaseStop();
+    await Promise.all([first, second]);
+    assert.equal(manager.list()[0].started, false);
+});
+
+
+test('module manager clears in-flight locks when hooks throw synchronously', async () => {
+    const manager = createModuleManager({ onError: () => {} });
+    manager.register({ id: 'memory-engine', start: () => { throw new Error('sync start'); } });
+    await assert.rejects(manager.start('memory-engine', {}), /sync start/);
+    assert.equal(manager.list()[0].starting, false);
+    assert.equal(manager.list()[0].started, false);
+
+    const stopping = createModuleManager({ onError: () => {} });
+    stopping.register({
+        id: 'resource-center',
+        start: async () => {},
+        stop: () => { throw new Error('sync stop'); },
+    });
+    await stopping.start('resource-center', {});
+    await assert.rejects(stopping.stop('resource-center', {}), /sync stop/);
+    assert.equal(stopping.list()[0].stopping, false);
+    assert.equal(stopping.list()[0].started, false);
+});

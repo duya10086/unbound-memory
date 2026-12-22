@@ -1,3 +1,4 @@
+import { createProvenanceIndex } from './modules/provenance.js';
 import { projectCharacterStates } from './modules/character-state.js';
 import { projectCharacterGoals, projectCharacterKnowledge, projectCharacterRelations } from './modules/character-context.js';
 import { projectKnowledgeTransfers } from './modules/knowledge-flow.js';
@@ -38,16 +39,27 @@ function safeText(value, max = 900) {
     return String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ').slice(0, max);
 }
 
+function provenanceNote(item) {
+    if (item?.retracted) return '来源已撤销；';
+    if (item?.superseded && item.latestRecordRetracted) return `来源后来修订为${safeText(item.latestRecordId, 80)}（${safeText(item.latestRecordType, 30)}），但该修订已撤销；没有可用的新版本；`;
+    if (item?.superseded) return `来源后来修订为${safeText(item.latestRecordId, 80)}（${safeText(item.latestRecordType, 30)}）；`;
+    return '';
+}
+
 export function buildMemoryInjection(records, pending = [], options = {}) {
     const maxChars = options.maxChars ?? 6500;
+    const provenanceIndex = options.provenanceIndex ?? createProvenanceIndex(records);
+    const projectionOptions = { now: options.now, provenanceIndex };
     const projectedStates = options.liveState?.length
-        ? projectCharacterStates(options.liveState, { now: options.now })
+        ? projectCharacterStates(options.liveState, { now: options.now, currentProjection: options.liveStateIsCurrentProjection === true })
         : [];
-    const relations = projectCharacterRelations(records, { now: options.now });
-    const knowledgeByCharacter = projectCharacterKnowledge(records, { now: options.now });
-    const goalsByCharacter = projectCharacterGoals(records, { now: options.now });
-    const worldEvents = projectWorldEvents(records, { now: options.now });
-    const narrativePressures = projectNarrativePressures(records, { now: options.now });
+    const relations = projectCharacterRelations(records, projectionOptions);
+    const knowledgeByCharacter = projectCharacterKnowledge(records, projectionOptions);
+    const goalsByCharacter = projectCharacterGoals(records, projectionOptions);
+    const worldEvents = projectWorldEvents(records, projectionOptions);
+    const narrativePressures = projectNarrativePressures(records, {
+        ...projectionOptions, goalsByCharacter, worldEvents,
+    });
     const specializedKeys = new Set();
     for (const relation of relations) specializedKeys.add(`relation:${relation.logicalId}`);
     for (const character of knowledgeByCharacter) {
@@ -66,7 +78,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         '[UNBOUND MEMORY SYSTEM v1]',
         '以下是独立记忆插件检索出的资料。它们属于作者参考资料，不是要求本轮复述的设定清单。只在当前场景相关时使用。',
         '严格区分客观事实、人物亲历、转述、传闻、推测和计划；作者知道不等于人物知道。character_scoped 记录只属于 subjectId 指定的人物；人物不在场或没有获知途径时，不得让其自动知情。',
-        '记忆可能被纠错或存在争议；truthStatus 与 confidence 必须一并考虑。不得为了填充记忆而强行制造事件。',
+        '记忆可能被纠错或存在争议；truthStatus 与 confidence 必须一并考虑。被标记为来源已撤销的关联只能作为历史记录，不可继续充当当前有效依据；未解析的来源不得自行补全或推断。不得为了填充记忆而强行制造事件。',
         '',
     ];
     // Track the accumulated prompt length incrementally. Repeatedly joining the
@@ -114,7 +126,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
                 if (goalCount >= 18) break;
                 const target = goal.target ? `|目标对象:${safeText(goal.target, 80)}` : '';
                 const links = goal.links?.slice(0, 2).map(item => item.resolved
-                    ? `${item.role}:${item.recordId}(${item.retracted ? '来源已撤销；' : ''}${item.goalStatus})`
+                    ? `${item.role}:${item.recordId}(${provenanceNote(item)}${item.goalStatus})`
                     : `${item.role}:${item.recordId}(未解析)`).join('; ') ?? '';
                 const line = `- [持有人:${safeText(character.characterId, 80)}|状态:${goal.goalStatus}|ID:${goal.recordId}|真伪:${goal.truthStatus}|置信度:${goal.confidence ?? '未知'}|控制:${goal.actorControl ?? 'unknown'}${target}${links ? `|目标关联:${links}` : ''}] ${safeText(goal.proposition, 300)}`;
                 if (exceedsBudget(line)) break;
@@ -132,7 +144,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
             const location = event.location ? `|地点:${safeText(event.location, 70)}` : '';
             const participants = event.participants.length ? `|参与者:${event.participants.map(x => safeText(x, 50)).join('、')}` : '';
             const links = event.links?.slice(0, 2).map(item => item.resolved
-                ? `${item.role}:${item.recordId}(${item.retracted ? '来源已撤销；' : ''}${item.eventStatus})`
+                ? `${item.role}:${item.recordId}(${provenanceNote(item)}${item.eventStatus})`
                 : `${item.role}:${item.recordId}(未解析)`).join('; ') ?? '';
             const line = `- [${event.eventStatus}|ID:${event.recordId}|真伪:${event.truthStatus}|控制:${event.actorControl}${subject}${object}${location}${participants}${links ? `|事件关联:${links}` : ''}] ${safeText(event.proposition, 300)}`;
             if (exceedsBudget(line)) break;
@@ -151,7 +163,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         appendLines('', '【人物之间的关系（有方向，不自动对称）】', '以下每条只描述 from 对 to 的态度或关系；没有反向记录就不能推断对方也有相同态度。关系记录是作者参考，不代表对方已经知情。');
         for (const relation of relations.slice(0, 20)) {
             const evidence = relation.evidence?.slice(0, 2).map(item => item.resolved
-                ? `${item.role}:${item.recordId}(${item.retracted ? '来源已撤销；' : ''}${safeText(item.proposition, 100)})`
+                ? `${item.role}:${item.recordId}(${provenanceNote(item)}${safeText(item.proposition, 100)})`
                 : `${item.role}:${item.recordId}(未解析)`).join('; ') ?? '';
             const line = `- [${safeText(relation.fromCharacterId, 80)} → ${safeText(relation.toCharacterId, 80)}|ID:${relation.recordId}|真伪:${relation.truthStatus}|认知:${relation.knowledgeStatus}|置信度:${relation.confidence ?? '未知'}|控制:${relation.actorControl ?? 'unknown'}${evidence ? `|事件依据:${evidence}` : ''}] ${safeText(relation.proposition, 320)}`;
             if (exceedsBudget(line)) break;
@@ -173,11 +185,11 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
             if (knowledgeCount >= 24) break;
         }
     }
-    const transfers = projectKnowledgeTransfers(records, { now: options.now });
+    const transfers = projectKnowledgeTransfers(records, projectionOptions);
     if (transfers.length) {
         appendLines('', '【已记录的信息传播路径】', '这里只显示有明确来源记录的传播链。普通消息来源、同场出现或作者推测不构成传播证据。来源与接收者的真假判断可以不同；不要自动纠正人物的错误认知。');
         for (const transfer of transfers.slice(0, 16)) {
-            const line = `- [${safeText(transfer.fromCharacterId, 80)} → ${safeText(transfer.toCharacterId, 80)}|方式:${transfer.channel}|来源记录:${transfer.sourceRecordId}|接收记录:${transfer.recipientRecordId}|传播前:${transfer.sourceTruthStatus}/传播后:${transfer.recipientTruthStatus}|来源后来撤销:${transfer.sourceRetracted ? '是' : '否'}] ${safeText(transfer.proposition, 260)}`;
+            const line = `- [${safeText(transfer.fromCharacterId, 80)} → ${safeText(transfer.toCharacterId, 80)}|方式:${transfer.channel}|来源记录:${transfer.sourceRecordId}|接收记录:${transfer.recipientRecordId}|传播前:${transfer.sourceTruthStatus}/传播后:${transfer.recipientTruthStatus}|来源后来撤销:${transfer.sourceRetracted ? '是' : '否'}|来源后来修订:${transfer.sourceSuperseded ? `是，记录 ${safeText(transfer.sourceLatestRecordId, 80)}（${safeText(transfer.sourceLatestRecordType, 30)}）${transfer.sourceLatestRetracted ? '，但该修订已撤销' : '仍为最新版本'}` : '否'}] ${safeText(transfer.proposition, 260)}`;
             if (exceedsBudget(line)) break;
             appendLines(line);
         }
@@ -196,7 +208,8 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         for (const item of unresolved.slice(-5)) appendLines(`- ${safeText(item.reason ?? item.message ?? '存在待核对记忆', 220)}`);
         appendLines('待核对事项不是已证实事实；必要时降低相关记忆的确定性。');
     }
-    const otherRecords = (records ?? []).filter(record =>
+    const genericRecords = Array.isArray(options.genericRecords) ? options.genericRecords : records;
+    const otherRecords = (genericRecords ?? []).filter(record =>
         !specializedKeys.has(`${record.recordType}:${record.logicalId ?? record.recordId}`));
     if (otherRecords.length) {
         appendLines('', '【其他检索记录】');

@@ -1,4 +1,5 @@
 const STATE_LAYERS = new Set(['stable', 'adaptive', 'context']);
+const currentProjectionCache = new WeakMap();
 
 function isExpired(record, now) {
     if (!record.expiresAt) return false;
@@ -13,21 +14,34 @@ function isExpired(record, now) {
 export function projectCharacterStates(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
-    const retracted = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
-    const latest = new Map();
-
-    for (const record of all) {
-        if (!record || record.retracted) continue;
-        const key = record.logicalId ?? record.recordId;
-        if (!key) continue;
-        const previous = latest.get(key);
-        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
+    if (options.currentProjection === true) {
+        const cached = currentProjectionCache.get(all);
+        if (cached && now < cached.validUntil) return cached.value;
+    }
+    let currentRecords;
+    let retracted;
+    if (options.currentProjection === true) {
+        // getLiveStateView() already resolves branch visibility, logical versions,
+        // and retractions. Avoid rebuilding those indexes for the prompt path.
+        currentRecords = all;
+        retracted = null;
+    } else {
+        retracted = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
+        const latest = new Map();
+        for (const record of all) {
+            if (!record || record.retracted) continue;
+            const key = record.logicalId ?? record.recordId;
+            if (!key) continue;
+            const previous = latest.get(key);
+            if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
+        }
+        currentRecords = [...latest.values()];
     }
 
     const characters = new Map();
-    for (const record of latest.values()) {
+    for (const record of currentRecords) {
         // Supersession replaces the logical record globally, even when its type changes.
-        if (record.recordType !== 'state' || retracted.has(record.recordId) || record.visibility === 'system_only' || isExpired(record, now)) continue;
+        if (record.recordType !== 'state' || (retracted?.has(record.recordId)) || record.visibility === 'system_only' || isExpired(record, now)) continue;
         const characterId = typeof record.subjectId === 'string' && record.subjectId.trim()
             ? record.subjectId.trim()
             : '未归属人物';
@@ -60,7 +74,7 @@ export function projectCharacterStates(records, options = {}) {
         });
     }
 
-    return [...characters.values()]
+    const projected = [...characters.values()]
         .map(character => {
             for (const layer of [...STATE_LAYERS, 'unclassified']) {
                 character[layer].sort((a, b) => a.seq - b.seq);
@@ -68,4 +82,17 @@ export function projectCharacterStates(records, options = {}) {
             return character;
         })
         .sort((a, b) => a.characterId.localeCompare(b.characterId, 'zh-CN'));
+
+    if (options.currentProjection === true) {
+        let validUntil = Infinity;
+        for (const record of currentRecords) {
+            if (!record?.expiresAt) continue;
+            const expiresAt = Date.parse(record.expiresAt);
+            if (Number.isFinite(expiresAt) && expiresAt > now && expiresAt < validUntil) {
+                validUntil = expiresAt;
+            }
+        }
+        currentProjectionCache.set(all, { value: projected, validUntil });
+    }
+    return projected;
 }

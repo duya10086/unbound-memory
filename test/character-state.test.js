@@ -83,3 +83,17 @@ test('a state superseded by another record type leaves the character-state proje
     };
     assert.deepEqual(projectCharacterStates([oldState, replacement]), []);
 });
+
+
+test('current live-state projection skips redundant version resolution without changing output', () => {
+    const current = [
+        state({ recordId: 'current-a', logicalId: 'logical-a', seq: 4 }),
+        state({ recordId: 'current-b', logicalId: 'logical-b', subjectId: '苏', stateLayer: 'stable', seq: 7 }),
+    ];
+    const regular = projectCharacterStates(current, { now: Date.parse('2026-12-21T00:00:00.000Z') });
+    const optimized = projectCharacterStates(current, {
+        now: Date.parse('2026-12-21T00:00:00.000Z'),
+        currentProjection: true,
+    });
+    assert.deepEqual(optimized, regular);
+});

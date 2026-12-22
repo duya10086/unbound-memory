@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectNarrativePressures } from '../modules/narrative-pressure.js';
+import { createProvenanceIndex } from '../modules/provenance.js';
+import { projectCharacterGoals } from '../modules/character-context.js';
+import { projectWorldEvents } from '../modules/world-events.js';
 
 test('surfaces only explicitly linked goal conflicts', () => {
     const result = projectNarrativePressures([
@@ -62,4 +65,34 @@ test('does not infer pressure from matching targets or unresolved references', (
         },
     ]);
     assert.deepEqual(result, []);
+});
+
+
+test('shared projection index and precomputed goal/event projections preserve pressure output', () => {
+    const records = [
+        {
+            recordType: 'goal', recordId: 'shared-goal-a', logicalId: 'shared-goal-a',
+            subjectId: '林', proposition: '林想保护密信', goalStatus: 'active',
+            visibility: 'author_only', seq: 1,
+            sourceRefs: [{ recordId: 'shared-goal-b', role: 'conflicts_with' }],
+        },
+        {
+            recordType: 'goal', recordId: 'shared-goal-b', logicalId: 'shared-goal-b',
+            subjectId: '苏', proposition: '苏想拿到密信', goalStatus: 'active',
+            visibility: 'author_only', seq: 2,
+        },
+        {
+            recordType: 'event', recordId: 'shared-event-a', logicalId: 'shared-event-a',
+            proposition: '城门戒严', eventStatus: 'active', visibility: 'reader_known',
+            sourceRefs: [{ recordId: 'shared-goal-a', role: 'blocks_goal' }], seq: 3,
+        },
+    ];
+    const expected = projectNarrativePressures(records);
+    const provenanceIndex = createProvenanceIndex(records);
+    const goalsByCharacter = projectCharacterGoals(records, { provenanceIndex });
+    const worldEvents = projectWorldEvents(records, { provenanceIndex });
+    const actual = projectNarrativePressures(records, {
+        provenanceIndex, goalsByCharacter, worldEvents,
+    });
+    assert.deepEqual(actual, expected);
 });

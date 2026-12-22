@@ -1,3 +1,5 @@
+import { createProvenanceIndex, resolveProvenanceLink } from './provenance.js';
+
 const EVENT_STATUSES = new Set(['planned', 'active', 'paused', 'resolved', 'cancelled']);
 
 function isExpired(record, now) {
@@ -6,20 +8,12 @@ function isExpired(record, now) {
     return Number.isFinite(expiresAt) && expiresAt <= now;
 }
 
-function latestEvents(records, now) {
+function latestEvents(records, now, index) {
     const all = Array.isArray(records) ? records : [];
-    const retracted = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
-    const latest = new Map();
-    for (const record of all) {
-        if (!record || record.retracted) continue;
-        const key = record.logicalId ?? record.recordId;
-        if (!key) continue;
-        const previous = latest.get(key);
-        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
-    }
-    return [...latest.values()].filter(record =>
+    const projectionIndex = index ?? createProvenanceIndex(all);
+    return [...projectionIndex.latestByLogicalId.values()].filter(record =>
         record.recordType === 'event'
-        && !retracted.has(record.recordId)
+        && !projectionIndex.retractedIds.has(record.recordId)
         && record.visibility !== 'system_only'
         && !isExpired(record, now));
 }
@@ -31,9 +25,8 @@ function latestEvents(records, now) {
 export function projectWorldEvents(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
-    const recordsById = new Map(all.filter(record => record?.recordId).map(record => [record.recordId, record]));
-    const retractedIds = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
-    return latestEvents(all, now)
+    const provenanceIndex = options.provenanceIndex ?? createProvenanceIndex(all);
+    return latestEvents(all, now, provenanceIndex)
         .map(record => ({
             recordId: record.recordId,
             logicalId: record.logicalId ?? record.recordId,
@@ -52,18 +45,14 @@ export function projectWorldEvents(records, options = {}) {
             links: (Array.isArray(record.sourceRefs) ? record.sourceRefs : [])
                 .filter(ref => ref && typeof ref.recordId === 'string' && ['caused_by', 'leads_to', 'depends_on', 'blocks', 'blocks_goal', 'advances_goal'].includes(ref.role))
                 .map(ref => {
-                    const source = recordsById.get(ref.recordId);
                     const sourceType = ['blocks_goal', 'advances_goal'].includes(ref.role) ? 'goal' : 'event';
-                    const resolved = Boolean(source && source.recordType === sourceType && source.visibility !== 'system_only');
+                    const link = resolveProvenanceLink(ref, sourceType, provenanceIndex);
+                    const source = provenanceIndex.byId.get(ref.recordId);
                     return {
-                        recordId: ref.recordId,
-                        role: ref.role,
+                        ...link,
                         sourceType,
-                        resolved,
-                        retracted: Boolean(source && (source.retracted || retractedIds.has(source.recordId))),
-                        proposition: resolved ? String(source.proposition ?? '') : '',
-                        eventStatus: resolved && sourceType === 'event' && EVENT_STATUSES.has(source.eventStatus) ? source.eventStatus : 'unknown',
-                        goalStatus: resolved && sourceType === 'goal' ? (source.goalStatus ?? 'unknown') : 'unknown',
+                        eventStatus: link.resolved && sourceType === 'event' && EVENT_STATUSES.has(source.eventStatus) ? source.eventStatus : 'unknown',
+                        goalStatus: link.resolved && sourceType === 'goal' ? (source.goalStatus ?? 'unknown') : 'unknown',
                     };
                 }),
             seq: record.seq ?? 0,

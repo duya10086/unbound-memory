@@ -1,3 +1,5 @@
+import { createProvenanceIndex } from './provenance.js';
+
 const ACTIVE_KNOWLEDGE_CHANNELS = new Set(['told', 'overheard', 'read', 'shown', 'inferred']);
 
 function isExpired(record, now) {
@@ -6,20 +8,12 @@ function isExpired(record, now) {
     return Number.isFinite(expiresAt) && expiresAt <= now;
 }
 
-function activeKnowledge(records, now) {
+function activeKnowledge(records, now, index) {
     const all = Array.isArray(records) ? records : [];
-    const retracted = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
-    const latest = new Map();
-    for (const record of all) {
-        if (!record || record.retracted) continue;
-        const key = record.logicalId ?? record.recordId;
-        if (!key) continue;
-        const previous = latest.get(key);
-        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
-    }
-    return [...latest.values()].filter(record =>
+    const projectionIndex = index;
+    return [...projectionIndex.latestByLogicalId.values()].filter(record =>
         record.recordType === 'knowledge'
-        && !retracted.has(record.recordId)
+        && !projectionIndex.retractedIds.has(record.recordId)
         && record.visibility === 'character_scoped'
         && !isExpired(record, now)
         && typeof record.subjectId === 'string'
@@ -33,9 +27,11 @@ function activeKnowledge(records, now) {
 export function projectKnowledgeTransfers(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
-    const recipients = activeKnowledge(all, now);
-    const recordsById = new Map(all.filter(record => record?.recordId).map(record => [record.recordId, record]));
-    const retractedIds = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
+    const projectionIndex = options.provenanceIndex ?? createProvenanceIndex(all);
+    const recipients = activeKnowledge(all, now, projectionIndex);
+    const recordsById = projectionIndex.byId;
+    const retractedIds = projectionIndex.retractedIds;
+    const latestLiveByLogicalId = projectionIndex.latestByLogicalId;
     const transfers = [];
     for (const recipient of recipients) {
         for (const ref of Array.isArray(recipient.sourceRefs) ? recipient.sourceRefs : []) {
@@ -47,14 +43,20 @@ export function projectKnowledgeTransfers(records, options = {}) {
             if (!fromCharacterId || source.subjectId !== fromCharacterId || !ACTIVE_KNOWLEDGE_CHANNELS.has(channel)) continue;
             if (fromCharacterId === recipient.subjectId) continue;
             if (ref.toCharacterId != null && ref.toCharacterId !== recipient.subjectId) continue;
+            const sourceRetracted = Boolean(source.retracted || retractedIds.has(source.recordId));
+            const latestSource = latestLiveByLogicalId.get(source.logicalId ?? source.recordId) ?? source;
             transfers.push({
                 sourceRecordId: source.recordId,
+                sourceSuperseded: !sourceRetracted && latestSource.recordId !== source.recordId,
+                sourceLatestRecordId: latestSource.recordId,
+                sourceLatestRecordType: latestSource.recordType,
+                sourceLatestRetracted: retractedIds.has(latestSource.recordId),
                 recipientRecordId: recipient.recordId,
                 fromCharacterId,
                 toCharacterId: recipient.subjectId,
                 channel,
                 sourceTruthStatus: source.truthStatus ?? 'unknown',
-                sourceRetracted: Boolean(source.retracted || retractedIds.has(source.recordId)),
+                sourceRetracted,
                 recipientTruthStatus: recipient.truthStatus ?? 'unknown',
                 sourceKnowledgeStatus: source.knowledgeStatus ?? 'unknown',
                 recipientKnowledgeStatus: recipient.knowledgeStatus ?? 'unknown',

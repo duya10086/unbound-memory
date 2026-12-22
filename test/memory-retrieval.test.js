@@ -18,6 +18,23 @@ test('retrieval preserves keyword ranking and refreshes cached tokens after edit
     assert.equal(updated[0].recordId, second);
 });
 
+test('bounded top-K retrieval preserves stable ordering for equal scores', () => {
+    const db = createDatabase('stable-topk-test');
+    const first = add(db, 'stable-topk-test', {
+        recordType: 'event', proposition: '共同关键词 第一条记录', visibility: 'reader_known',
+    });
+    const second = add(db, 'stable-topk-test', {
+        recordType: 'event', proposition: '共同关键词 第二条记录', visibility: 'reader_known',
+    });
+    db.records[first].createdAt = '2026-12-01T00:00:00.000Z';
+    db.records[second].createdAt = '2026-12-01T00:00:00.000Z';
+
+    const one = retrieve(db, 'stable-topk-test', '共同关键词', { topK: 1 });
+    assert.deepEqual(one.map(record => record.recordId), [first]);
+    const two = retrieve(db, 'stable-topk-test', '共同关键词', { topK: 2 });
+    assert.deepEqual(two.map(record => record.recordId), [first, second]);
+});
+
 test('retrieval respects branch fork sequence and does not leak later parent records', () => {
     const db = createDatabase('branch-test');
     const beforeFork = add(db, 'branch-test', { recordType: 'event', proposition: '主线之前发生的旧城事件', visibility: 'reader_known' });
@@ -61,4 +78,22 @@ test('legacy records without seq use journal sequence for fork visibility', () =
     const ids = new Set(branchResults.map(record => record.recordId));
     assert.equal(ids.has(beforeFork), true);
     assert.equal(ids.has(afterFork), false);
+});
+
+
+test('cached token frequencies preserve repeated-token weights and detect in-place tag edits', () => {
+    const db = createDatabase('token-frequency-cache');
+    const repeated = add(db, 'token-frequency-cache', {
+        recordType: 'event', proposition: '火火火山', tags: ['旧城'], visibility: 'reader_known',
+    });
+    const single = add(db, 'token-frequency-cache', {
+        recordType: 'event', proposition: '火火山', visibility: 'reader_known',
+    });
+    const ranked = retrieve(db, 'token-frequency-cache', '火火', { topK: 2 });
+    assert.equal(ranked[0].recordId, repeated);
+    assert.ok(ranked[0].retrievalScore > ranked[1].retrievalScore);
+
+    assert.equal(retrieve(db, 'token-frequency-cache', '旧城')[0].recordId, repeated);
+    db.records[repeated].tags.push('新港');
+    assert.equal(retrieve(db, 'token-frequency-cache', '新港')[0].recordId, repeated);
 });

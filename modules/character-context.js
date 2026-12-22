@@ -1,25 +1,19 @@
+import { createProvenanceIndex, resolveProvenanceLink } from './provenance.js';
+
 function isExpired(record, now) {
     if (!record?.expiresAt) return false;
     const expiresAt = Date.parse(record.expiresAt);
     return Number.isFinite(expiresAt) && expiresAt <= now;
 }
 
-function latestRecords(records, recordType, now) {
+function latestRecords(records, recordType, now, index = null) {
     const all = Array.isArray(records) ? records : [];
-    const retracted = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
-    const latest = new Map();
-    for (const record of all) {
-        if (!record || record.retracted) continue;
-        const key = record.logicalId ?? record.recordId;
-        if (!key) continue;
-        const previous = latest.get(key);
-        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
-    }
+    const projectionIndex = index ?? createProvenanceIndex(all);
     // Supersession changes the logical record, not just its projection category.
     // Select the latest version globally before filtering to this projection.
-    return [...latest.values()].filter(record =>
+    return [...projectionIndex.latestByLogicalId.values()].filter(record =>
         record.recordType === recordType
-        && !retracted.has(record.recordId)
+        && !projectionIndex.retractedIds.has(record.recordId)
         && record.visibility !== 'system_only'
         && !isExpired(record, now));
 }
@@ -31,9 +25,8 @@ function latestRecords(records, recordType, now) {
 export function projectCharacterRelations(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
-    const recordsById = new Map(all.filter(record => record?.recordId).map(record => [record.recordId, record]));
-    const retractedIds = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
-    return latestRecords(all, 'relation', now)
+    const provenanceIndex = options.provenanceIndex ?? createProvenanceIndex(all);
+    return latestRecords(all, 'relation', now, provenanceIndex)
         .filter(record => typeof record.subjectId === 'string' && record.subjectId.trim()
             && typeof record.objectId === 'string' && record.objectId.trim())
         .map(record => ({
@@ -51,17 +44,7 @@ export function projectCharacterRelations(records, options = {}) {
             evidence: (Array.isArray(record.sourceRefs) ? record.sourceRefs : [])
                 .filter(ref => ref && typeof ref.recordId === 'string' && ['caused_by', 'evidence'].includes(ref.role))
                 .map(ref => {
-                    const source = recordsById.get(ref.recordId);
-                    const resolved = Boolean(source && source.recordType === 'event' && source.visibility !== 'system_only');
-                    return {
-                        recordId: ref.recordId,
-                        role: ref.role,
-                        resolved,
-                        retracted: Boolean(source && (source.retracted || retractedIds.has(source.recordId))),
-                        proposition: resolved ? String(source.proposition ?? '') : '',
-                        truthStatus: resolved ? (source.truthStatus ?? 'unknown') : 'unknown',
-                        actorControl: resolved ? (source.actorControl ?? 'unknown') : 'unknown',
-                    };
+                    return resolveProvenanceLink(ref, 'event', provenanceIndex);
                 }),
             seq: record.seq ?? 0,
         }))
@@ -76,7 +59,7 @@ export function projectCharacterRelations(records, options = {}) {
 export function projectCharacterKnowledge(records, options = {}) {
     const now = options.now ?? Date.now();
     const characters = new Map();
-    const latest = latestRecords(records, 'knowledge', now);
+    const latest = latestRecords(records, 'knowledge', now, options.provenanceIndex);
     for (const record of latest) {
         const knower = typeof record.subjectId === 'string' && record.subjectId.trim()
             ? record.subjectId.trim()
@@ -110,10 +93,9 @@ const GOAL_STATUSES = new Set(['active', 'blocked', 'paused', 'completed', 'aban
 export function projectCharacterGoals(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
-    const recordsById = new Map(all.filter(record => record?.recordId).map(record => [record.recordId, record]));
-    const retractedIds = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
+    const provenanceIndex = options.provenanceIndex ?? createProvenanceIndex(all);
     const characters = new Map();
-    for (const record of latestRecords(all, 'goal', now)) {
+    for (const record of latestRecords(all, 'goal', now, provenanceIndex)) {
         const owner = typeof record.subjectId === 'string' && record.subjectId.trim()
             ? record.subjectId.trim()
             : null;
@@ -139,15 +121,11 @@ export function projectCharacterGoals(records, options = {}) {
                 .filter(ref => ref && typeof ref.recordId === 'string'
                     && ['conflicts_with', 'supports', 'depends_on', 'blocks'].includes(ref.role))
                 .map(ref => {
-                    const source = recordsById.get(ref.recordId);
-                    const resolved = Boolean(source && source.recordType === 'goal' && source.visibility !== 'system_only');
+                    const link = resolveProvenanceLink(ref, 'goal', provenanceIndex);
+                    const source = provenanceIndex.byId.get(ref.recordId);
                     return {
-                        recordId: ref.recordId,
-                        role: ref.role,
-                        resolved,
-                        retracted: Boolean(source && (source.retracted || retractedIds.has(source.recordId))),
-                        goalStatus: resolved && GOAL_STATUSES.has(source.goalStatus) ? source.goalStatus : 'unknown',
-                        proposition: resolved ? String(source.proposition ?? '') : '',
+                        ...link,
+                        goalStatus: link.resolved && GOAL_STATUSES.has(source.goalStatus) ? source.goalStatus : 'unknown',
                     };
                 }),
             seq: record.seq ?? 0,

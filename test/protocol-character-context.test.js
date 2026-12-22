@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMemoryInjection } from '../protocol.js';
+import { buildProjectionContextRecords } from '../modules/projection-context.js';
 
 test('injects directional relationships and knowledge under the correct character', () => {
     const injection = buildMemoryInjection([
@@ -271,4 +272,38 @@ test('omits empty state and generic retrieval sections when all records are alre
     assert.match(injection, /【人物当前目标】/);
     assert.doesNotMatch(injection, /【人物当前状态】/);
     assert.doesNotMatch(injection, /【其他检索记录】/);
+});
+
+test('preserves a historical knowledge transfer when its source was later retracted', () => {
+    const recipient = {
+        recordType: 'knowledge', recordId: 'recipient-1', logicalId: 'recipient-1',
+        subjectId: '林', objectId: '北境经历',
+        proposition: '林仍记得苏曾告诉她北境旧城有人居住',
+        truthStatus: 'rumor', knowledgeStatus: 'told', visibility: 'character_scoped',
+        sourceRefs: [{ recordId: 'source-1', fromCharacterId: '苏', toCharacterId: '林', channel: 'told' }],
+        seq: 2,
+    };
+    const branchVisible = [
+        {
+            recordType: 'knowledge', recordId: 'source-1', logicalId: 'source-1',
+            subjectId: '苏', proposition: '苏听说北境旧城仍有人居住',
+            truthStatus: 'rumor', knowledgeStatus: 'observed',
+            visibility: 'character_scoped', seq: 1,
+        },
+        recipient,
+        {
+            recordType: 'knowledge', recordId: 'retract-1', logicalId: 'source-1',
+            retracted: true, retracts: 'source-1', visibility: 'system_only', seq: 3,
+        },
+    ];
+    // Simulate normal top-K retrieval: the recipient ranks, but its old source
+    // and the retraction marker are not independently returned.
+    const projectionRecords = buildProjectionContextRecords([recipient], branchVisible);
+    const injection = buildMemoryInjection(projectionRecords, [], {
+        autoCapture: false,
+        genericRecords: [recipient],
+    });
+    assert.match(injection, /已记录的信息传播路径/);
+    assert.match(injection, /来源后来撤销:是/);
+    assert.match(injection, /苏 → 林/);
 });

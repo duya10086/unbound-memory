@@ -6,8 +6,8 @@ import { projectWorldEvents } from './world-events.js';
  * It never infers conflict from matching names, targets, or prose.
  */
 export function projectNarrativePressures(records, options = {}) {
-    const goals = projectCharacterGoals(records, options);
-    const events = projectWorldEvents(records, options);
+    const goals = options.goalsByCharacter ?? projectCharacterGoals(records, options);
+    const events = options.worldEvents ?? projectWorldEvents(records, options);
     const goalMap = new Map(goals.flatMap(character => character.goals.map(goal => [goal.recordId, {
         ...goal,
         characterId: character.characterId,

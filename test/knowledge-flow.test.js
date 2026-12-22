@@ -108,3 +108,46 @@ test('a character-scoped knowledge record superseded by another type is not a li
     };
     assert.deepEqual(projectKnowledgeTransfers([source(), oldRecipient, replacement]), []);
 });
+
+test('preserves the original transmitted belief while marking its source as superseded', () => {
+    const original = source({ logicalId: 'sender-belief', recordId: 'source-1', seq: 1 });
+    const revised = source({
+        logicalId: 'sender-belief',
+        recordId: 'source-2',
+        proposition: '苏后来发现旧城早已荒废',
+        truthStatus: 'confirmed',
+        knowledgeStatus: 'observed',
+        seq: 3,
+    });
+    const result = projectKnowledgeTransfers([original, recipient(), revised]);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].sourceRecordId, 'source-1');
+    assert.equal(result[0].sourceProposition, '苏亲眼见过北境的旧城');
+    assert.equal(result[0].sourceSuperseded, true);
+    assert.equal(result[0].sourceLatestRecordId, 'source-2');
+    assert.equal(result[0].sourceRetracted, false);
+});
+
+test('distinguishes a retracted source from a superseded source', () => {
+    const result = projectKnowledgeTransfers([
+        source(),
+        recipient(),
+        { recordType: 'knowledge', recordId: 'retraction-1', logicalId: 'source-1', retracted: true, retracts: 'source-1', seq: 3 },
+    ]);
+    assert.equal(result[0].sourceRetracted, true);
+    assert.equal(result[0].sourceSuperseded, false);
+});
+
+test('distinguishes a retracted latest revision from a retracted original transfer source', () => {
+    const result = projectKnowledgeTransfers([
+        source({ logicalId: 'sender-belief', recordId: 'source-old', seq: 1 }),
+        recipient({ sourceRefs: [{ recordId: 'source-old', fromCharacterId: '苏', toCharacterId: '林', channel: 'told' }] }),
+        source({ logicalId: 'sender-belief', recordId: 'source-new', proposition: '苏后来修正了说法', seq: 3 }),
+        { recordType: 'knowledge', recordId: 'retract-new', retracted: true, retracts: 'source-new', seq: 4 },
+    ]);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].sourceRetracted, false);
+    assert.equal(result[0].sourceSuperseded, true);
+    assert.equal(result[0].sourceLatestRecordId, 'source-new');
+    assert.equal(result[0].sourceLatestRetracted, true);
+});
