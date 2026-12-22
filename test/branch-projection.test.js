@@ -132,6 +132,28 @@ test('superseding a state performs one lifecycle scan and no second state-index 
     assert.deepEqual(getLiveState(db, db.chatId), []);
 });
 
+test('incremental state projection handles stale and same-batch retractions', () => {
+    const db = createDatabase('incremental-state-index-c');
+    const first = add(db, db.chatId, state('初始状态', { logicalId: 'shared-state' }));
+    const latest = add(db, db.chatId, state('最新状态', { logicalId: 'shared-state' }), 'supersede_record');
+    const staleRetraction = applyOperations(db, db.chatId, [
+        { op: 'retract_record', recordId: first.recordId },
+    ]);
+    assert.equal(staleRetraction[0].ok, true);
+    assert.deepEqual(getLiveState(db, db.chatId).map(item => item.recordId), [latest.recordId]);
+
+    const sameBatch = applyOperations(db, db.chatId, [
+        { op: 'add_record', data: state('同批新增后撤销', { logicalId: 'same-batch-state' }) },
+    ]);
+    assert.equal(sameBatch[0].ok, true);
+    const transientId = sameBatch[0].recordId;
+    const retractInNextBatch = applyOperations(db, db.chatId, [
+        { op: 'retract_record', recordId: transientId },
+    ]);
+    assert.equal(retractInNextBatch[0].ok, true);
+    assert.equal(getLiveState(db, db.chatId).some(item => item.recordId === transientId), false);
+});
+
 test('record lifecycle rejects mutations of records outside the active branch lineage', () => {
     const db = createDatabase('chat-record-lifecycle-a');
     forkBranch(db, db.chatId, 'branch-a', '分支 A');
