@@ -13,6 +13,7 @@ const clone = (v) => structuredClone(v);
 // direct append operations without persisting another index into the DB schema.
 const journalOperationIdCache = new WeakMap();
 const pendingRevisionByDb = new WeakMap();
+const branchRevisionByDb = new WeakMap();
 const branchPendingViewCache = new WeakMap();
 const stateIndexValuesCache = new WeakMap();
 
@@ -22,6 +23,21 @@ function getPendingRevision(db) {
 
 function touchPending(db) {
     pendingRevisionByDb.set(db, getPendingRevision(db) + 1);
+}
+
+function getBranchRevision(db) {
+    return branchRevisionByDb.get(db) ?? 0;
+}
+
+function touchBranches(db) {
+    branchRevisionByDb.set(db, getBranchRevision(db) + 1);
+}
+
+export function getPersistenceRevisions(db) {
+    return {
+        branchRevision: getBranchRevision(db),
+        pendingRevision: getPendingRevision(db),
+    };
 }
 
 export function addPendingItem(db, item) {
@@ -601,6 +617,7 @@ export function forkBranch(db, chatId, newBranchId, label = '剧情分支') {
         label,
     };
     db.activeBranchId = newBranchId;
+    touchBranches(db);
     db.updatedAt = now();
     rebuildStateIndex(db, chatId, newBranchId);
     return clone(db.branches[newBranchId]);
@@ -623,9 +640,22 @@ export function rollbackTo(db, chatId, targetSequence, label = '回滚分支') {
         label,
     };
     db.activeBranchId = newId;
+    touchBranches(db);
     db.updatedAt = now();
     rebuildStateIndex(db, chatId, newId);
     return clone(db.branches[newId]);
+}
+
+export function switchActiveBranch(db, chatId, branchId) {
+    assertSession(db, chatId);
+    if (!db.branches[branchId]) throw new Error(`unknown branch: ${branchId}`);
+    if (db.activeBranchId !== branchId) {
+        db.activeBranchId = branchId;
+        touchBranches(db);
+    }
+    db.updatedAt = now();
+    rebuildStateIndex(db, chatId, branchId);
+    return branchId;
 }
 
 export function forkSession(sourceDb, sourceChatId, childChatId) {
