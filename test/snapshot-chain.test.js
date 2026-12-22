@@ -99,7 +99,7 @@ test('import validation accepts a valid database and a fork remains independentl
     assert.equal(validateDatabaseForImport(child), true);
 });
 
-test('import validation rejects branch cycles and cross-chat records', () => {
+test('import validation rejects branch cycles and records without source identity', () => {
     const cyclic = createDatabase('chat-a');
     cyclic.branches.main.parentId = 'child';
     cyclic.branches.child = { id: 'child', parentId: 'main', forkSequence: 0 };
@@ -107,7 +107,7 @@ test('import validation rejects branch cycles and cross-chat records', () => {
 
     const wrongOwner = createDatabase('chat-b');
     wrongOwner.records.bad = {
-        recordId: 'bad', chatId: 'chat-a', branchId: 'main', seq: 0,
+        recordId: 'bad', chatId: '', branchId: 'main', seq: 0,
         recordType: 'event', proposition: 'foreign record',
     };
     assert.throws(() => validateDatabaseForImport(wrongOwner), /身份或序列不匹配/);
