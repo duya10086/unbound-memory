@@ -1,4 +1,4 @@
-import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getBranchVisibleRecords, getBranchVisiblePending, rebuildStateIndex } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getBranchVisibleRecords, getBranchVisiblePending, rebuildStateIndex, validateDatabaseForImport } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
@@ -1137,14 +1137,22 @@ function exportDatabase() {
 
 async function importDatabase(event) {
     const file = event.target.files?.[0];
-    if (!file || !activeChatId) return;
+    const targetChatId = activeChatId;
+    const targetHandle = activeHandle;
+    if (!file || !targetChatId || !targetHandle) return;
     try {
         const imported = JSON.parse(await file.text());
-        if (!imported?.chatId || !imported?.branches || !Array.isArray(imported?.journal)) throw new Error('文件不是有效的无界记忆数据库');
+        // Reading a file is asynchronous; never let a pending import follow a chat switch.
+        if (activeChatId !== targetChatId || activeHandle !== targetHandle) {
+            throw new Error('读取文件期间会话已切换，请在目标会话重新导入');
+        }
+        validateDatabaseForImport(imported);
         const importedId = imported.chatId;
-        const newDb = forkSession(imported, importedId, activeChatId);
+        const newDb = forkSession(imported, importedId, targetChatId);
         activeDb = newDb;
-        await queuePersist();
+        // An imported session is a new lineage. It must start with a full base snapshot,
+        // never append onto the destination chat's previous snapshot chain.
+        await queuePersist(true);
         setStatus(`已导入并独立继承 ${importedId} 的记忆`);
         updatePanel();
     } catch (error) { setStatus(`导入失败：${error.message}`, false); }
