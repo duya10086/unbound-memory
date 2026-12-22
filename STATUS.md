@@ -174,3 +174,14 @@ Current version: **0.4.0-beta**
 - Added a regression test that checks both a retracted historical event reference and a missing reference in the final prompt text.
 - Full stacked CI passed via temporary validation-only PR #39, commit `6de0ed87f72296a9ac98af8a69299104e3eb012c`, workflow run `51069760119`: `npm test` and `npm run check` both succeeded. PR #39 is temporary and must not be merged.
 - Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
+
+
+## Superseded provenance audit (2026-12-22)
+
+- Added a shared provenance resolver for explicit record-to-record links. It preserves the exact historical target while distinguishing current, superseded, retracted, and unresolved references.
+- Character relationship evidence, character-goal links, and world-event links now expose later revisions (latest record ID/type) instead of silently presenting an older target as if it were current. Historical propositions and statuses remain attached to the original referenced record.
+- Prompt rendering now labels later revisions explicitly. It does not replace the old proposition with the new one, preserving the history of what the relationship, goal, or event originally depended on.
+- Narrative-pressure generation continues to require currently resolved, non-retracted targets; superseded targets that no longer identify the current goal/event do not create stale pressure lines.
+- Added regression tests for superseded relationship evidence, goal links, and world-event dependencies. Added the new provenance module to syntax checks.
+- Full stacked CI passed via temporary validation-only PR #40, commit `87900b56b673276048ff9122d517b9b9cdf416ce`, workflow run `51070179025`: `npm test` and `npm run check` both succeeded. PR #40 is temporary and must not be merged.
+- Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
