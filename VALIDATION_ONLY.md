@@ -1,0 +1,1 @@
+Temporary CI trigger for latest PR #24 stack including WAL-backed incremental materialization. Do not merge.
