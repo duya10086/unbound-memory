@@ -1407,7 +1407,12 @@ moduleManager.register({
     start: async ({ root } = {}) => {
         const container = root?.querySelector('#ubt-library-center');
         if (!container) throw new Error('资源中心容器不存在');
-        mountLibraryCenter(container);
+        try {
+            mountLibraryCenter(container);
+        } catch (error) {
+            container.replaceChildren();
+            throw error;
+        }
     },
     stop: async ({ root } = {}) => {
         root?.querySelector('#ubt-library-center')?.replaceChildren();
