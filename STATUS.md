@@ -347,11 +347,11 @@ Deferred until the user can run the final host test:
 
 ## Detached base-checkpoint clone fast path (2026-12-23)
 
-- The save queue already captures one detached full-database snapshot before persistence. Base checkpoint creation previously cloned that detached snapshot a second time.
+- The save queue captures one detached database snapshot before persistence. Base checkpoint creation previously cloned that detached snapshot a second time. The later shallow-snapshot optimization is documented below.
 - `makeBaseSnapshot` now retains its defensive-clone default for ordinary callers, while the persistence path explicitly marks its queue-owned snapshot as detached and reuses it. This removes one redundant full-database clone on checkpoint saves without changing snapshot contents or caller ownership guarantees on the normal API path.
 - Regression tests verify both default isolation and the explicit detached fast path.
 - Full stacked CI passed via temporary validation-only PR #56, workflow run `51113244830`: 183 tests passed, 0 failed; `npm run check` succeeded. PRs #56 and #57 are closed and must not be merged.
-- This is a narrow checkpoint-only allocation reduction. It does not remove the required queue snapshot clone, full materialized IndexedDB write, or reduce the dominant per-save persistence cost. No live benchmark or SillyTavern runtime test has been performed.
+- This was a narrow checkpoint-only allocation reduction at the time. Subsequent WAL-backed persistence removes full materialized IndexedDB writes from ordinary delta saves; the queue still captures a detached snapshot. No live benchmark or SillyTavern runtime test has been performed.
 
 
 ## Branch ancestry projection indexing (2026-12-23)
