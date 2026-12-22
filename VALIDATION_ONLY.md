@@ -1,0 +1,1 @@
+Temporary CI trigger for persistence flush before module stop/deactivation. Do not merge.
