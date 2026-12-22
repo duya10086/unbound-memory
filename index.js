@@ -1413,7 +1413,10 @@ moduleManager.register({
     id: 'memory-engine',
     name: '记忆引擎',
     description: '会话记忆、检索、注入与来源保护',
-    start: async () => bindEvents(),
+    start: async () => {
+        try { bindEvents(); }
+        catch (error) { unbindEvents(); throw error; }
+    },
     stop: async () => unbindEvents(),
     getStatus: () => 'Chat Completion lifecycle',
 });
