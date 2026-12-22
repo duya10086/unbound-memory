@@ -8,6 +8,7 @@ import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidati
 import { buildProjectionContextRecords, createProjectionContextIndex } from './modules/projection-context.js';
 import { createOrphanKey, getFailedOrphanOperations, prepareOrphanOperations } from './modules/orphan-recovery.js';
 import { createCoalescedSaveQueue } from './core/save-coordinator.js';
+import { createModuleManager } from './core/module-manager.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -885,7 +886,7 @@ function mountPanel() {
           <div class="ubt-version">${CURRENT_VERSION}</div>
         </div>
         <div class="ubt-module-grid" aria-label="功能模块">
-          <div class="ubt-module-tile ubt-module-active">
+          <div class="ubt-module-tile ubt-module-active" data-module-id="memory-engine">
             <div class="ubt-module-icon">◈</div><div class="ubt-module-name">记忆引擎</div>
             <div class="ubt-module-desc">会话记忆 · 检索 · 继承</div><span class="ubt-module-state">运行中</span>
           </div>
@@ -897,7 +898,7 @@ function mountPanel() {
             <div class="ubt-module-icon">▧</div><div class="ubt-module-name">角色卡管理</div>
             <div class="ubt-module-desc">PNG / JSON 解析基础已建立</div><span class="ubt-module-state ubt-state-building">接入中</span>
           </div>
-          <div class="ubt-module-tile">
+          <div class="ubt-module-tile" data-module-id="resource-center">
             <div class="ubt-module-icon">⌘</div><div class="ubt-module-name">GitHub 资源中心</div>
             <div class="ubt-module-desc">正式版与个人修改版分离</div><span class="ubt-module-state ubt-state-planned">待接入</span>
           </div>
@@ -942,8 +943,6 @@ function mountPanel() {
     `;
     settingsHost.append(root);
     panel = root.querySelector('#ubm-panel');
-    try { mountLibraryCenter(root.querySelector('#ubt-library-center')); }
-    catch (error) { console.error('[Unbound Toolbox] resource center failed to mount', error); }
     root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
     root.querySelector('#ubm-check-updates').addEventListener('click', checkForUpdates);
     
@@ -1381,6 +1380,55 @@ function bindEvents() {
     bindEvent('MESSAGE_SWIPE_DELETED', onSwipeDeleted);
 }
 
+function unbindEvents() {
+    if (eventSource) {
+        for (const [eventName, handler] of listeners) eventSource.removeListener?.(eventName, handler);
+    }
+    listeners = [];
+}
+
+const moduleManager = createModuleManager({
+    onError: (...args) => console.error(...args),
+});
+
+moduleManager.register({
+    id: 'memory-engine',
+    name: '记忆引擎',
+    description: '会话记忆、检索、注入与来源保护',
+    start: async () => bindEvents(),
+    stop: async () => unbindEvents(),
+    getStatus: () => 'Chat Completion lifecycle',
+});
+
+moduleManager.register({
+    id: 'resource-center',
+    name: 'GitHub 资源中心',
+    description: '角色卡与预设资源浏览、导入和个人修改版管理',
+    start: async ({ root } = {}) => {
+        const container = root?.querySelector('#ubt-library-center');
+        if (!container) throw new Error('资源中心容器不存在');
+        mountLibraryCenter(container);
+    },
+    stop: async ({ root } = {}) => {
+        root?.querySelector('#ubt-library-center')?.replaceChildren();
+    },
+});
+
+function refreshModuleTiles() {
+    if (!panel) return;
+    const modules = new Map(moduleManager.list().map(module => [module.id, module]));
+    for (const tile of panel.closest('#ubm-extension-root')?.querySelectorAll('[data-module-id]') ?? []) {
+        const module = modules.get(tile.dataset.moduleId);
+        if (!module) continue;
+        tile.classList.toggle('ubt-module-active', module.started);
+        const state = tile.querySelector('.ubt-module-state');
+        if (state) {
+            state.textContent = module.started ? '运行中' : '未启动';
+            state.classList.toggle('ubt-state-building', !module.started);
+        }
+    }
+}
+
 export async function activate() {
     if (document.readyState === 'loading') await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
     ctx = globalThis.SillyTavern?.getContext?.();
@@ -1390,7 +1438,14 @@ export async function activate() {
     host = { api: { chat: { current: { handle: getLegacyHandle } }, extension: { store: getGlobalStore() } } };
     await loadSettings();
     mountPanel();
-    bindEvents();
+    const moduleResults = await moduleManager.startAll({
+        root: document.getElementById('ubm-extension-root'),
+    });
+    refreshModuleTiles();
+    const failedModules = moduleResults.filter(result => !result.ok);
+    if (failedModules.length) {
+        console.warn('[Unbound Toolbox] some modules did not start', failedModules.map(result => result.id));
+    }
     try {
         await loadCurrentChat(true);
         lastStatus = '记忆插件已启动；当前会话已隔离加载';
@@ -1401,8 +1456,9 @@ export async function activate() {
 }
 
 export async function deactivate() {
-    if (eventSource) for (const [eventName, handler] of listeners) eventSource.removeListener?.(eventName, handler);
-    listeners = [];
+    await moduleManager.stopAll({
+        root: document.getElementById('ubm-extension-root'),
+    });
     document.getElementById('ubm-extension-root')?.remove();
     document.getElementById('ubm-panel')?.remove();
     panel = null;
