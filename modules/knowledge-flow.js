@@ -6,20 +6,12 @@ function isExpired(record, now) {
     return Number.isFinite(expiresAt) && expiresAt <= now;
 }
 
-function activeKnowledge(records, now) {
+function activeKnowledge(records, now, index) {
     const all = Array.isArray(records) ? records : [];
-    const retracted = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
-    const latest = new Map();
-    for (const record of all) {
-        if (!record || record.retracted) continue;
-        const key = record.logicalId ?? record.recordId;
-        if (!key) continue;
-        const previous = latest.get(key);
-        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
-    }
-    return [...latest.values()].filter(record =>
+    const projectionIndex = index;
+    return [...projectionIndex.latestByLogicalId.values()].filter(record =>
         record.recordType === 'knowledge'
-        && !retracted.has(record.recordId)
+        && !projectionIndex.retractedIds.has(record.recordId)
         && record.visibility === 'character_scoped'
         && !isExpired(record, now)
         && typeof record.subjectId === 'string'
@@ -33,20 +25,11 @@ function activeKnowledge(records, now) {
 export function projectKnowledgeTransfers(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
-    const recipients = activeKnowledge(all, now);
-    const recordsById = new Map(all.filter(record => record?.recordId).map(record => [record.recordId, record]));
-    const retractedIds = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
-    // Keep the exact historical source referenced by the transfer, but also
-    // identify whether that source has since been superseded. A later belief
-    // revision must not silently rewrite what the recipient originally heard.
-    const latestLiveByLogicalId = new Map();
-    for (const record of all) {
-        if (!record || record.retracted) continue;
-        const logicalId = record.logicalId ?? record.recordId;
-        if (!logicalId) continue;
-        const previous = latestLiveByLogicalId.get(logicalId);
-        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latestLiveByLogicalId.set(logicalId, record);
-    }
+    const projectionIndex = options.provenanceIndex;
+    const recipients = activeKnowledge(all, now, projectionIndex);
+    const recordsById = projectionIndex.byId;
+    const retractedIds = projectionIndex.retractedIds;
+    const latestLiveByLogicalId = projectionIndex.latestByLogicalId;
     const transfers = [];
     for (const recipient of recipients) {
         for (const ref of Array.isArray(recipient.sourceRefs) ? recipient.sourceRefs : []) {
