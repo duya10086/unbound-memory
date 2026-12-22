@@ -1,0 +1,1 @@
+Temporary CI trigger for WAL recovery and current lifecycle compatibility tests. Do not merge.
