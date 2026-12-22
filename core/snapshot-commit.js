@@ -1,0 +1,72 @@
+const isNonEmptyString = value => typeof value === 'string' && value.trim().length > 0;
+
+export function createPendingSnapshotCommit({
+    chatId,
+    snapshot,
+    expectedParentSnapshotId = null,
+    materializedSnapshotId = null,
+}) {
+    if (!isNonEmptyString(chatId) || !snapshot || !isNonEmptyString(snapshot.snapshotId)
+        || snapshot.chatId !== chatId || !Number.isSafeInteger(snapshot.sequence)
+        || snapshot.sequence < 0 || !Number.isSafeInteger(snapshot.depth) || snapshot.depth < 0) {
+        throw new TypeError('pending snapshot commit metadata is invalid');
+    }
+    if (expectedParentSnapshotId != null && !isNonEmptyString(expectedParentSnapshotId)) {
+        throw new TypeError('pending snapshot parent ID is invalid');
+    }
+    if (materializedSnapshotId != null && !isNonEmptyString(materializedSnapshotId)) {
+        throw new TypeError('materialized snapshot ID is invalid');
+    }
+    const database = snapshot.kind === 'base' ? snapshot.database : null;
+    const lineage = {
+        ownerChatId: chatId,
+        snapshotId: snapshot.snapshotId,
+        snapshotSequence: snapshot.sequence,
+        snapshotDepth: snapshot.depth,
+        branchId: snapshot.activeBranchId ?? snapshot.branchId ?? database?.activeBranchId ?? null,
+        schemaVersion: database?.schemaVersion ?? null,
+        parentSession: snapshot.parentSession ?? database?.parentSession ?? null,
+        materializedSnapshotId: materializedSnapshotId ?? null,
+    };
+    return {
+        kind: 'pending_snapshot_commit',
+        chatId,
+        snapshotId: snapshot.snapshotId,
+        expectedParentSnapshotId,
+        snapshotKind: snapshot.kind,
+        sequence: snapshot.sequence,
+        createdAt: snapshot.createdAt ?? new Date().toISOString(),
+        lineage,
+    };
+}
+
+export function resolvePendingSnapshotCommit(marker, lineage, chatId) {
+    if (!marker || marker.kind !== 'pending_snapshot_commit'
+        || marker.chatId !== chatId || !isNonEmptyString(marker.snapshotId)
+        || !Number.isSafeInteger(marker.sequence) || marker.sequence < 0
+        || !marker.lineage || marker.lineage.ownerChatId !== chatId
+        || marker.lineage.snapshotId !== marker.snapshotId
+        || marker.lineage.snapshotSequence !== marker.sequence) {
+        throw new Error('待恢复的快照提交标记无效或会话归属不匹配');
+    }
+    const currentSnapshotId = lineage?.snapshotId ?? null;
+    if (currentSnapshotId === marker.snapshotId) {
+        return { action: 'clear', lineage };
+    }
+    if (currentSnapshotId !== marker.expectedParentSnapshotId) {
+        return { action: 'conflict', lineage };
+    }
+    return { action: 'promote', lineage: marker.lineage };
+}
+
+export function needsSnapshotReconstruction(lineage, stored, chatId) {
+    if (!lineage?.snapshotId) return false;
+    if (!stored || stored.chatId !== chatId) return true;
+    if ((stored.sequence ?? 0) < (lineage.snapshotSequence ?? 0)) return true;
+    // New-format metadata tracks which immutable snapshot the materialized DB
+    // represents. This catches same-sequence changes such as pending reviews
+    // and branch selection, which the legacy sequence comparison cannot see.
+    if (Object.hasOwn(lineage, 'materializedSnapshotId')
+        && lineage.materializedSnapshotId !== lineage.snapshotId) return true;
+    return false;
+}
