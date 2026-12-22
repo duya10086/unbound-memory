@@ -1,0 +1,1 @@
+Temporary CI trigger for persisted module toggles and active-chat reload on memory re-enable. Do not merge.
