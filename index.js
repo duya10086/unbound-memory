@@ -240,23 +240,8 @@ async function clearPendingSnapshotCommit(chatId, snapshotId) {
 }
 
 async function snapshotIsAncestor(ancestorSnapshotId, descendantSnapshotId) {
-    let cursor = descendantSnapshotId;
-    let hops = 0;
-    while (cursor) {
-        if (cursor === ancestorSnapshotId) return true;
-        if (++hops > SNAPSHOT_CHECKPOINT_INTERVAL + 5) {
-            throw new Error('快照祖先校验超过安全深度');
-        }
-        const node = await readGlobalSnapshot(cursor);
-        if (!node) return false;
-        assertSnapshotStorageIdentity(node, cursor);
-        if (node.kind === 'base') return false;
-        if (node.kind !== 'delta' || !node.parentSnapshotId) {
-            throw new Error('快照祖先链格式错误');
-        }
-        cursor = node.parentSnapshotId;
-    }
-    return false;
+    const chain = await readGlobalSnapshotChain(descendantSnapshotId);
+    return chain.some(node => node.snapshotId === ancestorSnapshotId);
 }
 
 async function reconcilePendingSnapshotCommit(handle, chatId, initialMeta = null) {
