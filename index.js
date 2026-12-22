@@ -511,20 +511,27 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
 }
 
 function getCachedBranchProjectionRecords(db, chatId, branchId) {
-    const key = `${branchId}|${db.journal?.length ?? 0}`;
     const cached = branchProjectionRecordsCache.get(db);
-    if (cached?.key === key) return cached.records;
+    if (cached?.branchId === branchId && cached.journal === db.journal
+        && cached.journalLength === (db.journal?.length ?? 0)
+        && cached.recordsObject === db.records) return cached.records;
     const records = createProjectionContextIndex(getBranchVisibleRecords(db, chatId, branchId));
-    branchProjectionRecordsCache.set(db, { key, records });
+    branchProjectionRecordsCache.set(db, {
+        branchId,
+        journal: db.journal,
+        journalLength: db.journal?.length ?? 0,
+        recordsObject: db.records,
+        records,
+    });
     return records;
 }
 
-function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending) {
+function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending, branchRecords = null) {
     const sourceMarkers = (Array.isArray(branchPending) ? branchPending : []).filter(isSourceInvalidation);
     if (!sourceMarkers.length) return new Set();
     // Chat turns advance db.sequence frequently, but the dependency graph only
     // changes when memory journal entries or source markers change. Cache by
-    // branch + journal revision + marker signature to avoid rescanning each prompt.
+    // branch, journal/record identity, and marker signature.
     const markerSignature = sourceMarkers.map(item => [
         item.pendingId ?? '', item.createdAt ?? '', item.reason ?? '',
         item.invalidationSequence ?? '', item.branchId ?? '',
@@ -532,13 +539,22 @@ function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending) {
         item.sourceChangeKind ?? '',
         Array.isArray(item.detail?.eventArgsShape) ? item.detail.eventArgsShape.join(',') : '',
     ].join(':')).join('|');
-    const key = `${branchId}|${db.journal?.length ?? 0}|${markerSignature}`;
     const cached = sourceInvalidationCache.get(db);
-    if (cached?.key === key) return cached.invalidated;
+    if (cached?.branchId === branchId && cached.journal === db.journal
+        && cached.journalLength === (db.journal?.length ?? 0)
+        && cached.recordsObject === db.records && cached.markerSignature === markerSignature) return cached.invalidated;
     const invalidated = collectInvalidatedRecordIds(
-        getBranchVisibleRecords(db, chatId, branchId), sourceMarkers, { chatId },
+        Array.isArray(branchRecords) ? branchRecords : getBranchVisibleRecords(db, chatId, branchId),
+        sourceMarkers, { chatId },
     );
-    sourceInvalidationCache.set(db, { key, invalidated });
+    sourceInvalidationCache.set(db, {
+        branchId,
+        journal: db.journal,
+        journalLength: db.journal?.length ?? 0,
+        recordsObject: db.records,
+        markerSignature,
+        invalidated,
+    });
     return invalidated;
 }
 
@@ -565,14 +581,17 @@ async function onPromptReady(eventData) {
     // that explicitly depends on them. Include superseded branch-visible records
     // when walking the dependency graph, not only the top-K retrieval result.
     const branchPending = getBranchVisiblePending(db, targetChatId, db.activeBranchId);
-    const invalidatedRecordIds = getInvalidatedRecordsForBranch(db, targetChatId, db.activeBranchId, branchPending);
+    const branchProjectionIndex = getCachedBranchProjectionRecords(db, targetChatId, db.activeBranchId);
+    const invalidatedRecordIds = getInvalidatedRecordsForBranch(
+        db, targetChatId, db.activeBranchId, branchPending, branchProjectionIndex.records,
+    );
     const records = withoutInvalidatedRecords(retrievedRecords, invalidatedRecordIds);
     // Specialized projections need exact provenance targets (and their later
     // revisions/retractions), even when those records do not rank in top-K.
     // Keep generic retrieval bounded; only linked context is expanded.
     const projectionRecords = buildProjectionContextRecords(
         records,
-        getCachedBranchProjectionRecords(db, targetChatId, db.activeBranchId),
+        branchProjectionIndex,
         invalidatedRecordIds,
     );
     let historyHits = [];
