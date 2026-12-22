@@ -143,15 +143,12 @@ test('incremental state projection handles stale and same-batch retractions', ()
     assert.deepEqual(getLiveState(db, db.chatId).map(item => item.recordId), [latest.recordId]);
 
     const sameBatch = applyOperations(db, db.chatId, [
-        { op: 'add_record', data: state('同批新增后撤销', { logicalId: 'same-batch-state' }) },
+        { op: 'add_record', data: state('同批新增后撤销', { recordId: 'transient-state', logicalId: 'same-batch-state' }) },
+        { op: 'retract_record', recordId: 'transient-state' },
     ]);
     assert.equal(sameBatch[0].ok, true);
-    const transientId = sameBatch[0].recordId;
-    const retractInNextBatch = applyOperations(db, db.chatId, [
-        { op: 'retract_record', recordId: transientId },
-    ]);
-    assert.equal(retractInNextBatch[0].ok, true);
-    assert.equal(getLiveState(db, db.chatId).some(item => item.recordId === transientId), false);
+    assert.equal(sameBatch[1].ok, true);
+    assert.equal(getLiveState(db, db.chatId).some(item => item.recordId === 'transient-state'), false);
 });
 
 test('record lifecycle rejects mutations of records outside the active branch lineage', () => {
