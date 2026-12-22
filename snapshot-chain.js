@@ -239,7 +239,9 @@ export function replaySnapshotChain(newestToOldest) {
             if (Object.hasOwn(db.records, record.recordId)) {
                 throw new Error('snapshot chain contains duplicate record IDs');
             }
-            db.records[record.recordId] = record;
+            Object.defineProperty(db.records, record.recordId, {
+                value: record, enumerable: true, configurable: true, writable: true,
+            });
         }
         db.branches = clone(node.branches ?? db.branches);
         db.activeBranchId = node.activeBranchId ?? db.activeBranchId;
