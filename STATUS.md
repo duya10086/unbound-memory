@@ -72,3 +72,5 @@ Current version: **0.4.0-beta**
 - Branch-lineage source-invalidation regression tests passed in GitHub Actions via validation-only PR #26: `npm test` and `npm run check` both succeeded on commit 9a62afcac5e9c945b485c2e7edbdf473feb321e6.
 
 - Linear dependency traversal and per-revision invalidation caching passed full GitHub Actions validation on commit bf4ff52ae16f3fb501e6bb8e389d684b7e467312 via validation-only PR #27; `npm test` and `npm run check` both succeeded.
+
+- Orphaned memory increments are restored only if the exact current message content hash and swipe identity still match the captured source; missing or changed source metadata fails closed.
