@@ -10,6 +10,7 @@ import { createOrphanKey, getFailedOrphanOperations, prepareOrphanOperations } f
 import { createCoalescedSaveQueue } from './core/save-coordinator.js';
 import { commitSnapshotWithRecovery, createPendingSnapshotCommit, needsSnapshotReconstruction, recoverPendingSnapshotCommit, resolvePendingSnapshotCommit } from './core/snapshot-commit.js';
 import { createModuleManager } from './core/module-manager.js';
+import { createAsyncTaskTracker, createLifecycleGuard } from './core/lifecycle.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -44,6 +45,9 @@ let settings = { ...DEFAULT_SETTINGS, modules: { ...DEFAULT_SETTINGS.modules } }
 let panel;
 let listeners = [];
 let loadSerial = 0;
+const lifecycle = createLifecycleGuard();
+const eventTasks = createAsyncTaskTracker();
+const isCurrentLifecycle = token => lifecycle.isCurrent(token);
 const snapshotStateByChat = new Map();
 const sourceInvalidationCache = new WeakMap();
 const sourceMarkerViewCache = new WeakMap();
@@ -908,8 +912,14 @@ function onSwipeDeleted(payload) {
 function bindEvent(name, handler) {
     const eventName = eventTypes?.[name];
     if (!eventName) return;
-    eventSource.on(eventName, handler);
-    listeners.push([eventName, handler]);
+    const wrapped = (...args) => {
+        if (!lifecycle.active) return;
+        const task = eventTasks.track(() => handler(...args));
+        task.catch(error => console.error('[Unbound Toolbox] host event handler failed', name, error));
+        return task;
+    };
+    eventSource.on(eventName, wrapped);
+    listeners.push([eventName, wrapped]);
 }
 
 function setStatus(message, good = true) {
@@ -1575,7 +1585,10 @@ moduleManager.register({
         try { bindEvents(); }
         catch (error) { unbindEvents(); throw error; }
     },
-    stop: async () => unbindEvents(),
+    stop: async () => {
+        unbindEvents();
+        await eventTasks.flush();
+    },
     getStatus: () => 'Chat Completion lifecycle',
 });
 
