@@ -6,22 +6,14 @@ function isExpired(record, now) {
     return Number.isFinite(expiresAt) && expiresAt <= now;
 }
 
-function latestRecords(records, recordType, now) {
+function latestRecords(records, recordType, now, index = null) {
     const all = Array.isArray(records) ? records : [];
-    const retracted = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
-    const latest = new Map();
-    for (const record of all) {
-        if (!record || record.retracted) continue;
-        const key = record.logicalId ?? record.recordId;
-        if (!key) continue;
-        const previous = latest.get(key);
-        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
-    }
+    const projectionIndex = index ?? createProvenanceIndex(all);
     // Supersession changes the logical record, not just its projection category.
     // Select the latest version globally before filtering to this projection.
-    return [...latest.values()].filter(record =>
+    return [...projectionIndex.latestByLogicalId.values()].filter(record =>
         record.recordType === recordType
-        && !retracted.has(record.recordId)
+        && !projectionIndex.retractedIds.has(record.recordId)
         && record.visibility !== 'system_only'
         && !isExpired(record, now));
 }
@@ -33,8 +25,8 @@ function latestRecords(records, recordType, now) {
 export function projectCharacterRelations(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
-    const provenanceIndex = createProvenanceIndex(all);
-    return latestRecords(all, 'relation', now)
+    const provenanceIndex = options.provenanceIndex ?? createProvenanceIndex(all);
+    return latestRecords(all, 'relation', now, provenanceIndex)
         .filter(record => typeof record.subjectId === 'string' && record.subjectId.trim()
             && typeof record.objectId === 'string' && record.objectId.trim())
         .map(record => ({
@@ -67,7 +59,7 @@ export function projectCharacterRelations(records, options = {}) {
 export function projectCharacterKnowledge(records, options = {}) {
     const now = options.now ?? Date.now();
     const characters = new Map();
-    const latest = latestRecords(records, 'knowledge', now);
+    const latest = latestRecords(records, 'knowledge', now, options.provenanceIndex);
     for (const record of latest) {
         const knower = typeof record.subjectId === 'string' && record.subjectId.trim()
             ? record.subjectId.trim()
@@ -101,9 +93,9 @@ const GOAL_STATUSES = new Set(['active', 'blocked', 'paused', 'completed', 'aban
 export function projectCharacterGoals(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
-    const provenanceIndex = createProvenanceIndex(all);
+    const provenanceIndex = options.provenanceIndex ?? createProvenanceIndex(all);
     const characters = new Map();
-    for (const record of latestRecords(all, 'goal', now)) {
+    for (const record of latestRecords(all, 'goal', now, provenanceIndex)) {
         const owner = typeof record.subjectId === 'string' && record.subjectId.trim()
             ? record.subjectId.trim()
             : null;
