@@ -2,10 +2,13 @@ import { rebuildStateIndex } from './memory-core.js';
 
 const clone = value => structuredClone(value);
 
-export function makeBaseSnapshot(db, snapshotId, createdAt = new Date().toISOString()) {
+export function makeBaseSnapshot(db, snapshotId, createdAt = new Date().toISOString(), options = {}) {
     return {
         kind: 'base', snapshotId, chatId: db.chatId, sequence: db.sequence,
-        depth: 0, branchId: db.activeBranchId, createdAt, database: clone(db),
+        depth: 0, branchId: db.activeBranchId, createdAt,
+        // The normal public path owns its data. The persistence path may pass
+        // an already detached save-queue snapshot and avoid cloning it twice.
+        database: options.databaseIsDetached ? db : clone(db),
     };
 }
 
