@@ -137,3 +137,17 @@ test('distinguishes a retracted source from a superseded source', () => {
     assert.equal(result[0].sourceRetracted, true);
     assert.equal(result[0].sourceSuperseded, false);
 });
+
+test('distinguishes a retracted latest revision from a retracted original transfer source', () => {
+    const result = projectKnowledgeTransfers([
+        source({ logicalId: 'sender-belief', recordId: 'source-old', seq: 1 }),
+        recipient({ sourceRefs: [{ recordId: 'source-old', fromCharacterId: '苏', toCharacterId: '林', channel: 'told' }] }),
+        source({ logicalId: 'sender-belief', recordId: 'source-new', proposition: '苏后来修正了说法', seq: 3 }),
+        { recordType: 'knowledge', recordId: 'retract-new', retracted: true, retracts: 'source-new', seq: 4 },
+    ]);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].sourceRetracted, false);
+    assert.equal(result[0].sourceSuperseded, true);
+    assert.equal(result[0].sourceLatestRecordId, 'source-new');
+    assert.equal(result[0].sourceLatestRetracted, true);
+});
