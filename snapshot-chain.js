@@ -62,13 +62,16 @@ function firstSequenceAfter(array, length, sequence) {
 }
 
 function appendTail(snapshotArray, sourceArray, sourceLength, parentSequence) {
+    const captured = Array.isArray(snapshotArray) && Number.isSafeInteger(sourceLength) && sourceLength >= 0
+        ? snapshotArray.slice(0, sourceLength)
+        : [];
     if (!sourceArray || !Number.isSafeInteger(sourceLength) || sourceLength < 0
-        || sourceLength !== snapshotArray.length || sourceArray.length < sourceLength
+        || snapshotArray.length < sourceLength || sourceArray.length < sourceLength
         || !isMonotonicSequenceArray(sourceArray, sourceLength)) {
-        return snapshotArray.filter(entry => entry.seq > parentSequence);
+        return captured.filter(entry => entry.seq > parentSequence);
     }
     const start = firstSequenceAfter(sourceArray, sourceLength, parentSequence);
-    return snapshotArray.slice(start);
+    return captured.slice(start);
 }
 
 function recordsForDelta(db, journalAppend, parentSequence) {
@@ -99,7 +102,8 @@ function recordsForDelta(db, journalAppend, parentSequence) {
         }
     }
     if (needsLegacyFallback) {
-        return Object.values(db.records).filter(record => (record.seq ?? 0) > parentSequence);
+        return Object.values(db.records).filter(record =>
+            (record.seq ?? 0) > parentSequence && (record.seq ?? 0) <= db.sequence);
     }
     return recordIds.map(recordId => db.records[recordId]);
 }
