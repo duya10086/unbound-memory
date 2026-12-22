@@ -12,6 +12,44 @@ const clone = (v) => structuredClone(v);
 // array identity and length let us rebuild safely after imports/replacements or
 // direct append operations without persisting another index into the DB schema.
 const journalOperationIdCache = new WeakMap();
+const pendingRevisionByDb = new WeakMap();
+const branchPendingViewCache = new WeakMap();
+
+function getPendingRevision(db) {
+    return pendingRevisionByDb.get(db) ?? 0;
+}
+
+function touchPending(db) {
+    pendingRevisionByDb.set(db, getPendingRevision(db) + 1);
+}
+
+export function addPendingItem(db, item) {
+    if (!db || !Array.isArray(db.pending)) throw new TypeError('pending queue is unavailable');
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new TypeError('pending item must be an object');
+    db.pending.push(item);
+    touchPending(db);
+    return item;
+}
+
+export function updatePendingItem(db, pendingId, patch) {
+    if (!db || !Array.isArray(db.pending) || typeof pendingId !== 'string') return null;
+    const index = db.pending.findIndex(item => item?.pendingId === pendingId);
+    if (index < 0) return null;
+    const current = db.pending[index];
+    const next = { ...current, ...patch };
+    db.pending[index] = next;
+    touchPending(db);
+    return next;
+}
+
+export function removePendingItem(db, pendingId) {
+    if (!db || !Array.isArray(db.pending) || typeof pendingId !== 'string') return false;
+    const index = db.pending.findIndex(item => item?.pendingId === pendingId);
+    if (index < 0) return false;
+    db.pending.splice(index, 1);
+    touchPending(db);
+    return true;
+}
 function getJournalOperationIds(db) {
     const journal = db.journal;
     const cached = journalOperationIdCache.get(db);
@@ -371,11 +409,17 @@ export function getBranchVisibleRecords(db, chatId, branchId = db.activeBranchId
  * A source-change marker created after a child branch fork must not leak into
  * that child; markers created before the fork are inherited normally.
  */
-export function getBranchVisiblePending(db, chatId, branchId = db.activeBranchId) {
+export function getBranchVisiblePendingView(db, chatId, branchId = db.activeBranchId) {
     assertSession(db, chatId);
+    const revision = getPendingRevision(db);
+    const cached = branchPendingViewCache.get(db);
+    if (cached?.branchId === branchId && cached.pending === db.pending && cached.revision === revision) {
+        return cached.items;
+    }
+
     const path = branchPath(db, branchId);
     const pathIndex = new Map(path.map((branch, index) => [branch.id, index]));
-    return (Array.isArray(db.pending) ? db.pending : []).filter(item => {
+    const items = (Array.isArray(db.pending) ? db.pending : []).filter(item => {
         if (!item?.branchId) return true; // legacy pending: conservative compatibility
         const ownIndex = pathIndex.get(item.branchId);
         if (ownIndex == null) return false;
@@ -385,7 +429,15 @@ export function getBranchVisiblePending(db, chatId, branchId = db.activeBranchId
         // conservatively for descendants rather than silently dropping review.
         if (!Number.isInteger(item.invalidationSequence)) return true;
         return item.invalidationSequence <= nextChild.forkSequence;
-    }).map(clone);
+    });
+    // This is an internal read-only view. Callers must not mutate returned items;
+    // mutations go through add/update/removePendingItem so the revision advances.
+    branchPendingViewCache.set(db, { branchId, pending: db.pending, revision, items });
+    return items;
+}
+
+export function getBranchVisiblePending(db, chatId, branchId = db.activeBranchId) {
+    return getBranchVisiblePendingView(db, chatId, branchId).map(clone);
 }
 
 // Runtime-only token cache; persisted database format remains unchanged.
