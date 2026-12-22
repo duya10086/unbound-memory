@@ -1,0 +1,1 @@
+Validation-only branch. This file exists solely to trigger CI for the complete stacked implementation; do not merge this branch.
