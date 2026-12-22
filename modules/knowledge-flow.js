@@ -1,3 +1,5 @@
+import { createProvenanceIndex } from './provenance.js';
+
 const ACTIVE_KNOWLEDGE_CHANNELS = new Set(['told', 'overheard', 'read', 'shown', 'inferred']);
 
 function isExpired(record, now) {
@@ -25,7 +27,7 @@ function activeKnowledge(records, now, index) {
 export function projectKnowledgeTransfers(records, options = {}) {
     const now = options.now ?? Date.now();
     const all = Array.isArray(records) ? records : [];
-    const projectionIndex = options.provenanceIndex;
+    const projectionIndex = options.provenanceIndex ?? createProvenanceIndex(all);
     const recipients = activeKnowledge(all, now, projectionIndex);
     const recordsById = projectionIndex.byId;
     const retractedIds = projectionIndex.retractedIds;
