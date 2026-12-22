@@ -208,3 +208,13 @@ Current version: **0.4.0-beta**
 - Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
 
 - Full stacked CI for the fork-session snapshot integration test passed via temporary validation-only PR #43, commit `aa6e38fd509898604868e1bdcec213f9c2c0b4b4`, workflow run `51073066419`: `npm test` and `npm run check` both succeeded. PR #43 is now closed.
+
+
+## Pending-review import lineage audit (2026-12-22)
+
+- Import validation previously checked that `pending` was an array but did not validate the branch identity or sequence boundary of individual review items. A malformed source-invalidation marker could therefore be silently excluded by branch projection after import.
+- Import validation now rejects pending items that are not objects, contain duplicate/invalid pending IDs, refer to missing branches, or declare an invalid/future `invalidationSequence`.
+- Legacy pending items without branch metadata or IDs remain accepted for backward compatibility; they continue to be handled conservatively by branch projection.
+- Added regression tests for missing branch lineage, impossible sequence boundaries, duplicate pending IDs, and legacy pending compatibility.
+- Full stacked CI passed via temporary validation-only PR #44, commit `fce0864a2d20c4405d6e0fe3291ae7ccebd0173a`, workflow run `51073321121`: `npm test` and `npm run check` both succeeded. PR #44 is now closed.
+- Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
