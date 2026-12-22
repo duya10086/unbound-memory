@@ -65,6 +65,30 @@ test('delta snapshot uses cached monotonic sequence indexes for appended ledger 
     assert.ok(journalReads < 12, `expected logarithmic journal reads, got ${journalReads}`);
 });
 
+test('delta snapshot falls back after a cached sequence array is truncated', () => {
+    const db = createDatabase('delta-truncated-sequence');
+    appendTurn(db, db.chatId, { role: 'user', content: 'first' });
+    appendTurn(db, db.chatId, { role: 'assistant', content: 'second' });
+    appendTurn(db, db.chatId, { role: 'user', content: 'third' });
+    const proxy = new Proxy(db.ledger, {});
+    const source = () => ({
+        ledger: proxy, ledgerLength: db.ledger.length,
+        journal: db.journal, journalLength: db.journal.length,
+    });
+    makeDeltaSnapshot(structuredClone(db), {
+        snapshotId: 'delta-truncate-warm', parentSnapshotId: 'base',
+        parentSequence: 0, parentDepth: 0,
+    }, source());
+
+    db.ledger.length = 2;
+    const snapshot = structuredClone(db);
+    const delta = makeDeltaSnapshot(snapshot, {
+        snapshotId: 'delta-truncate-fallback', parentSnapshotId: 'base',
+        parentSequence: 1, parentDepth: 0,
+    }, source());
+    assert.deepEqual(delta.ledgerAppend.map(entry => entry.content), ['second']);
+});
+
 test('delta snapshot falls back to filtering when a sequence array is not monotonic', () => {
     const db = createDatabase('delta-unsorted-sequence');
     appendTurn(db, db.chatId, { role: 'user', content: 'first' });
