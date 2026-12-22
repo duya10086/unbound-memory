@@ -262,7 +262,6 @@ export function applyOperations(db, chatId, operations, context = {}) {
                     retracted: false,
                 };
                 // A cross-type add using an existing live state logical ID also replaces that state.
-                const projectedStateBeforeWrite = getProjectedState(record.logicalId);
                 if (op.op === 'supersede_record') {
                     const prior = db.records[data.supersedes];
                     if (!prior) throw new Error(`superseded record not found: ${data.supersedes}`);
@@ -278,6 +277,7 @@ export function applyOperations(db, chatId, operations, context = {}) {
                     record.supersedes = prior.recordId;
                     record.logicalId = prior.logicalId ?? prior.recordId;
                 }
+                const projectedStateBeforeWrite = getProjectedState(record.logicalId);
                 const journalResult = appendJournal(db, branchId, { ...op, data: record }, context.source ?? {}, operationIds);
                 if (!journalResult.duplicate) {
                     record.seq = journalResult.seq;
