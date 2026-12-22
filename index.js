@@ -1666,9 +1666,18 @@ async function toggleModule(moduleId, button) {
         }
     } catch (error) {
         if (!isCurrentLifecycle(generation)) return;
-        if (nextEnabled && moduleManager.list().find(module => module.id === moduleId)?.started) {
-            try { await moduleManager.stop(moduleId, context); } catch {}
+        const currentlyStarted = moduleManager.list().find(module => module.id === moduleId)?.started === true;
+        try {
+            if (wasStarted && !currentlyStarted) {
+                await moduleManager.start(moduleId, context);
+                if (moduleId === 'memory-engine') await loadCurrentChat(true, generation);
+            } else if (!wasStarted && currentlyStarted) {
+                await moduleManager.stop(moduleId, context);
+            }
+        } catch (rollbackError) {
+            console.error('[Unbound Toolbox] module toggle rollback failed', moduleId, rollbackError);
         }
+        if (!isCurrentLifecycle(generation)) return;
         settings.modules[moduleId] = wasStarted;
         await saveSettings();
         refreshModuleTiles();
