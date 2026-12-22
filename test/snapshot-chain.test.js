@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase, appendTurn, applyOperations, forkSession, validateDatabaseForImport } from '../memory-core.js';
+import { createDatabase, appendTurn, applyOperations, forkSession, validateDatabaseForImport, getBranchVisibleRecords } from '../memory-core.js';
+import { projectCharacterRelations } from '../modules/character-context.js';
 import { assertSnapshotStorageIdentity, makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from '../snapshot-chain.js';
 
 function addRecord(db, chatId, proposition) {
@@ -133,4 +134,50 @@ test('snapshot replay rejects duplicate operation sequence numbers', () => {
     });
     delta.journalAppend.push({ seq: delta.ledgerAppend[0].seq, opId: 'duplicate', branchId: 'main', operation: {} });
     assert.throws(() => replaySnapshotChain([delta, base]), /duplicate operation sequences/);
+});
+
+test('a forked session retains parent provenance without absorbing later parent writes', () => {
+    const source = createDatabase('source-chat');
+    const sourceEvent = applyOperations(source, 'source-chat', [{
+        op: 'add_record',
+        data: { recordType: 'event', proposition: '苏在北门救了林', truthStatus: 'confirmed', visibility: 'reader_known' },
+    }])[0];
+    assert.equal(sourceEvent.ok, true);
+
+    const child = forkSession(source, 'source-chat', 'child-chat');
+    addRecord(source, 'source-chat', 'only written after the fork');
+    const childRelation = applyOperations(child, 'child-chat', [{
+        op: 'add_record',
+        data: {
+            recordType: 'relation', subjectId: '林', objectId: '苏',
+            proposition: '林因此对苏心存感激，但仍有戒心',
+            truthStatus: 'confirmed', visibility: 'author_only',
+            sourceRefs: [{ recordId: sourceEvent.recordId, role: 'evidence' }],
+        },
+    }])[0];
+    assert.equal(childRelation.ok, true);
+
+    const base = makeBaseSnapshot(child, 'child-base');
+    appendTurn(child, 'child-chat', { role: 'assistant', content: 'child session continues' });
+    addRecord(child, 'child-chat', 'child-only later memory');
+    const delta = makeDeltaSnapshot(child, {
+        snapshotId: 'child-delta',
+        parentSnapshotId: base.snapshotId,
+        parentSequence: base.sequence,
+        parentDepth: 0,
+    });
+    const restored = replaySnapshotChain([delta, base]);
+    const visible = getBranchVisibleRecords(restored, 'child-chat');
+    const relationRecord = visible.find(record => record.recordId === childRelation.recordId);
+    const historicalSource = visible.find(record => record.recordId === sourceEvent.recordId);
+
+    assert.ok(relationRecord);
+    assert.equal(relationRecord.chatId, 'child-chat');
+    assert.ok(historicalSource);
+    assert.equal(historicalSource.chatId, 'source-chat');
+    assert.equal(visible.some(record => record.proposition === 'only written after the fork'), false);
+
+    const projected = projectCharacterRelations(visible);
+    assert.equal(projected[0].evidence[0].resolved, true);
+    assert.equal(projected[0].evidence[0].proposition, '苏在北门救了林');
 });
