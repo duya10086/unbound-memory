@@ -134,3 +134,13 @@ Current version: **0.4.0-beta**
 - Added pure regression tests for chat switch, message object replacement, swipe change, text edit, and missing chat identity.
 - Full stacked CI passed via temporary validation-only PR #34, commit `a874b2e3ed9a8e7f4b979acfd6f30fabfbbcb98c`, run `51036527994`: `npm test` and `npm run check` both succeeded. PR #34 is temporary and must not be merged.
 - Maintained implementation remains draft PR #24, unmerged. Live ST event timing and swipe-switch behavior still require in-app verification.
+
+
+## Historical knowledge-source revision audit (2026-12-22)
+
+- Knowledge-transfer projections now distinguish a source record that was later superseded from one that was explicitly retracted.
+- The transfer keeps the exact historical source proposition and truth status originally communicated to the recipient. A later correction to the sender's belief is surfaced as a revision marker with the latest record ID/type; it does not silently rewrite the recipient's memory or auto-correct their belief.
+- Explicit retraction remains a separate status. Retraction does not erase the historical transfer; the prompt marks the source as later retracted.
+- Added regression tests for superseded sender knowledge and the distinction between supersession and retraction.
+- Full stacked CI passed via temporary validation-only PR #35, commit `79169cc3db6fb2ef7ed7aacd15e51ea0ae97a1ff`, workflow run `51067582737`: both `npm test` and `npm run check` completed successfully. PR #35 is temporary and must not be merged.
+- Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
