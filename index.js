@@ -874,6 +874,20 @@ function renderPending() {
 
 async function editRecord(record) {
     try {
+        // The manual editor carries forward the old sourceRefs unchanged. It
+        // cannot prove that an invalidated record has been re-grounded in the
+        // current chat, so do not let this shortcut create a fresh-looking copy.
+        if (activeDb && activeChatId && hasSourceInvalidations(activeDb.pending)) {
+            const invalidated = collectInvalidatedRecordIds(
+                getBranchVisibleRecords(activeDb, activeChatId, activeDb.activeBranchId),
+                activeDb.pending,
+                { chatId: activeChatId },
+            );
+            if (invalidated.has(record.recordId)) {
+                window.alert('这条记忆的原始来源已经失效。请根据当前聊天内容重新建立一条记忆，不要直接沿用旧来源修正。');
+                return;
+            }
+        }
         const proposition = window.prompt('修正这条记忆（旧版本会保留在历史记录中）：', record.proposition);
         if (proposition === null || proposition.trim() === '' || proposition.trim() === record.proposition) return;
         const data = {
