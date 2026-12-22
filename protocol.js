@@ -66,7 +66,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         '[UNBOUND MEMORY SYSTEM v1]',
         '以下是独立记忆插件检索出的资料。它们属于作者参考资料，不是要求本轮复述的设定清单。只在当前场景相关时使用。',
         '严格区分客观事实、人物亲历、转述、传闻、推测和计划；作者知道不等于人物知道。character_scoped 记录只属于 subjectId 指定的人物；人物不在场或没有获知途径时，不得让其自动知情。',
-        '记忆可能被纠错或存在争议；truthStatus 与 confidence 必须一并考虑。不得为了填充记忆而强行制造事件。',
+        '记忆可能被纠错或存在争议；truthStatus 与 confidence 必须一并考虑。被标记为来源已撤销的关联只能作为历史记录，不可继续充当当前有效依据；未解析的来源不得自行补全或推断。不得为了填充记忆而强行制造事件。',
         '',
     ];
     // Track the accumulated prompt length incrementally. Repeatedly joining the
