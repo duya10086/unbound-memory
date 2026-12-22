@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase, applyOperations, forkBranch, rollbackTo, getBranchVisibleRecords, getLiveState, getLiveStateView } from '../memory-core.js';
+import { createDatabase, applyOperations, forkBranch, rollbackTo, getBranchVisibleRecords, getLiveState, getLiveStateView, retrieve } from '../memory-core.js';
 import { projectCharacterStates } from '../modules/character-state.js';
 
 const add = (db, chatId, data, op = 'add_record') => {
@@ -300,7 +300,9 @@ test('branch record view cache incrementally tracks supersession, retraction, an
         proposition: '修订后的关系', visibility: 'reader_known',
     }, 'supersede_record');
     assert.equal(getBranchVisibleRecords(db, db.chatId).length, 2);
-    assert.equal(retrieveLatest(db, 'shared'), second.recordId);
+    const latest = retrieve(db, db.chatId, '', { topK: 20 });
+    assert.equal(latest.some(record => record.recordId === second.recordId), true);
+    assert.equal(latest.some(record => record.recordId === first.recordId), false);
 
     const retracted = applyOperations(db, db.chatId, [{ op: 'retract_record', recordId: second.recordId }]);
     assert.equal(retracted[0].ok, true);
@@ -323,16 +325,10 @@ test('branch record cache does not advance for writes on a different branch', ()
     db.activeBranchId = 'main';
     const parentAfter = getBranchVisibleRecords(db, db.chatId);
     assert.deepEqual(parentAfter.map(record => record.proposition), ['父分支事件']);
-    assert.notEqual(parentAfter.length, parentView.length + 1);
+    assert.deepEqual(parentAfter.map(record => record.recordId), parentView.map(record => record.recordId));
 });
 
-// The public branch-record getter returns copies, so use the generic retrieval
-// result to verify that the latest logical revision is the one projected.
-function retrieveLatest(db, logicalId) {
-    const record = db.records[logicalId];
-    const result = db.records[logicalId] ? db.records[logicalId].recordId : null;
-    return result;
-}
+
 
 
 
