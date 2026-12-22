@@ -250,7 +250,7 @@ async function loadCurrentChat(force = false) {
     return db;
 }
 
-async function persistDatabase(handle, chatId, db, commitInfo) {
+async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = null) {
     if (!handle || !chatId || db?.chatId !== chatId) throw new Error('记忆保存被隔离校验拒绝');
     await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
 
@@ -259,7 +259,7 @@ async function persistDatabase(handle, chatId, db, commitInfo) {
     const { snapshotId, parentSnapshotId, parentSequence, forceBase } = commitInfo;
     const snapshot = forceBase || !parentSnapshotId
         ? makeBaseSnapshot(db, snapshotId, isoNow())
-        : makeDeltaSnapshot(db, { snapshotId, parentSnapshotId, parentSequence, parentDepth: commitInfo.parentDepth ?? 0, createdAt: isoNow() });
+        : makeDeltaSnapshot(db, { snapshotId, parentSnapshotId, parentSequence, parentDepth: commitInfo.parentDepth ?? 0, createdAt: isoNow() }, sourceIndex);
     await globalStore.setJson({ namespace: STORE_NS, key: snapshotId, value: snapshot });
     await handle.metadata.setExtension({
         namespace: EXT_ID,
@@ -278,7 +278,7 @@ async function persistDatabase(handle, chatId, db, commitInfo) {
 
 const saveCoordinator = createCoalescedSaveQueue({
     cloneSnapshot: clone,
-    persistSnapshot: async ({ handle, chatId, snapshot, forceBase }) => {
+    persistSnapshot: async ({ handle, chatId, snapshot, sourceIndex, forceBase }) => {
         const parent = snapshotStateByChat.get(chatId) ?? { snapshotId: null, sequence: 0 };
         const checkpointDue = (parent.depth ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL - 1
             || snapshot.sequence - (parent.sequence ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL;
@@ -289,7 +289,7 @@ const saveCoordinator = createCoalescedSaveQueue({
             parentSequence: parent.sequence ?? 0,
             parentDepth: parent.depth ?? 0,
             forceBase: forceBase || checkpointDue || !parent.snapshotId,
-        });
+        }, sourceIndex);
         snapshotStateByChat.set(chatId, result);
         if (activeChatId === chatId && activeHandle === handle) {
             lastStatus = lastStatus || '记忆已保存';
