@@ -1644,6 +1644,7 @@ moduleManager.register({
 
 async function toggleModule(moduleId, button) {
     const generation = lifecycle.capture();
+    if (!isCurrentLifecycle(generation)) return;
     const wasStarted = moduleManager.list().find(module => module.id === moduleId)?.started === true;
     const nextEnabled = !wasStarted;
     const context = { root: document.getElementById('ubm-extension-root') };
