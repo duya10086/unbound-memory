@@ -58,9 +58,16 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
             : (Number.isInteger(change.messageIndex) ? change.messageIndex : null);
         const swipeId = Number.isInteger(change.swipeId) ? change.swipeId : null;
         const activeSwipeId = Number.isInteger(change.activeSwipeId) ? change.activeSwipeId : null;
+        // New records created after the source-change event may be grounded in
+        // the edited/current chat. Only invalidate pre-change direct evidence.
+        // Explicit dependencies are still traversed transitively below.
+        const invalidationSequence = Number.isInteger(change.invalidationSequence)
+            ? change.invalidationSequence
+            : null;
 
         for (const record of all) {
             if (!record?.recordId) continue;
+            if (invalidationSequence !== null && (record.seq ?? 0) > invalidationSequence) continue;
             const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
             const directlyAffected = refs.some(ref => {
                 if (!belongsToChat(ref)) return false;
