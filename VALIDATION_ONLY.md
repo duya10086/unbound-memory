@@ -1,1 +1,1 @@
-Temporary CI trigger for pending-view cache and incremental state-index validation, including identity compatibility. Do not merge this file.
+Temporary CI trigger for final pending-view and incremental state-index regression validation. Do not merge this file.
