@@ -227,7 +227,6 @@ export function replaySnapshotChain(newestToOldest) {
     const base = newestToOldest.at(-1);
     const db = clone(base.database);
     validateBaseSnapshot(base);
-    const seenRecordIds = new Set(Object.keys(db.records));
     for (let index = newestToOldest.length - 2; index >= 0; index--) {
         const node = newestToOldest[index];
         const parentSequence = node.parentSequence ?? newestToOldest[index + 1].sequence;
@@ -237,8 +236,9 @@ export function replaySnapshotChain(newestToOldest) {
         db.ledger.push(...node.ledgerAppend);
         db.journal.push(...node.journalAppend);
         for (const record of node.recordsUpsert) {
-            if (seenRecordIds.has(record.recordId)) throw new Error('snapshot chain contains duplicate record IDs');
-            seenRecordIds.add(record.recordId);
+            if (Object.hasOwn(db.records, record.recordId)) {
+                throw new Error('snapshot chain contains duplicate record IDs');
+            }
             db.records[record.recordId] = record;
         }
         db.branches = clone(node.branches ?? db.branches);
