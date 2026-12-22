@@ -291,7 +291,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         catalog.updatedAt = new Date().toISOString();
 
         const catalogContent = bytesToBase64(
-            new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\\n'),
+            new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\n'),
         );
         await uploadAndRegisterResource({
             request: githubRequest,
