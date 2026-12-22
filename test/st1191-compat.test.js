@@ -130,3 +130,10 @@ test('failed module toggles restore the previous runtime state', () => {
 test('stale module toggle callbacks do not mutate settings after deactivation', () => {
     assert.match(entry, /async function toggleModule\(moduleId, button\) \{\s*const generation = lifecycle\.capture\(\);\s*if \(!isCurrentLifecycle\(generation\)\) return;/);
 });
+
+
+test('module tiles expose in-progress lifecycle state and disable conflicting toggles', () => {
+    assert.match(entry, /module\.starting \? '启动中'/);
+    assert.match(entry, /module\.stopping \? '停止中'/);
+    assert.match(entry, /toggle\.disabled = module\.starting \|\| module\.stopping/);
+});
