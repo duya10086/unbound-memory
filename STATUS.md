@@ -278,3 +278,12 @@ Current version: **0.4.0-beta**
 - `projectCharacterStates()` now accepts an explicit `currentProjection` mode. Only the internal live-state-index path enables it; this skips rebuilding a latest-version map and retraction set that have already been resolved by the state index. General callers retain the original full-projection behavior.
 - Added equivalence and mutation-isolation tests. Full stacked CI passed in temporary validation PR #51, run `51103448886`: `npm test` and `npm run check` succeeded.
 - This removes redundant projection work and defensive-copy allocations on the prompt path; no runtime benchmark has been collected.
+
+
+## Cached live-state values view (2026-12-22)
+
+- Added a WeakMap cache keyed by the immutable `stateIndex` object for its `Object.values()` view. Supported state mutations and authoritative branch rebuilds replace the state-index object, so the cached values array naturally expires without persisting cache metadata.
+- The prompt path now reuses the same state-record array between turns when the live-state index is unchanged. Public `getLiveState()` still returns cloned records and cannot mutate internal state.
+- Added tests for stable view identity between turns, invalidation after a state mutation, and public-copy isolation.
+- Full stacked CI passed in temporary validation PR #51, run `51103763560`: `npm test` and `npm run check` succeeded.
+- This removes repeated values-array allocations from the prompt path; no runtime benchmark has been collected.
