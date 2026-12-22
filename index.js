@@ -4,7 +4,7 @@ import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snap
 import { mountLibraryCenter } from './modules/library-center.js';
 import { searchChatMessages } from './modules/history-search.js';
 import { assertChatScope } from './core/session-guard.js';
-import { collectInvalidatedRecordIds, hasSourceChangesPending, withoutInvalidatedRecords } from './modules/source-invalidation.js';
+import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, withoutInvalidatedRecords } from './modules/source-invalidation.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -477,7 +477,7 @@ async function onPromptReady(eventData) {
     // Source changes invalidate direct message-derived records and every record
     // that explicitly depends on them. Include superseded branch-visible records
     // when walking the dependency graph, not only the top-K retrieval result.
-    const invalidatedRecordIds = hasSourceChangesPending(db.pending)
+    const invalidatedRecordIds = hasSourceInvalidations(db.pending)
         ? collectInvalidatedRecordIds(getBranchVisibleRecords(db, targetChatId, db.activeBranchId), db.pending, { chatId: targetChatId })
         : new Set();
     const records = withoutInvalidatedRecords(retrievedRecords, invalidatedRecordIds);
@@ -743,7 +743,7 @@ function mountPanel() {
           <div class="ubm-actions"><button id="ubm-add" type="button">保存记忆</button><button id="ubm-branch" type="button">创建剧情分支</button><button id="ubm-rollback" type="button">回滚到序号</button></div>
           <div class="ubm-actions"><select id="ubm-branch-select" aria-label="当前剧情分支"></select><button id="ubm-switch-branch" type="button">切换分支</button></div>
           <div class="ubm-actions"><button id="ubm-export" type="button">导出本会话记忆</button><label class="ubm-file">导入记忆<input id="ubm-import" type="file" accept="application/json,.json" /></label><button id="ubm-snapshot" type="button">创建继承快照</button></div>
-          <p class="ubm-note">记忆按会话独立保存。复制会话默认从复制时的快照继承，随后独立更新。人物认知与作者资料分开标记。聊天编辑、删除或切换旧 swipe 后，插件会暂时停止注入受影响楼层及其后续来源的记忆；你核对后再标记已解决。</p>
+          <p class="ubm-note">记忆按会话独立保存。复制会话默认从复制时的快照继承，随后独立更新。人物认知与作者资料分开标记。聊天编辑、删除或切换旧 swipe 后，插件会停止注入受影响来源及其依赖记忆。标记待办已处理不会恢复旧记忆；请依据当前聊天内容重新建立有效记录。</p>
         </section>
       </div>
     `;
@@ -838,23 +838,35 @@ function renderPending() {
     const container = panel?.querySelector('#ubm-pending');
     if (!container) return;
     container.replaceChildren();
-    const pending = (activeDb?.pending ?? []).filter(x => x.status !== 'resolved');
+    // Keep resolved source invalidations visible: closing their review task must
+    // not hide the fact that the old evidence remains withheld.
+    const pending = (activeDb?.pending ?? []).filter(x => x.status !== 'resolved' || isSourceInvalidation(x));
     if (!pending.length) return addText(container, 'p', '没有待核对事项。', 'ubm-note');
     for (const item of pending.slice(-12).reverse()) {
         const card = document.createElement('article');
         card.className = 'ubm-record';
+        const sourceInvalidation = isSourceInvalidation(item);
         addText(card, 'div', item.reason ?? '待核对事项');
         if (item.messageIndex != null) addText(card, 'div', `来源消息 #${item.messageIndex}`, 'ubm-meta');
-        const resolve = document.createElement('button');
-        resolve.type = 'button';
-        resolve.textContent = '标记已核对';
-        resolve.addEventListener('click', async () => {
-            item.status = 'resolved';
-            item.resolvedAt = isoNow();
-            await queuePersist();
-            updatePanel();
-        });
-        card.append(resolve);
+        if (sourceInvalidation) {
+            addText(card, 'div',
+                item.status === 'resolved'
+                    ? '待办已处理；受影响的旧记忆仍保持隔离。'
+                    : '处理待办不会恢复旧记忆。请依据当前聊天内容重新建立有效记录。',
+                'ubm-note');
+        }
+        if (item.status !== 'resolved') {
+            const resolve = document.createElement('button');
+            resolve.type = 'button';
+            resolve.textContent = '标记已处理';
+            resolve.addEventListener('click', async () => {
+                item.status = 'resolved';
+                item.resolvedAt = isoNow();
+                await queuePersist();
+                updatePanel();
+            });
+            card.append(resolve);
+        }
         container.append(card);
     }
 }
