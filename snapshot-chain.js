@@ -1,4 +1,4 @@
-import { rebuildStateIndex } from './memory-core.js';
+import { rebuildStateIndex, validateDatabaseForImport } from './memory-core.js';
 
 const clone = value => structuredClone(value);
 
@@ -87,7 +87,7 @@ function recordsForDelta(db, journalAppend, parentSequence) {
             // full scan for those deltas so historical data remains complete.
             recordId = operation.tombstoneRecordId ?? null;
             if (!recordId) needsLegacyFallback = true;
-        } else if (!['add_record', 'supersede_record', 'append_archive'].includes(operation.op)) {
+        } else {
             needsLegacyFallback = true;
         }
         if (recordId) {
@@ -136,6 +136,39 @@ export function assertSnapshotStorageIdentity(snapshot, expectedSnapshotId) {
     return snapshot;
 }
 
+function validateSnapshotEntries(entries, maxSequence, seenSequences, label, minExclusive = 0) {
+    if (!Array.isArray(entries)) throw new Error(`${label} is not an array`);
+    for (const entry of entries) {
+        if (!Number.isSafeInteger(entry?.seq) || entry.seq <= minExclusive || entry.seq > maxSequence) {
+            throw new Error(`${label} contains an entry outside its sequence range`);
+        }
+        if (seenSequences.has(entry.seq)) {
+            throw new Error('snapshot chain contains duplicate operation sequences');
+        }
+        seenSequences.add(entry.seq);
+    }
+}
+
+function validateBaseSnapshot(base) {
+    const db = base.database;
+    if (!db || typeof db !== 'object' || Array.isArray(db)
+        || typeof db.chatId !== 'string' || !db.chatId
+        || !Number.isSafeInteger(db.sequence) || db.sequence < 0
+        || !Array.isArray(db.ledger) || !Array.isArray(db.journal)
+        || !db.records || typeof db.records !== 'object' || Array.isArray(db.records)) {
+        throw new Error('base snapshot database structure is invalid');
+    }
+    if (base.chatId !== db.chatId || base.sequence !== db.sequence
+        || (base.branchId && base.branchId !== db.activeBranchId)) {
+        throw new Error('base snapshot metadata does not match its database');
+    }
+    const seenSequences = new Set();
+    validateSnapshotEntries(db.ledger, db.sequence, seenSequences, 'base ledger');
+    validateSnapshotEntries(db.journal, db.sequence, seenSequences, 'base journal');
+    validateDatabaseForImport(db);
+    return seenSequences;
+}
+
 export function replaySnapshotChain(newestToOldest) {
     if (!Array.isArray(newestToOldest) || !newestToOldest.length) throw new Error('snapshot chain is empty');
     const ids = new Set();
@@ -153,50 +186,52 @@ export function replaySnapshotChain(newestToOldest) {
             if (node.sequence < parent.sequence) throw new Error('snapshot sequence moved backwards');
             if (node.parentSequence != null && node.parentSequence !== parent.sequence) throw new Error('snapshot parent sequence mismatch');
             const parentSequence = node.parentSequence ?? parent.sequence;
-            for (const entry of [...(node.ledgerAppend ?? []), ...(node.journalAppend ?? [])]) {
-                if (!Number.isSafeInteger(entry?.seq) || entry.seq <= parentSequence || entry.seq > node.sequence) {
-                    throw new Error('snapshot append entry is outside its sequence range');
-                }
+            if (!Array.isArray(node.ledgerAppend) || !Array.isArray(node.journalAppend)
+                || !Array.isArray(node.recordsUpsert)) {
+                throw new Error('delta snapshot append structures are invalid');
             }
-            for (const record of node.recordsUpsert ?? []) {
+            const seenNodeSequences = new Set();
+            validateSnapshotEntries(node.ledgerAppend, node.sequence, seenNodeSequences, 'delta ledger', parentSequence);
+            validateSnapshotEntries(node.journalAppend, node.sequence, seenNodeSequences, 'delta journal', parentSequence);
+            const recordIds = new Set();
+            for (const record of node.recordsUpsert) {
                 if (!record?.recordId || record.chatId !== node.chatId ||
                     !Number.isSafeInteger(record.seq) || record.seq <= parentSequence || record.seq > node.sequence) {
                     throw new Error('snapshot record is outside its identity or sequence range');
                 }
+                if (recordIds.has(record.recordId)) throw new Error('delta snapshot contains duplicate record IDs');
+                recordIds.add(record.recordId);
+            }
+            if (node.branches != null && (!node.branches || typeof node.branches !== 'object' || Array.isArray(node.branches))) {
+                throw new Error('delta snapshot branch structure is invalid');
+            }
+            if (node.pending != null && !Array.isArray(node.pending)) {
+                throw new Error('delta snapshot pending structure is invalid');
             }
         } else if (node.kind !== 'base' || !node.database) {
             throw new Error('snapshot chain has no base snapshot');
         }
     }
+
     const base = newestToOldest.at(-1);
     const db = clone(base.database);
-    const seenOperationSequences = new Set();
-    for (const entry of [...(db.ledger ?? []), ...(db.journal ?? [])]) {
-        if (!Number.isSafeInteger(entry?.seq) || seenOperationSequences.has(entry.seq)) {
-            throw new Error('base snapshot contains duplicate or invalid operation sequences');
-        }
-        seenOperationSequences.add(entry.seq);
-    }
-    if (base.chatId !== db.chatId || base.sequence !== db.sequence ||
-        (base.branchId && base.branchId !== db.activeBranchId)) {
-        throw new Error('base snapshot metadata does not match its database');
-    }
-    for (const node of newestToOldest.slice(0, -1).reverse()) {
-        const appendedEntries = [...(node.ledgerAppend ?? []), ...(node.journalAppend ?? [])];
-        for (const entry of appendedEntries) {
-            if (seenOperationSequences.has(entry.seq)) throw new Error('snapshot chain contains duplicate operation sequences');
-            seenOperationSequences.add(entry.seq);
-        }
-        db.ledger.push(...(node.ledgerAppend ?? []));
-        db.journal.push(...(node.journalAppend ?? []));
-        for (const record of node.recordsUpsert ?? []) db.records[record.recordId] = record;
+    const seenOperationSequences = validateBaseSnapshot(base);
+    for (let index = newestToOldest.length - 2; index >= 0; index--) {
+        const node = newestToOldest[index];
+        validateSnapshotEntries(node.ledgerAppend, node.sequence, seenOperationSequences, 'delta ledger', node.parentSequence ?? newestToOldest[index + 1].sequence);
+        validateSnapshotEntries(node.journalAppend, node.sequence, seenOperationSequences, 'delta journal', node.parentSequence ?? newestToOldest[index + 1].sequence);
+        db.ledger.push(...node.ledgerAppend);
+        db.journal.push(...node.journalAppend);
+        for (const record of node.recordsUpsert) db.records[record.recordId] = record;
         db.branches = clone(node.branches ?? db.branches);
         db.activeBranchId = node.activeBranchId ?? db.activeBranchId;
         db.pending = clone(node.pending ?? db.pending);
+        db.parentSession = clone(node.parentSession ?? db.parentSession);
         db.sequence = node.sequence;
         db.updatedAt = node.createdAt ?? db.updatedAt;
     }
     if (!db.branches?.[db.activeBranchId]) throw new Error('restored snapshot points to an unknown active branch');
+    validateDatabaseForImport(db);
     rebuildStateIndex(db, db.chatId, db.activeBranchId);
     return db;
 }
