@@ -1448,12 +1448,16 @@ async function toggleModule(moduleId, button) {
         await saveSettings();
         if (nextEnabled) await moduleManager.start(moduleId, context);
         else await moduleManager.stop(moduleId, context);
+        if (moduleId === 'memory-engine' && nextEnabled) await loadCurrentChat(true);
         refreshModuleTiles();
         if (moduleId === 'memory-engine') {
             lastStatus = nextEnabled ? '记忆引擎已启用' : '记忆引擎已停用；自动记录与注入已停止';
             if (!panel.hidden) setStatus(lastStatus);
         }
     } catch (error) {
+        if (nextEnabled && moduleManager.list().find(module => module.id === moduleId)?.started) {
+            try { await moduleManager.stop(moduleId, context); } catch {}
+        }
         settings.modules[moduleId] = wasStarted;
         await saveSettings();
         refreshModuleTiles();
@@ -1518,11 +1522,15 @@ export async function activate() {
     if (failedModules.length) {
         console.warn('[Unbound Toolbox] some modules did not start', failedModules.map(result => result.id));
     }
-    try {
-        await loadCurrentChat(true);
-        lastStatus = '记忆插件已启动；当前会话已隔离加载';
-    } catch (error) {
-        lastStatus = error.message;
+    if (settings.modules?.['memory-engine'] !== false) {
+        try {
+            await loadCurrentChat(true);
+            lastStatus = '记忆插件已启动；当前会话已隔离加载';
+        } catch (error) {
+            lastStatus = error.message;
+        }
+    } else {
+        lastStatus = '记忆引擎已停用；可从模块卡片重新启用';
     }
     updatePanel();
 }
