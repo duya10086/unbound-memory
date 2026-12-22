@@ -1,6 +1,7 @@
 import { fetchLibraryCatalog, downloadLibraryResource, validateCatalog, parseRepositoryInput } from '../resources/github-library.js';
 import { registerPlatformAdapter, getPlatformAdapter } from '../adapters/registry.js';
 import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
+import { validateResourceUploadFile } from '../resources/upload-validation.js';
 
 
 const DEFAULT_REPOSITORY = 'https://github.com/duya10086/u-assets-7f3c2';
@@ -254,13 +255,8 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         if (!accessToken) throw new Error('请先填写 GitHub Fine-grained Token。');
         if (!file || !name) throw new Error('请填写资源名称并选择文件。');
         if (!isValidResourceVersion(version)) throw new Error('版本号请使用 x.y.z 或 x.y.z-beta 格式。');
-        if (file.size > 20 * 1024 * 1024) throw new Error('单文件暂限 20 MB。');
-        const extension = file.name.toLowerCase().endsWith('.png') ? 'png' : file.name.toLowerCase().endsWith('.json') ? 'json' : '';
-        if (!extension) throw new Error('目前只接受 PNG 或 JSON 文件。');
-        if (type === 'preset' && extension !== 'json') throw new Error('预设请上传 JSON 文件。');
-        if (type === 'character' && !['json', 'png'].includes(extension)) throw new Error('角色卡请上传 JSON 或 PNG 文件。');
 
-        const bytes = new Uint8Array(await file.arrayBuffer());
+        const { bytes, extension } = await validateResourceUploadFile(file, type);
         const digest = await crypto.subtle.digest('SHA-256', bytes);
         const sha256 = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
         const slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'resource';
@@ -269,33 +265,87 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         const path = 'user-modifications/' + directory + '/' + id + '-v' + version + '.' + extension;
         const apiRoot = repositoryApiRoot(repository);
         const encoded = bytesToBase64(bytes);
+        const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+        const fileUrl = apiRoot + '/contents/' + encodedPath;
+        const catalogUrl = apiRoot + '/contents/catalog.json?ref=' + encodeURIComponent(branch);
 
-        await githubRequest(apiRoot + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), 'PUT', {
-            message: 'Upload personal ' + type + ': ' + name + ' v' + version,
-            content: encoded,
-            branch,
-        }, accessToken);
-
-        const catalogFile = await githubRequest(apiRoot + '/contents/catalog.json?ref=' + encodeURIComponent(branch), 'GET', null, accessToken);
-        const catalogText = new TextDecoder().decode(Uint8Array.from(atob(catalogFile.content.replace(/\s/g, '')), char => char.charCodeAt(0)));
+        // Validate the current catalog and reserve the ID before uploading a file.
+        // This avoids leaving an orphaned file when the catalog is already invalid.
+        const catalogFile = await githubRequest(catalogUrl, 'GET', null, accessToken);
+        if (catalogFile?.type !== 'file' || typeof catalogFile.content !== 'string' || !catalogFile.sha) {
+            throw new Error('GitHub 返回的 catalog.json 缺少有效内容或版本 SHA。');
+        }
+        const catalogText = new TextDecoder().decode(
+            Uint8Array.from(atob(catalogFile.content.replace(/\\s/g, '')), char => char.charCodeAt(0)),
+        );
         const catalog = JSON.parse(catalogText);
         const checked = validateCatalog(catalog);
-        if (checked.resources.some(item => item.id === id)) throw new Error('资源 ID 冲突；文件已上传但尚未登记，请刷新后重试。');
+        if (checked.resources.some(item => item.id === id)) throw new Error('资源 ID 冲突；尚未上传文件，请刷新后重试。');
+
         catalog.resources.push({
             id, type, name, description: uploadDescription.value.trim(),
             version, path, format: extension,
             baseVersion: null, updatedAt: new Date().toISOString(), sha256,
         });
         catalog.updatedAt = new Date().toISOString();
-        await githubRequest(apiRoot + '/contents/catalog.json', 'PUT', {
-            message: 'Register personal resource: ' + name + ' v' + version,
-            content: bytesToBase64(new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\n')),
-            sha: catalogFile.sha,
+
+        const uploaded = await githubRequest(fileUrl, 'PUT', {
+            message: 'Upload personal ' + type + ': ' + name + ' v' + version,
+            content: encoded,
             branch,
         }, accessToken);
+
+        try {
+            await githubRequest(apiRoot + '/contents/catalog.json', 'PUT', {
+                message: 'Register personal resource: ' + name + ' v' + version,
+                content: bytesToBase64(new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\\n')),
+                sha: catalogFile.sha,
+                branch,
+            }, accessToken);
+        } catch (catalogError) {
+            // A network error can happen after GitHub has committed the catalog.
+            // Re-read before attempting rollback so we never delete a file that
+            // an already-committed catalog entry now references.
+            let latestCatalog;
+            try {
+                const latestFile = await githubRequest(catalogUrl, 'GET', null, accessToken);
+                if (latestFile?.type !== 'file' || typeof latestFile.content !== 'string') {
+                    throw new Error('最新 catalog.json 内容无效');
+                }
+                const latestText = new TextDecoder().decode(
+                    Uint8Array.from(atob(latestFile.content.replace(/\\s/g, '')), char => char.charCodeAt(0)),
+                );
+                latestCatalog = validateCatalog(JSON.parse(latestText));
+            } catch (verificationError) {
+                throw new Error(
+                    '资源文件已上传，但无法确认清单提交结果。请先刷新资源清单并检查仓库文件，再决定是否重试；为避免破坏已提交的清单，未自动删除文件。'
+                    + ' 原始错误：' + catalogError.message + '；核对错误：' + verificationError.message,
+                );
+            }
+
+            if (!latestCatalog.resources.some(item => item.id === id)) {
+                try {
+                    if (!uploaded?.content?.sha) throw new Error('GitHub 未返回上传文件 SHA');
+                    await githubRequest(fileUrl, 'DELETE', {
+                        message: 'Rollback unregistered personal resource: ' + name,
+                        sha: uploaded.content.sha,
+                        branch,
+                    }, accessToken);
+                } catch (rollbackError) {
+                    throw new Error(
+                        '资源清单登记失败，且无法自动清理未登记文件：' + path
+                        + '。请检查仓库后手动删除或重新登记。原始错误：'
+                        + catalogError.message + '；清理错误：' + rollbackError.message,
+                    );
+                }
+                throw new Error('资源清单登记失败，已自动回滚未登记文件。原始错误：' + catalogError.message);
+            }
+        }
+
         uploadFile.value = '';
         status.textContent = '上传完成：' + name + ' 已登记在个人修改区。';
-        await load();
+        try { await load(); }
+        catch (error) { status.textContent += ' 但刷新列表失败：' + error.message; }
     }
 
     uploadButton.addEventListener('click', async () => {
