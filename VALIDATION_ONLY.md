@@ -1,1 +1,1 @@
-Temporary CI trigger for pending caching, incremental state-index, and zero-copy current-state projection validation. Do not merge this file.
+Temporary CI trigger for current-state projection fast path; do not merge this file (rerun after reopening validation PR).
