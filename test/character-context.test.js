@@ -242,3 +242,18 @@ test('marks historical evidence and goal links when their exact source was super
     assert.equal(link.latestRecordId, 'goal-new');
     assert.equal(link.goalStatus, 'active');
 });
+
+test('marks a superseding event revision as withdrawn when that latest revision was retracted', () => {
+    const result = projectCharacterRelations([
+        { recordType: 'event', recordId: 'event-old', logicalId: 'event-logical', proposition: '旧版事实', visibility: 'reader_known', seq: 1 },
+        { recordType: 'event', recordId: 'event-new', logicalId: 'event-logical', proposition: '后来修订的事实', visibility: 'reader_known', seq: 2 },
+        { recordType: 'event', recordId: 'retract-new', retracted: true, retracts: 'event-new', seq: 3 },
+        relation({ sourceRefs: [{ recordId: 'event-old', role: 'evidence' }], seq: 4 }),
+    ]);
+    const link = result[0].evidence[0];
+    assert.equal(link.retracted, false);
+    assert.equal(link.superseded, true);
+    assert.equal(link.latestRecordId, 'event-new');
+    assert.equal(link.latestRecordRetracted, true);
+    assert.equal(link.sourceStatus, 'superseded_retracted');
+});
