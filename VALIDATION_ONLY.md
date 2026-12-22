@@ -1,0 +1,1 @@
+Temporary CI trigger for strict WAL-backed incremental materialization. Do not merge.
