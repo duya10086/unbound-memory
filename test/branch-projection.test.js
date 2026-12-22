@@ -192,6 +192,7 @@ test('branch record view cache refreshes after journal appends', () => {
 });
 
 
+
 test('batch lifecycle index tracks successive supersessions and retractions incrementally', () => {
     const db = createDatabase('chat-batch-lifecycle');
     const original = add(db, db.chatId, {
@@ -200,29 +201,23 @@ test('batch lifecycle index tracks successive supersessions and retractions incr
     });
     const batch = applyOperations(db, db.chatId, [
         { op: 'supersede_record', data: {
-            recordType: 'event', logicalId: 'shared-logical', supersedes: original.recordId,
-            proposition: '第二版本', visibility: 'reader_known', truthStatus: 'confirmed',
+            recordId: 'second-version', recordType: 'event', logicalId: 'shared-logical',
+            supersedes: original.recordId, proposition: '第二版本',
+            visibility: 'reader_known', truthStatus: 'confirmed',
         } },
         { op: 'supersede_record', data: {
-            recordType: 'relation', logicalId: 'shared-logical', supersedes: undefined,
-            proposition: '第三版本', visibility: 'reader_known', truthStatus: 'confirmed',
+            recordId: 'third-version', recordType: 'relation', logicalId: 'shared-logical',
+            supersedes: 'second-version', proposition: '第三版本',
+            visibility: 'reader_known', truthStatus: 'confirmed',
         } },
     ]);
-    // The second operation must target the first operation's newly created record.
     assert.equal(batch[0].ok, true);
-    const secondVersionId = batch[0].recordId;
-    const correctedBatch = applyOperations(db, db.chatId, [{
-        op: 'supersede_record', data: {
-            recordType: 'relation', logicalId: 'shared-logical', supersedes: secondVersionId,
-            proposition: '第三版本', visibility: 'reader_known', truthStatus: 'confirmed',
-        },
-    }]);
-    assert.equal(correctedBatch[0].ok, true);
-    const thirdVersionId = correctedBatch[0].recordId;
+    assert.equal(batch[1].ok, true);
+    assert.equal(batch[1].recordId, 'third-version');
 
     const retracts = applyOperations(db, db.chatId, [
-        { op: 'retract_record', recordId: thirdVersionId },
-        { op: 'retract_record', recordId: thirdVersionId },
+        { op: 'retract_record', recordId: 'third-version' },
+        { op: 'retract_record', recordId: 'third-version' },
     ]);
     assert.equal(retracts[0].ok, true);
     assert.equal(retracts[1].ok, false);
