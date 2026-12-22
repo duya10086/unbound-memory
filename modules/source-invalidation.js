@@ -8,21 +8,32 @@
  * This is a prompt-time projection only: persisted memories and historical
  * knowledge-transfer records are not rewritten or deleted.
  */
-export function hasSourceChangesPending(pending = []) {
-    return (Array.isArray(pending) ? pending : []).some(item =>
-        item?.status !== 'resolved'
-        && (item.invalidatesSources === true
-            || /聊天记录发生.*变化/.test(String(item.reason ?? ''))
-            || Array.isArray(item.detail?.eventArgsShape)));
+export function isSourceInvalidation(item) {
+    return Boolean(item && (
+        item.invalidatesSources === true
+        || /聊天记录发生.*变化/.test(String(item.reason ?? ''))
+        || Array.isArray(item.detail?.eventArgsShape)
+    ));
 }
+
+/**
+ * A review can be closed without making its old evidence valid again.
+ * Source invalidations therefore remain active for the lifetime of the
+ * pending record, regardless of its workflow status.
+ */
+export function hasSourceInvalidations(pending = []) {
+    return (Array.isArray(pending) ? pending : []).some(isSourceInvalidation);
+}
+
+// Backward-compatible name for callers from earlier plugin builds.
+export const hasSourceChangesPending = hasSourceInvalidations;
 
 export function collectInvalidatedRecordIds(records, pending = [], options = {}) {
     const all = Array.isArray(records) ? records : [];
-    const activeChanges = (Array.isArray(pending) ? pending : []).filter(item =>
-        item?.status !== 'resolved'
-        && (item.invalidatesSources === true
-            || /聊天记录发生.*变化/.test(String(item.reason ?? ''))
-            || Array.isArray(item.detail?.eventArgsShape)));
+    // "resolved" means the review task was acknowledged, not that the
+    // historical source has been restored. Never re-expose old evidence merely
+    // because a user closed the pending item.
+    const activeChanges = (Array.isArray(pending) ? pending : []).filter(isSourceInvalidation);
 
     if (!activeChanges.length) return new Set();
 
