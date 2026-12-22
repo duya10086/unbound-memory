@@ -36,6 +36,7 @@ let listeners = [];
 let loadSerial = 0;
 let saveQueue = Promise.resolve();
 const snapshotStateByChat = new Map();
+const sourceInvalidationCache = new WeakMap();
 const SNAPSHOT_CHECKPOINT_INTERVAL = 50;
 let lastStatus = '等待会话';
 
@@ -455,6 +456,27 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
     updatePanel();
 }
 
+function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending) {
+    const sourceMarkers = (Array.isArray(branchPending) ? branchPending : []).filter(isSourceInvalidation);
+    if (!sourceMarkers.length) return new Set();
+    // Chat turns advance db.sequence frequently, but the dependency graph only
+    // changes when memory journal entries or source markers change. Cache by
+    // branch + journal revision + marker signature to avoid rescanning each prompt.
+    const markerSignature = sourceMarkers.map(item => [
+        item.pendingId ?? '', item.invalidationSequence ?? '', item.branchId ?? '',
+        item.messageIndex ?? '', item.swipeId ?? '', item.activeSwipeId ?? '',
+        item.sourceChangeKind ?? '',
+    ].join(':')).join('|');
+    const key = `${branchId}|${db.journal?.length ?? 0}|${markerSignature}`;
+    const cached = sourceInvalidationCache.get(db);
+    if (cached?.key === key) return cached.invalidated;
+    const invalidated = collectInvalidatedRecordIds(
+        getBranchVisibleRecords(db, chatId, branchId), sourceMarkers, { chatId },
+    );
+    sourceInvalidationCache.set(db, { key, invalidated });
+    return invalidated;
+}
+
 async function onPromptReady(eventData) {
     if (!Array.isArray(eventData?.chat)) return;
     // Defense in depth: never send machine memory blocks back to the model,
@@ -478,9 +500,7 @@ async function onPromptReady(eventData) {
     // that explicitly depends on them. Include superseded branch-visible records
     // when walking the dependency graph, not only the top-K retrieval result.
     const branchPending = getBranchVisiblePending(db, targetChatId, db.activeBranchId);
-    const invalidatedRecordIds = hasSourceInvalidations(branchPending)
-        ? collectInvalidatedRecordIds(getBranchVisibleRecords(db, targetChatId, db.activeBranchId), branchPending, { chatId: targetChatId })
-        : new Set();
+    const invalidatedRecordIds = getInvalidatedRecordsForBranch(db, targetChatId, db.activeBranchId, branchPending);
     const records = withoutInvalidatedRecords(retrievedRecords, invalidatedRecordIds);
     let historyHits = [];
     const searchHandle = targetHandle;
@@ -884,10 +904,8 @@ async function editRecord(record) {
         // current chat, so do not let this shortcut create a fresh-looking copy.
         if (activeDb && activeChatId && hasSourceInvalidations(getBranchVisiblePending(activeDb, activeChatId, activeDb.activeBranchId))) {
             const branchPending = getBranchVisiblePending(activeDb, activeChatId, activeDb.activeBranchId);
-            const invalidated = collectInvalidatedRecordIds(
-                getBranchVisibleRecords(activeDb, activeChatId, activeDb.activeBranchId),
-                branchPending,
-                { chatId: activeChatId },
+            const invalidated = getInvalidatedRecordsForBranch(
+                activeDb, activeChatId, activeDb.activeBranchId, branchPending,
             );
             if (invalidated.has(record.recordId)) {
                 window.alert('这条记忆的原始来源已经失效。请根据当前聊天内容重新建立一条记忆，不要直接沿用旧来源修正。');
