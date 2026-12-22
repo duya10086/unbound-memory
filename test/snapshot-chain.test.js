@@ -12,6 +12,78 @@ function addRecord(db, chatId, proposition) {
     assert.equal(result[0].ok, true);
 }
 
+test('delta snapshot uses cached monotonic sequence indexes for appended ledger and journal tails', () => {
+    const db = createDatabase('delta-sequence-index');
+    for (let index = 0; index < 80; index++) {
+        appendTurn(db, db.chatId, { role: 'user', content: `turn ${index}` });
+    }
+    addRecord(db, db.chatId, 'base record');
+
+    let ledgerReads = 0;
+    let journalReads = 0;
+    const ledgerProxy = new Proxy(db.ledger, {
+        get(target, property, receiver) {
+            if (typeof property === 'string' && /^\\d+$/.test(property)) ledgerReads++;
+            return Reflect.get(target, property, receiver);
+        },
+    });
+    const journalProxy = new Proxy(db.journal, {
+        get(target, property, receiver) {
+            if (typeof property === 'string' && /^\\d+$/.test(property)) journalReads++;
+            return Reflect.get(target, property, receiver);
+        },
+    });
+    const makeSourceIndex = () => ({
+        ledger: ledgerProxy, ledgerLength: db.ledger.length,
+        journal: journalProxy, journalLength: db.journal.length,
+    });
+
+    // First use validates the append-only sequence ordering once.
+    let snapshot = structuredClone(db);
+    makeDeltaSnapshot(snapshot, {
+        snapshotId: 'delta-sequence-warm', parentSnapshotId: 'base',
+        parentSequence: db.sequence, parentDepth: 0,
+    }, makeSourceIndex());
+
+    appendTurn(db, db.chatId, { role: 'assistant', content: 'new turn' });
+    applyOperations(db, db.chatId, [{
+        op: 'add_record',
+        data: { recordType: 'event', proposition: 'new journal record', visibility: 'author_only' },
+    }]);
+    ledgerReads = 0;
+    journalReads = 0;
+    snapshot = structuredClone(db);
+    const delta = makeDeltaSnapshot(snapshot, {
+        snapshotId: 'delta-sequence-next', parentSnapshotId: 'base',
+        parentSequence: db.sequence - 2, parentDepth: 0,
+    }, makeSourceIndex());
+
+    assert.equal(delta.ledgerAppend.length, 1);
+    assert.equal(delta.journalAppend.length, 1);
+    assert.equal(delta.recordsUpsert.length, 1);
+    assert.ok(ledgerReads < 12, `expected logarithmic ledger reads, got ${ledgerReads}`);
+    assert.ok(journalReads < 12, `expected logarithmic journal reads, got ${journalReads}`);
+});
+
+test('delta snapshot falls back to filtering when a sequence array is not monotonic', () => {
+    const db = createDatabase('delta-unsorted-sequence');
+    appendTurn(db, db.chatId, { role: 'user', content: 'first' });
+    appendTurn(db, db.chatId, { role: 'assistant', content: 'second' });
+    const base = makeBaseSnapshot(db, 'delta-unsorted-base');
+    db.ledger.reverse();
+    appendTurn(db, db.chatId, { role: 'user', content: 'third' });
+    const snapshot = structuredClone(db);
+    const delta = makeDeltaSnapshot(snapshot, {
+        snapshotId: 'delta-unsorted', parentSnapshotId: base.snapshotId,
+        parentSequence: base.sequence, parentDepth: 0,
+    }, {
+        ledger: db.ledger, ledgerLength: db.ledger.length,
+        journal: db.journal, journalLength: db.journal.length,
+    });
+    assert.equal(delta.ledgerAppend.length, 1);
+    assert.equal(delta.ledgerAppend[0].content, 'third');
+});
+
 test('delta snapshot selects newly written records through journal record IDs without scanning all records', () => {
     const db = createDatabase('delta-record-index');
     addRecord(db, db.chatId, 'base record');
