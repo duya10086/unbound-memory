@@ -1,0 +1,1 @@
+Temporary CI trigger for cached provenance, invalidation views, and live character-state projections. Do not merge.
