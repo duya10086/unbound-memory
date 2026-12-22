@@ -293,3 +293,23 @@ test('module manager coalesces concurrent stops for the same module', async () =
     await Promise.all([first, second]);
     assert.equal(manager.list()[0].started, false);
 });
+
+
+test('module manager clears in-flight locks when hooks throw synchronously', async () => {
+    const manager = createModuleManager({ onError: () => {} });
+    manager.register({ id: 'memory-engine', start: () => { throw new Error('sync start'); } });
+    await assert.rejects(manager.start('memory-engine', {}), /sync start/);
+    assert.equal(manager.list()[0].starting, false);
+    assert.equal(manager.list()[0].started, false);
+
+    const stopping = createModuleManager({ onError: () => {} });
+    stopping.register({
+        id: 'resource-center',
+        start: async () => {},
+        stop: () => { throw new Error('sync stop'); },
+    });
+    await stopping.start('resource-center', {});
+    await assert.rejects(stopping.stop('resource-center', {}), /sync stop/);
+    assert.equal(stopping.list()[0].stopping, false);
+    assert.equal(stopping.list()[0].started, false);
+});
