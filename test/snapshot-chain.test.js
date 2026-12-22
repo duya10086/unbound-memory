@@ -12,6 +12,74 @@ function addRecord(db, chatId, proposition) {
     assert.equal(result[0].ok, true);
 }
 
+test('delta snapshot selects newly written records through journal record IDs without scanning all records', () => {
+    const db = createDatabase('delta-record-index');
+    addRecord(db, db.chatId, 'base record');
+    const base = makeBaseSnapshot(db, 'delta-record-base');
+
+    const first = applyOperations(db, db.chatId, [{
+        op: 'add_record',
+        data: { recordType: 'event', proposition: 'new event', truthStatus: 'confirmed', visibility: 'author_only' },
+    }])[0];
+    const revised = applyOperations(db, db.chatId, [{
+        op: 'supersede_record',
+        data: {
+            recordType: 'event', proposition: 'revised event', truthStatus: 'confirmed',
+            visibility: 'author_only', supersedes: first.recordId,
+        },
+    }])[0];
+    const retracted = applyOperations(db, db.chatId, [{
+        op: 'retract_record', recordId: revised.recordId,
+    }])[0];
+    const archived = applyOperations(db, db.chatId, [{
+        op: 'append_archive', data: { proposition: 'archive fragment' },
+    }])[0];
+    assert.equal(retracted.ok, true);
+    assert.equal(archived.ok, true);
+
+    let enumerations = 0;
+    db.records = new Proxy(db.records, {
+        ownKeys(target) {
+            enumerations++;
+            return Reflect.ownKeys(target);
+        },
+    });
+    const delta = makeDeltaSnapshot(db, {
+        snapshotId: 'delta-record-index', parentSnapshotId: base.snapshotId,
+        parentSequence: base.sequence, parentDepth: 0,
+    });
+    assert.equal(enumerations, 0);
+    assert.deepEqual(
+        delta.recordsUpsert.map(record => record.proposition).sort(),
+        ['archive fragment', 'new event', 'revised event', '撤销：revised event'].sort(),
+    );
+});
+
+test('legacy retraction journal entries fall back to the complete record scan', () => {
+    const db = createDatabase('delta-legacy-retract');
+    addRecord(db, db.chatId, 'base record');
+    const base = makeBaseSnapshot(db, 'delta-legacy-base');
+    const target = Object.values(db.records)[0];
+    const result = applyOperations(db, db.chatId, [{ op: 'retract_record', recordId: target.recordId }]);
+    assert.equal(result[0].ok, true);
+    delete db.journal.at(-1).operation.tombstoneRecordId;
+
+    let enumerations = 0;
+    db.records = new Proxy(db.records, {
+        ownKeys(targetObject) {
+            enumerations++;
+            return Reflect.ownKeys(targetObject);
+        },
+    });
+    const delta = makeDeltaSnapshot(db, {
+        snapshotId: 'delta-legacy-retract', parentSnapshotId: base.snapshotId,
+        parentSequence: base.sequence, parentDepth: 0,
+    });
+    assert.equal(enumerations, 1);
+    assert.equal(delta.recordsUpsert.length, 1);
+    assert.equal(delta.recordsUpsert[0].retracted, true);
+});
+
 test('snapshot replay reconstructs a valid base and delta chain', () => {
     const db = createDatabase('chat-a');
     appendTurn(db, 'chat-a', { role: 'user', content: 'before checkpoint' });
