@@ -70,3 +70,5 @@ Current version: **0.4.0-beta**
 当前代码审计：主入口中的网络请求命中为 GitHub 版本检查；memory-core.js 与 protocol.js 未发现独立 AI 请求调用。该结论仅针对当前仓库代码，不代表未来模块已实现。
 
 - Branch-lineage source-invalidation regression tests passed in GitHub Actions via validation-only PR #26: `npm test` and `npm run check` both succeeded on commit 9a62afcac5e9c945b485c2e7edbdf473feb321e6.
+
+- Linear dependency traversal and per-revision invalidation caching passed full GitHub Actions validation on commit bf4ff52ae16f3fb501e6bb8e389d684b7e467312 via validation-only PR #27; `npm test` and `npm run check` both succeeded.
