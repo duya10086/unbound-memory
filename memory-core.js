@@ -33,6 +33,51 @@ export function createDatabase(chatId, options = {}) {
     };
 }
 
+export function validateDatabaseForImport(db) {
+    if (!db || typeof db !== 'object' || Array.isArray(db)) throw new Error('导入文件不是有效的记忆数据库');
+    if (typeof db.chatId !== 'string' || !db.chatId.trim()) throw new Error('导入数据库缺少会话 ID');
+    if (db.schemaVersion != null && (!Number.isInteger(db.schemaVersion) || db.schemaVersion > MEMORY_SCHEMA_VERSION || db.schemaVersion < 1)) {
+        throw new Error('导入数据库版本不受支持');
+    }
+    if (!Number.isSafeInteger(db.sequence) || db.sequence < 0) throw new Error('导入数据库序列号无效');
+    if (!db.branches || typeof db.branches !== 'object' || Array.isArray(db.branches) ||
+        !db.branches[db.activeBranchId]) throw new Error('导入数据库分支结构无效');
+    if (!Array.isArray(db.ledger) || !Array.isArray(db.journal) ||
+        !db.records || typeof db.records !== 'object' || Array.isArray(db.records)) {
+        throw new Error('导入数据库记录结构不完整');
+    }
+    if (db.pending != null && !Array.isArray(db.pending)) throw new Error('导入数据库待处理队列无效');
+    const branchIds = new Set(Object.keys(db.branches));
+    for (const [key, branch] of Object.entries(db.branches)) {
+        if (!branch || branch.id !== key || !Number.isSafeInteger(branch.forkSequence) ||
+            branch.forkSequence < 0 || branch.forkSequence > db.sequence ||
+            (branch.parentId != null && !branchIds.has(branch.parentId))) {
+            throw new Error('导入数据库包含无效分支');
+        }
+        const seen = new Set([key]);
+        let parentId = branch.parentId;
+        while (parentId) {
+            if (seen.has(parentId)) throw new Error('导入数据库分支关系存在循环');
+            seen.add(parentId);
+            parentId = db.branches[parentId]?.parentId ?? null;
+        }
+    }
+    for (const [key, record] of Object.entries(db.records)) {
+        if (!record || record.recordId !== key || record.chatId !== db.chatId ||
+            !branchIds.has(record.branchId) || !Number.isSafeInteger(record.seq) ||
+            record.seq < 0 || record.seq > db.sequence) {
+            throw new Error('导入数据库包含身份或序列不匹配的记忆记录');
+        }
+    }
+    for (const entry of [...db.ledger, ...db.journal]) {
+        if (!entry || !Number.isSafeInteger(entry.seq) || entry.seq < 1 ||
+            entry.seq > db.sequence || !branchIds.has(entry.branchId)) {
+            throw new Error('导入数据库包含无效的历史或操作记录');
+        }
+    }
+    return true;
+}
+
 function assertSession(db, chatId) {
     if (!db || db.chatId !== chatId) throw new Error('会话隔离校验失败：记忆库所属会话与当前会话不一致');
 }
