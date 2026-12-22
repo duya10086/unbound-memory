@@ -1,0 +1,1 @@
+Temporary CI trigger for append-only snapshot tail indexes. Do not merge.
