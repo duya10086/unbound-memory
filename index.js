@@ -369,7 +369,8 @@ async function onUserMessage(messageIndex) {
     await queuePersist();
     if (activeChatId !== chatIdAtStart) return;
     lastStatus = '已记录用户消息场记';
-    updatePanel();
+    setStatus(lastStatus);
+    updateOverview();
 }
 
 function attachSourceRefs(ops, ref) {
@@ -536,7 +537,12 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
     }
 
     await queuePersist();
-    updatePanel();
+    if (activeChatId !== db.chatId) return;
+    if (parsed.blocks.length) updatePanel();
+    else {
+        setStatus(lastStatus);
+        updateOverview();
+    }
 }
 
 function getCachedBranchProjectionRecords(db, chatId, branchId) {
@@ -655,7 +661,7 @@ async function onPromptReady(eventData) {
     if (lastUserIndex >= 0) eventData.chat.splice(lastUserIndex, 0, systemMessage);
     else eventData.chat.push(systemMessage);
     lastStatus = `已注入 ${records.length} 条相关记忆`;
-    updatePanel();
+    setStatus(lastStatus);
 }
 
 async function onSourceChanged(type, messageIndex = null, swipeId = null, metadata = {}) {
@@ -943,21 +949,25 @@ function mountPanel() {
     updatePanel();
 }
 
+function updateOverview() {
+    if (!panel) return;
+    const overview = panel.querySelector('#ubm-overview');
+    if (!overview) return;
+    overview.replaceChildren();
+    if (!activeDb || !activeChatId) {
+        addText(overview, 'p', '当前没有已加载的聊天记忆。');
+        return;
+    }
+    const stats = getStats(activeDb, activeChatId);
+    addText(overview, 'p', `会话：${activeChatId}`);
+    addText(overview, 'p', `记录 ${stats.records} 条 · 场记 ${stats.turns} 条 · 当前状态 ${stats.liveStateRecords} 项 · 分支 ${stats.branches} 个 · 待核对 ${stats.pending} 项`);
+    addText(overview, 'p', `当前分支：${stats.activeBranchId} · 版本序号：${stats.sequence}`);
+}
+
 function updatePanel() {
     if (!panel) return;
     setStatus(lastStatus, !/失败|拒绝|不存在|不匹配/.test(lastStatus));
-    const overview = panel.querySelector('#ubm-overview');
-    if (overview) {
-        overview.replaceChildren();
-        if (!activeDb || !activeChatId) {
-            addText(overview, 'p', '当前没有已加载的聊天记忆。');
-        } else {
-            const stats = getStats(activeDb, activeChatId);
-            addText(overview, 'p', `会话：${activeChatId}`);
-            addText(overview, 'p', `记录 ${stats.records} 条 · 场记 ${stats.turns} 条 · 当前状态 ${stats.liveStateRecords} 项 · 分支 ${stats.branches} 个 · 待核对 ${stats.pending} 项`);
-            addText(overview, 'p', `当前分支：${stats.activeBranchId} · 版本序号：${stats.sequence}`);
-        }
-    }
+    updateOverview();
     const inject = panel.querySelector('#ubm-toggle-inject');
     const capture = panel.querySelector('#ubm-toggle-capture');
     if (inject) inject.textContent = `自动注入：${settings.autoInject ? '开' : '关'}`;
