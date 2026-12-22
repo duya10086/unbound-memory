@@ -209,6 +209,28 @@ export function getBranchVisibleRecords(db, chatId, branchId = db.activeBranchId
         .map(clone);
 }
 
+/**
+ * Return pending items whose branch and sequence are visible from this branch.
+ * A source-change marker created after a child branch fork must not leak into
+ * that child; markers created before the fork are inherited normally.
+ */
+export function getBranchVisiblePending(db, chatId, branchId = db.activeBranchId) {
+    assertSession(db, chatId);
+    const path = branchPath(db, branchId);
+    const pathIndex = new Map(path.map((branch, index) => [branch.id, index]));
+    return (Array.isArray(db.pending) ? db.pending : []).filter(item => {
+        if (!item?.branchId) return true; // legacy pending: conservative compatibility
+        const ownIndex = pathIndex.get(item.branchId);
+        if (ownIndex == null) return false;
+        if (ownIndex === path.length - 1) return true;
+        const nextChild = path[ownIndex + 1];
+        // Old markers have no reliable sequence boundary; preserve them
+        // conservatively for descendants rather than silently dropping review.
+        if (!Number.isInteger(item.invalidationSequence)) return true;
+        return item.invalidationSequence <= nextChild.forkSequence;
+    }).map(clone);
+}
+
 // Runtime-only token cache; persisted database format remains unchanged.
 const recordTokenCache = new WeakMap();
 function getRecordTokens(record) {
