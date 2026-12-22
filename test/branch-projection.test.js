@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase, applyOperations, forkBranch, rollbackTo, getBranchVisibleRecords, getLiveState } from '../memory-core.js';
+import { createDatabase, applyOperations, forkBranch, rollbackTo, getBranchVisibleRecords, getLiveState, getLiveStateView } from '../memory-core.js';
 import { projectCharacterStates } from '../modules/character-state.js';
 
 const add = (db, chatId, data, op = 'add_record') => {
@@ -13,6 +13,19 @@ const state = (proposition, extra = {}) => ({
     recordType: 'state', proposition, subjectId: '林',
     stateLayer: 'adaptive', stateKey: '对苏的态度', stateValue: proposition,
     visibility: 'author_only', truthStatus: 'confirmed', ...extra,
+});
+
+test('internal live-state view reuses indexed records while public getter returns copies', () => {
+    const db = createDatabase('live-state-view-test');
+    const created = add(db, db.chatId, state('林开始信任苏'));
+    const indexed = db.stateIndex[created.recordId];
+    const view = getLiveStateView(db, db.chatId);
+    const copies = getLiveState(db, db.chatId);
+
+    assert.equal(view[0], indexed);
+    assert.notEqual(copies[0], indexed);
+    copies[0].proposition = '外部修改';
+    assert.equal(getLiveStateView(db, db.chatId)[0].proposition, '林开始信任苏');
 });
 
 test('branch state index does not absorb parent writes made after a child fork', () => {
