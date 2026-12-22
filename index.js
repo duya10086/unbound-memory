@@ -4,7 +4,7 @@ import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snap
 import { mountLibraryCenter } from './modules/library-center.js';
 import { searchChatMessages } from './modules/history-search.js';
 import { assertChatScope } from './core/session-guard.js';
-import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, withoutInvalidatedRecords } from './modules/source-invalidation.js';
+import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentSource, withoutInvalidatedRecords } from './modules/source-invalidation.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -986,6 +986,32 @@ async function applyOrphan(key, orphan) {
     try {
         const db = await loadCurrentChat();
         if (!db || db.chatId !== orphan.chatId || db.chatId !== activeChatId) throw new Error('暂存增量与当前会话不匹配');
+
+        // Orphaned machine increments may outlive edits or swipe changes. Never
+        // turn an old captured increment into a fresh post-invalidation record
+        // based on message index alone.
+        const sourceMessage = Number.isInteger(orphan.messageIndex) ? ctx?.chat?.[orphan.messageIndex] : null;
+        if (!sourceMessage) throw new Error('原始聊天消息已不存在；暂存增量保留，但不能自动恢复');
+        const actualSwipeId = Number.isInteger(sourceMessage.swipe_id) ? sourceMessage.swipe_id : 0;
+        const normalizedSourceText = parseMemoryBlocks(String(sourceMessage.mes ?? '')).clean;
+        const actualContentHash = await sha256(normalizedSourceText);
+        const sourceMessageAfterHash = ctx?.chat?.[orphan.messageIndex];
+        const textAfterHash = sourceMessageAfterHash
+            ? parseMemoryBlocks(String(sourceMessageAfterHash.mes ?? '')).clean
+            : null;
+        const swipeAfterHash = Number.isInteger(sourceMessageAfterHash?.swipe_id) ? sourceMessageAfterHash.swipe_id : 0;
+        if (activeChatId !== db.chatId || currentStableChatId() !== db.chatId
+            || sourceMessageAfterHash !== sourceMessage
+            || textAfterHash !== normalizedSourceText
+            || !matchesCurrentSource({
+                expectedContentHash: orphan.contentHash,
+                actualContentHash,
+                expectedSwipeId: orphan.swipeId,
+                actualSwipeId: actualSwipeId,
+            })
+            || swipeAfterHash !== actualSwipeId) {
+            throw new Error('暂存增量的原始消息或 swipe 已变化；请保留暂存内容并重新核对，不能自动恢复旧来源');
+        }
         const ref = sourceRef(orphan.messageIndex, orphan.swipeId, orphan.contentHash);
         const ops = attachSourceRefs(orphan.parseableOps ?? [], ref);
         const results = ops.length ? applyOperations(db, activeChatId, ops, { source: { chatId: activeChatId, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, contentHash: orphan.contentHash } }) : [];
