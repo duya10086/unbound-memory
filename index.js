@@ -1438,8 +1438,8 @@ moduleManager.register({
 });
 
 async function toggleModule(moduleId, button) {
-    const wasEnabled = settings.modules?.[moduleId] !== false;
-    const nextEnabled = !wasEnabled;
+    const wasStarted = moduleManager.list().find(module => module.id === moduleId)?.started === true;
+    const nextEnabled = !wasStarted;
     const context = { root: document.getElementById('ubm-extension-root') };
     button.disabled = true;
     settings.modules ??= {};
@@ -1454,7 +1454,7 @@ async function toggleModule(moduleId, button) {
             if (!panel.hidden) setStatus(lastStatus);
         }
     } catch (error) {
-        settings.modules[moduleId] = wasEnabled;
+        settings.modules[moduleId] = wasStarted;
         await saveSettings();
         refreshModuleTiles();
         console.error('[Unbound Toolbox] module toggle failed', moduleId, error);
