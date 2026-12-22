@@ -392,3 +392,12 @@ Current version: **0.4.0-beta**
 - Database validation no longer concatenates ledger and journal into a temporary array; both are checked in separate passes.
 - Full stacked CI passed via temporary validation-only PR #71, workflow run `51117620968`: 194 tests passed, 0 failed; `npm run check` succeeded. PR #71 is closed and must not be merged.
 - These changes do not alter the persisted database schema or add model/API calls. Snapshot deletion remains intentionally disabled: chat metadata in separate SillyTavern chat files and copied-session lineages can still reference old snapshots, and the extension cannot enumerate every external reference safely.
+
+## Branch validation, lazy legacy fallback, and detached delta snapshot reuse (2026-12-23)
+
+- Branch graph validation now uses an iterative three-state ancestry walk after validating parent references, reducing import/recovery validation from repeated ancestry scans to O(branches). Added a 1,500-level branch-chain test.
+- Branch-visible record projection now builds the journal sequence fallback map only when it encounters a legacy record without a valid sequence. Modern records no longer trigger a full journal scan during a cold projection. Tests assert zero journal iterations for modern records and exactly one for legacy records.
+- Delta snapshot creation reuses the save queue's detached `branches`, `pending`, and `parentSession` subtrees rather than cloning them again. Ordinary callers retain cloned subtrees; only the persistence-owned detached path opts into reuse.
+- Snapshot replay sequence uniqueness uses ordered two-pointer overlap checks instead of a full-history sequence Set. Duplicate record IDs are checked against the restored record map, and records are inserted with `Object.defineProperty` to avoid prototype setter behavior.
+- Full stacked CI passed via temporary validation-only PR #71, workflow run `51117620968`: 194 tests passed, 0 failed; `npm run check` succeeded. PR #71 is closed and must not be merged.
+- Snapshot cleanup remains disabled because snapshots may be referenced by chat metadata stored outside this IndexedDB store and by copied-session lineages. The extension cannot prove global unreachability, so deleting old nodes would risk breaking recovery.
