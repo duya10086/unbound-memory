@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, withoutInvalidatedRecords } from '../modules/source-invalidation.js';
+import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentSource, withoutInvalidatedRecords } from '../modules/source-invalidation.js';
 import { createDatabase, applyOperations, forkBranch, getBranchVisibleRecords, getBranchVisiblePending } from '../memory-core.js';
 
 const record = (recordId, sourceRefs = [], seq = 0) => ({ recordId, sourceRefs, seq });
@@ -44,6 +44,20 @@ test('resolving a review does not restore invalidated source records', () => {
     const invalidated = collectInvalidatedRecordIds(records, pending, { chatId: 'chat-a' });
     assert.deepEqual([...invalidated].sort(), ['dependent', 'source']);
     assert.deepEqual(withoutInvalidatedRecords(records, invalidated).map(item => item.recordId), ['fresh-current-evidence']);
+});
+
+test('orphan restoration requires exact content hash and swipe identity', () => {
+    const source = {
+        expectedContentHash: 'sha256-current',
+        actualContentHash: 'sha256-current',
+        expectedSwipeId: 1,
+        actualSwipeId: 1,
+    };
+    assert.equal(matchesCurrentSource(source), true);
+    assert.equal(matchesCurrentSource({ ...source, actualContentHash: 'sha256-edited' }), false);
+    assert.equal(matchesCurrentSource({ ...source, actualSwipeId: 2 }), false);
+    assert.equal(matchesCurrentSource({ ...source, expectedContentHash: null }), false);
+    assert.equal(matchesCurrentSource({ ...source, actualSwipeId: null }), false);
 });
 
 test('dependency invalidation traverses long chains and cycles without duplicate work', () => {
