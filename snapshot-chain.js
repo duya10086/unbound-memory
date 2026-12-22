@@ -138,14 +138,19 @@ export function assertSnapshotStorageIdentity(snapshot, expectedSnapshotId) {
 
 function validateSnapshotEntries(entries, maxSequence, seenSequences, label, minExclusive = 0) {
     if (!Array.isArray(entries)) throw new Error(`${label} is not an array`);
+    let previousSequence = minExclusive;
     for (const entry of entries) {
         if (!Number.isSafeInteger(entry?.seq) || entry.seq <= minExclusive || entry.seq > maxSequence) {
             throw new Error(`${label} contains an entry outside its sequence range`);
+        }
+        if (entry.seq <= previousSequence) {
+            throw new Error(`${label} sequence order is not strictly increasing`);
         }
         if (seenSequences.has(entry.seq)) {
             throw new Error('snapshot chain contains duplicate operation sequences');
         }
         seenSequences.add(entry.seq);
+        previousSequence = entry.seq;
     }
 }
 
@@ -216,13 +221,18 @@ export function replaySnapshotChain(newestToOldest) {
     const base = newestToOldest.at(-1);
     const db = clone(base.database);
     const seenOperationSequences = validateBaseSnapshot(base);
+    const seenRecordIds = new Set(Object.keys(db.records));
     for (let index = newestToOldest.length - 2; index >= 0; index--) {
         const node = newestToOldest[index];
         validateSnapshotEntries(node.ledgerAppend, node.sequence, seenOperationSequences, 'delta ledger', node.parentSequence ?? newestToOldest[index + 1].sequence);
         validateSnapshotEntries(node.journalAppend, node.sequence, seenOperationSequences, 'delta journal', node.parentSequence ?? newestToOldest[index + 1].sequence);
         db.ledger.push(...node.ledgerAppend);
         db.journal.push(...node.journalAppend);
-        for (const record of node.recordsUpsert) db.records[record.recordId] = record;
+        for (const record of node.recordsUpsert) {
+            if (seenRecordIds.has(record.recordId)) throw new Error('snapshot chain contains duplicate record IDs');
+            seenRecordIds.add(record.recordId);
+            db.records[record.recordId] = record;
+        }
         db.branches = clone(node.branches ?? db.branches);
         db.activeBranchId = node.activeBranchId ?? db.activeBranchId;
         db.pending = clone(node.pending ?? db.pending);
