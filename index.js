@@ -5,7 +5,7 @@ import { mountLibraryCenter } from './modules/library-center.js';
 import { searchChatMessages } from './modules/history-search.js';
 import { assertChatScope } from './core/session-guard.js';
 import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentSource, withoutInvalidatedRecords } from './modules/source-invalidation.js';
-import { buildProjectionContextRecords } from './modules/projection-context.js';
+import { buildProjectionContextRecords, createProjectionContextIndex } from './modules/projection-context.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -462,7 +462,7 @@ function getCachedBranchProjectionRecords(db, chatId, branchId) {
     const key = `${branchId}|${db.journal?.length ?? 0}`;
     const cached = branchProjectionRecordsCache.get(db);
     if (cached?.key === key) return cached.records;
-    const records = getBranchVisibleRecords(db, chatId, branchId);
+    const records = createProjectionContextIndex(getBranchVisibleRecords(db, chatId, branchId));
     branchProjectionRecordsCache.set(db, { key, records });
     return records;
 }
