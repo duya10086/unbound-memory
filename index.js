@@ -1,4 +1,4 @@
-import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getLiveStateView, getBranchVisibleRecords, getBranchVisiblePendingView, addPendingItem, updatePendingItem, removePendingItem, rebuildStateIndex, validateDatabaseForImport } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getLiveStateView, getBranchVisibleRecords, getBranchVisiblePendingView, addPendingItem, updatePendingItem, removePendingItem, rebuildStateIndex, validateDatabaseForImport, getPersistenceRevisions, switchActiveBranch } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { assertSnapshotStorageIdentity, makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
@@ -399,6 +399,7 @@ async function loadCurrentChat(force = false, expectedGeneration = lifecycle.cap
             materializedSnapshotId: Object.hasOwn(lineage, 'materializedSnapshotId')
                 ? lineage.materializedSnapshotId
                 : lineage.snapshotId,
+            ...getPersistenceRevisions(db),
         });
     } else {
         snapshotStateByChat.delete(chatId);
@@ -462,6 +463,7 @@ async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = nul
 
 const saveCoordinator = createCoalescedSaveQueue({
     cloneSnapshot: clone,
+    getRevisionInfo: getPersistenceRevisions,
     persistSnapshot: async ({ handle, chatId, snapshot, sourceIndex, forceBase }) => {
         const recovery = await reconcilePendingSnapshotCommit(handle, chatId);
         const lineage = recovery.lineage;
@@ -473,10 +475,13 @@ const saveCoordinator = createCoalescedSaveQueue({
                 materializedSnapshotId: Object.hasOwn(lineage, 'materializedSnapshotId')
                     ? lineage.materializedSnapshotId
                     : lineage.snapshotId,
+                branchRevision: lineage.branchRevision ?? snapshotStateByChat.get(chatId)?.branchRevision ?? 0,
+                pendingRevision: lineage.pendingRevision ?? snapshotStateByChat.get(chatId)?.pendingRevision ?? 0,
             });
         }
         const parent = snapshotStateByChat.get(chatId) ?? {
             snapshotId: null, sequence: 0, depth: 0, materializedSnapshotId: null,
+            branchRevision: 0, pendingRevision: 0,
         };
         const checkpointDue = (parent.depth ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL - 1
             || snapshot.sequence - (parent.sequence ?? 0) >= SNAPSHOT_CHECKPOINT_INTERVAL;
@@ -489,6 +494,8 @@ const saveCoordinator = createCoalescedSaveQueue({
             parentSequence: parent.sequence ?? 0,
             parentDepth: parent.depth ?? 0,
             materializedSnapshotId: parent.materializedSnapshotId,
+            parentBranchRevision: parent.branchRevision ?? 0,
+            parentPendingRevision: parent.pendingRevision ?? 0,
             forceBase: isBase,
         }, sourceIndex);
         snapshotStateByChat.set(chatId, result);
@@ -1520,8 +1527,7 @@ async function switchBranch() {
         if (!activeDb) throw new Error('当前没有活动会话');
         const branchId = panel.querySelector('#ubm-branch-select')?.value;
         if (!branchId || !activeDb.branches[branchId]) throw new Error('目标分支不存在');
-        activeDb.activeBranchId = branchId;
-        rebuildStateIndex(activeDb, activeChatId, branchId);
+        switchActiveBranch(activeDb, activeChatId, branchId);
         await queuePersist();
         setStatus(`已切换到分支：${activeDb.branches[branchId].label ?? branchId}`);
         updatePanel();
