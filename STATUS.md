@@ -185,3 +185,12 @@ Current version: **0.4.0-beta**
 - Added regression tests for superseded relationship evidence, goal links, and world-event dependencies. Added the new provenance module to syntax checks.
 - Full stacked CI passed via temporary validation-only PR #40, commit `87900b56b673276048ff9122d517b9b9cdf416ce`, workflow run `51070179025`: `npm test` and `npm run check` both succeeded. PR #40 is temporary and must not be merged.
 - Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
+
+
+## Recovery inspection UI audit (2026-12-22)
+
+- Failed operations from normal assistant capture were preserved in pending review details, and orphan recovery retained complete operation payloads, but the panel showed only counts/reasons. This made it difficult to inspect what had failed before retrying.
+- Added expandable, read-only JSON details to pending review cards and orphan recovery cards. The preview uses `textContent`, not HTML injection, and caps displayed content at 16,000 characters; underlying stored data is not truncated or modified.
+- This is inspection only: it does not silently edit or retry operations. Existing explicit recovery action remains unchanged.
+- Full stacked CI passed via temporary validation-only PR #41, commit `0f36d7254ccb11453f9acfdd48b01e239c8a03ef`, workflow run `51070423683`: `npm test` and `npm run check` both succeeded. PR #41 is temporary and must not be merged.
+- Maintained implementation remains draft PR #24, unmerged. Live SillyTavern 1.19.1 verification remains outstanding.
