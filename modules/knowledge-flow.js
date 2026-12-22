@@ -36,6 +36,17 @@ export function projectKnowledgeTransfers(records, options = {}) {
     const recipients = activeKnowledge(all, now);
     const recordsById = new Map(all.filter(record => record?.recordId).map(record => [record.recordId, record]));
     const retractedIds = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
+    // Keep the exact historical source referenced by the transfer, but also
+    // identify whether that source has since been superseded. A later belief
+    // revision must not silently rewrite what the recipient originally heard.
+    const latestLiveByLogicalId = new Map();
+    for (const record of all) {
+        if (!record || record.retracted) continue;
+        const logicalId = record.logicalId ?? record.recordId;
+        if (!logicalId) continue;
+        const previous = latestLiveByLogicalId.get(logicalId);
+        if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latestLiveByLogicalId.set(logicalId, record);
+    }
     const transfers = [];
     for (const recipient of recipients) {
         for (const ref of Array.isArray(recipient.sourceRefs) ? recipient.sourceRefs : []) {
@@ -47,14 +58,19 @@ export function projectKnowledgeTransfers(records, options = {}) {
             if (!fromCharacterId || source.subjectId !== fromCharacterId || !ACTIVE_KNOWLEDGE_CHANNELS.has(channel)) continue;
             if (fromCharacterId === recipient.subjectId) continue;
             if (ref.toCharacterId != null && ref.toCharacterId !== recipient.subjectId) continue;
+            const sourceRetracted = Boolean(source.retracted || retractedIds.has(source.recordId));
+            const latestSource = latestLiveByLogicalId.get(source.logicalId ?? source.recordId) ?? source;
             transfers.push({
                 sourceRecordId: source.recordId,
+                sourceSuperseded: !sourceRetracted && latestSource.recordId !== source.recordId,
+                sourceLatestRecordId: latestSource.recordId,
+                sourceLatestRecordType: latestSource.recordType,
                 recipientRecordId: recipient.recordId,
                 fromCharacterId,
                 toCharacterId: recipient.subjectId,
                 channel,
                 sourceTruthStatus: source.truthStatus ?? 'unknown',
-                sourceRetracted: Boolean(source.retracted || retractedIds.has(source.recordId)),
+                sourceRetracted,
                 recipientTruthStatus: recipient.truthStatus ?? 'unknown',
                 sourceKnowledgeStatus: source.knowledgeStatus ?? 'unknown',
                 recipientKnowledgeStatus: recipient.knowledgeStatus ?? 'unknown',
