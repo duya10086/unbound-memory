@@ -339,3 +339,12 @@ Current version: **0.4.0-beta**
 - Cache metadata is held in a WeakMap and is never persisted. No database schema/version migration is introduced.
 - Regression tests cover incremental tail reads, unsorted fallback, and truncation fallback. Full stacked CI passed via temporary validation-only PR #55, final validation commit `5bc0ee57aa59998cb41ced66352e9ec9eb6c9006`, workflow run `51111950568`: 181 tests passed, 0 failed; `npm run check` succeeded. PR #55 is closed and must not be merged.
 - Together with journal-indexed record upserts, normal delta construction now avoids scanning all records, ledger entries, and journal entries on every save after the first sequence-order validation for a live database. Full database cloning and full materialized IndexedDB writes remain unchanged.
+
+
+## Detached base-checkpoint clone fast path (2026-12-23)
+
+- The save queue already captures one detached full-database snapshot before persistence. Base checkpoint creation previously cloned that detached snapshot a second time.
+- `makeBaseSnapshot` now retains its defensive-clone default for ordinary callers, while the persistence path explicitly marks its queue-owned snapshot as detached and reuses it. This removes one redundant full-database clone on checkpoint saves without changing snapshot contents or caller ownership guarantees on the normal API path.
+- Regression tests verify both default isolation and the explicit detached fast path.
+- Full stacked CI passed via temporary validation-only PR #56, workflow run `51113244830`: 183 tests passed, 0 failed; `npm run check` succeeded. PRs #56 and #57 are closed and must not be merged.
+- This is a narrow checkpoint-only allocation reduction. It does not remove the required queue snapshot clone, full materialized IndexedDB write, or reduce the dominant per-save persistence cost. No live benchmark or SillyTavern runtime test has been performed.
