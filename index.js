@@ -110,7 +110,15 @@ async function idbSet(key, value) {
 async function idbSetMany(entries) {
     const db = await openMemoryDb();
     return new Promise((resolve, reject) => {
-        const tx = db.transaction(IDB_STORE, 'readwrite');
+        // The snapshot + WAL marker is the durability boundary for delta saves.
+        // Request strict commit durability where supported; older engines fall
+        // back to their normal readwrite transaction behavior.
+        let tx;
+        try {
+            tx = db.transaction(IDB_STORE, 'readwrite', { durability: 'strict' });
+        } catch {
+            tx = db.transaction(IDB_STORE, 'readwrite');
+        }
         const store = tx.objectStore(IDB_STORE);
         for (const [key, value] of entries) store.put(value, key);
         tx.oncomplete = () => resolve();
