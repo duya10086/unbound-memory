@@ -357,3 +357,11 @@ Current version: **0.4.0-beta**
 - Branch lineage cutoffs remain unchanged: ancestor records written after the next child fork are still excluded. A regression test covers an 80-level branch chain and post-fork ancestor writes.
 - Full stacked CI passed via temporary validation-only PR #59, workflow run `51113818035`: 184 tests passed, 0 failed; `npm run check` succeeded. PR #59 is closed and must not be merged.
 - This reduces branch-projection CPU work when histories have deep branch trees; it does not change storage format or AI/model calls. No live browser benchmark or SillyTavern runtime test has been performed.
+
+## Snapshot replay validation hardening (2026-12-23)
+
+- Snapshot recovery now validates base ledger/journal sequence bounds against the base sequence, validates base database identity/branch/record/pending structure, and checks final reconstructed database invariants before exposing it.
+- Delta replay rejects malformed append containers and duplicate record IDs before applying them. Ledger and journal sequence checks now iterate without constructing temporary concatenated arrays.
+- Added regression coverage for out-of-range base entries, invalid base record branch identity, duplicate delta record IDs, and malformed delta append containers.
+- Full stacked CI passed via temporary validation-only PR #61, workflow run `51114776234`: 188 tests passed, 0 failed; `npm run check` succeeded. PRs #60 and #61 are closed and must not be merged.
+- This hardens recovery against corrupted or partially malformed persisted snapshot data. It does not alter the snapshot format or delete historical snapshots. No live browser or SillyTavern runtime test has been performed.
