@@ -40,6 +40,7 @@ function safeText(value, max = 900) {
 
 function provenanceNote(item) {
     if (item?.retracted) return '来源已撤销；';
+    if (item?.superseded && item.latestRecordRetracted) return `来源后来修订为${safeText(item.latestRecordId, 80)}（${safeText(item.latestRecordType, 30)}），但该修订已撤销；没有可用的新版本；`;
     if (item?.superseded) return `来源后来修订为${safeText(item.latestRecordId, 80)}（${safeText(item.latestRecordType, 30)}）；`;
     return '';
 }
@@ -183,7 +184,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
     if (transfers.length) {
         appendLines('', '【已记录的信息传播路径】', '这里只显示有明确来源记录的传播链。普通消息来源、同场出现或作者推测不构成传播证据。来源与接收者的真假判断可以不同；不要自动纠正人物的错误认知。');
         for (const transfer of transfers.slice(0, 16)) {
-            const line = `- [${safeText(transfer.fromCharacterId, 80)} → ${safeText(transfer.toCharacterId, 80)}|方式:${transfer.channel}|来源记录:${transfer.sourceRecordId}|接收记录:${transfer.recipientRecordId}|传播前:${transfer.sourceTruthStatus}/传播后:${transfer.recipientTruthStatus}|来源后来撤销:${transfer.sourceRetracted ? '是' : '否'}|来源后来修订:${transfer.sourceSuperseded ? `是，当前记录 ${safeText(transfer.sourceLatestRecordId, 80)}（${safeText(transfer.sourceLatestRecordType, 30)}）` : '否'}] ${safeText(transfer.proposition, 260)}`;
+            const line = `- [${safeText(transfer.fromCharacterId, 80)} → ${safeText(transfer.toCharacterId, 80)}|方式:${transfer.channel}|来源记录:${transfer.sourceRecordId}|接收记录:${transfer.recipientRecordId}|传播前:${transfer.sourceTruthStatus}/传播后:${transfer.recipientTruthStatus}|来源后来撤销:${transfer.sourceRetracted ? '是' : '否'}|来源后来修订:${transfer.sourceSuperseded ? `是，记录 ${safeText(transfer.sourceLatestRecordId, 80)}（${safeText(transfer.sourceLatestRecordType, 30)}）${transfer.sourceLatestRetracted ? '，但该修订已撤销' : '仍为最新版本'}` : '否'}] ${safeText(transfer.proposition, 260)}`;
             if (exceedsBudget(line)) break;
             appendLines(line);
         }
