@@ -9,6 +9,55 @@ export function makeBaseSnapshot(db, snapshotId, createdAt = new Date().toISOStr
     };
 }
 
+const sequenceArrayCache = new WeakMap();
+
+function isMonotonicSequenceArray(array, length) {
+    let cached = sequenceArrayCache.get(array);
+    if (cached?.invalid) return false;
+    if (cached && cached.checkedLength > length) return cached.valid;
+    let previous = cached?.lastSequence ?? 0;
+    let start = cached?.checkedLength ?? 0;
+    if (!cached) {
+        previous = 0;
+        start = 0;
+    }
+    for (let index = start; index < length; index++) {
+        const sequence = array[index]?.seq;
+        if (!Number.isSafeInteger(sequence) || sequence <= previous) {
+            sequenceArrayCache.set(array, { invalid: true, valid: false, checkedLength: length });
+            return false;
+        }
+        previous = sequence;
+    }
+    sequenceArrayCache.set(array, {
+        valid: true,
+        checkedLength: length,
+        lastSequence: previous,
+    });
+    return true;
+}
+
+function firstSequenceAfter(array, length, sequence) {
+    let low = 0;
+    let high = length;
+    while (low < high) {
+        const middle = low + Math.floor((high - low) / 2);
+        if (array[middle].seq <= sequence) low = middle + 1;
+        else high = middle;
+    }
+    return low;
+}
+
+function appendTail(snapshotArray, sourceArray, sourceLength, parentSequence) {
+    if (!sourceArray || !Number.isSafeInteger(sourceLength) || sourceLength < 0
+        || sourceLength !== snapshotArray.length || sourceArray.length < sourceLength
+        || !isMonotonicSequenceArray(sourceArray, sourceLength)) {
+        return snapshotArray.filter(entry => entry.seq > parentSequence);
+    }
+    const start = firstSequenceAfter(sourceArray, sourceLength, parentSequence);
+    return snapshotArray.slice(start);
+}
+
 function recordsForDelta(db, journalAppend, parentSequence) {
     const recordIds = [];
     let needsLegacyFallback = false;
@@ -42,11 +91,11 @@ function recordsForDelta(db, journalAppend, parentSequence) {
     return recordIds.map(recordId => db.records[recordId]);
 }
 
-export function makeDeltaSnapshot(db, options) {
+export function makeDeltaSnapshot(db, options, sourceIndex = null) {
     const { snapshotId, parentSnapshotId, parentSequence = 0, parentDepth = 0, createdAt = new Date().toISOString() } = options;
     if (!parentSnapshotId) throw new Error('delta snapshot requires parentSnapshotId');
-    const ledgerAppend = db.ledger.filter(entry => entry.seq > parentSequence);
-    const journalAppend = db.journal.filter(entry => entry.seq > parentSequence);
+    const ledgerAppend = appendTail(db.ledger, sourceIndex?.ledger, sourceIndex?.ledgerLength, parentSequence);
+    const journalAppend = appendTail(db.journal, sourceIndex?.journal, sourceIndex?.journalLength, parentSequence);
     return {
         kind: 'delta', snapshotId, parentSnapshotId, chatId: db.chatId,
         sequence: db.sequence, depth: parentDepth + 1,
