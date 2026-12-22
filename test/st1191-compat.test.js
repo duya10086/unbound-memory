@@ -63,7 +63,7 @@ test('main entrypoint manages memory and resource center through independent mod
     assert.match(entry, /import \{ createModuleManager \} from '\.\/core\/module-manager\.js'/);
     assert.match(entry, /id: 'memory-engine'/);
     assert.match(entry, /id: 'resource-center'/);
-    assert.match(entry, /moduleManager\.startAll/);
+    assert.match(entry, /startEnabledModules/);
     assert.match(entry, /moduleManager\.stopAll/);
     assert.doesNotMatch(entry, /try \{ mountLibraryCenter\(/);
 });
