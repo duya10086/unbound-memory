@@ -296,3 +296,18 @@ test('async message processing requires the same chat, message object, swipe, an
     assert.equal(matchesCurrentMessageSnapshot({ ...snapshot, actualCleanText: '编辑后的正文' }), false);
     assert.equal(matchesCurrentMessageSnapshot({ ...snapshot, expectedChatId: null, actualChatId: null }), false);
 });
+
+
+test('reuses invalidated-record views for unchanged source and marker identities', () => {
+    const records = [record('keep'), record('drop'), record('also-keep')];
+    const invalidated = new Set(['drop']);
+    const first = withoutInvalidatedRecords(records, invalidated);
+    const second = withoutInvalidatedRecords(records, invalidated);
+    assert.equal(first, second);
+    assert.deepEqual(first.map(item => item.recordId), ['keep', 'also-keep']);
+
+    const changedInvalidation = new Set(['drop', 'also-keep']);
+    const changed = withoutInvalidatedRecords(records, changedInvalidation);
+    assert.notEqual(changed, first);
+    assert.deepEqual(changed.map(item => item.recordId), ['keep']);
+});
