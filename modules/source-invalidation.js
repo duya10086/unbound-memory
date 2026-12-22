@@ -75,11 +75,11 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
             maxInto(unknownCutoffByScope, scope, cutoff);
         } else if (kind === 'swipe-deleted') {
             if (Number.isInteger(change.swipeId)) {
-                maxInto(deletedSwipeCutoffs, `${scope}\\u0000${index}\\u0000${change.swipeId}`, cutoff);
+                maxInto(deletedSwipeCutoffs, `${scope}\u0000${index}\u0000${change.swipeId}`, cutoff);
             }
         } else if (kind === 'swipe-selected') {
             if (Number.isInteger(change.activeSwipeId)) {
-                const key = `${scope}\\u0000${index}`;
+                const key = `${scope}\u0000${index}`;
                 let activeCutoffs = selectedSwipeCutoffs.get(key);
                 if (!activeCutoffs) selectedSwipeCutoffs.set(key, activeCutoffs = new Map());
                 maxInto(activeCutoffs, change.activeSwipeId, cutoff);
@@ -127,16 +127,17 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
             const scope = scopeFor(ref);
             if (scope == null) return false;
             const unknownCutoff = unknownCutoffByScope.get(scope) ?? unknownCutoffByScope.get('*');
-            if (unknownCutoff != null && recordSequence <= unknownCutoff) return true;
+            if (unknownCutoff != null && recordSequence <= unknownCutoff
+                && (Number.isInteger(ref.messageIndex) || Boolean(chatId && ref.chatId === chatId))) return true;
 
             if (Number.isInteger(ref.messageIndex)) {
                 if (hasRangeInvalidation(scope, ref.messageIndex, recordSequence)) return true;
-                const deletedKey = `${scope}\\u0000${ref.messageIndex}\\u0000${ref.swipeId}`;
-                const deletedCutoff = deletedSwipeCutoffs.get(deletedKey) ?? deletedSwipeCutoffs.get(`*\\u0000${ref.messageIndex}\\u0000${ref.swipeId}`);
+                const deletedKey = `${scope}\u0000${ref.messageIndex}\u0000${ref.swipeId}`;
+                const deletedCutoff = deletedSwipeCutoffs.get(deletedKey) ?? deletedSwipeCutoffs.get(`*\u0000${ref.messageIndex}\u0000${ref.swipeId}`);
                 if (Number.isInteger(ref.swipeId) && deletedCutoff != null && recordSequence <= deletedCutoff) return true;
 
-                const selectedKey = `${scope}\\u0000${ref.messageIndex}`;
-                const activeCutoffs = selectedSwipeCutoffs.get(selectedKey) ?? selectedSwipeCutoffs.get(`*\\u0000${ref.messageIndex}`);
+                const selectedKey = `${scope}\u0000${ref.messageIndex}`;
+                const activeCutoffs = selectedSwipeCutoffs.get(selectedKey) ?? selectedSwipeCutoffs.get(`*\u0000${ref.messageIndex}`);
                 if (Number.isInteger(ref.swipeId) && activeCutoffs) {
                     for (const [activeSwipeId, cutoff] of activeCutoffs) {
                         if (ref.swipeId !== activeSwipeId && recordSequence <= cutoff) return true;
