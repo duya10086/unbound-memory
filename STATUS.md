@@ -519,3 +519,10 @@ Deferred until the user can run the final host test:
 - Branch switching now goes through `switchActiveBranch`, ensuring branch revisions advance consistently. Tests cover revision increments, omitted delta projections and replay, and isolation of the shallow detached snapshot from later live database mutations.
 - Full stacked CI passed via temporary validation-only PR #103, workflow run `51128575890`: 249 tests passed, 0 failed; `npm run check` succeeded. PR #103 is closed and must not be merged.
 - These are algorithmic and allocation reductions; no live browser benchmark or SillyTavern runtime test has been run.
+
+## Snapshot replay transaction batching (2026-12-23)
+
+- Snapshot-chain reconstruction now reads the complete newest-to-base chain through one IndexedDB readonly transaction, queueing each parent read from the preceding request callback. This replaces up to one transaction per snapshot node with one transaction for the chain.
+- Ancestry checks reuse the same batched reader. The existing chain-depth cap, cycle detection, storage-key identity validation, replay validation, and fail-closed behavior remain in place.
+- Delta replay now clones branch and pending projections only when the delta actually carries a replacement; omitted projections inherit the prior node without repeated cloning.
+- Full stacked CI passed via temporary validation-only PR #106, workflow run `51129199679`: 249 tests passed, 0 failed; `npm run check` succeeded. PR #106 is closed and must not be merged.
