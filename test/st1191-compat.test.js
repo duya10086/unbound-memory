@@ -125,3 +125,8 @@ test('failed module toggles restore the previous runtime state', () => {
     assert.match(entry, /if \(wasStarted && !currentlyStarted\) \{\s*await moduleManager\.start\(moduleId, context\)/);
     assert.match(entry, /else if \(!wasStarted && currentlyStarted\) \{\s*await moduleManager\.stop\(moduleId, context\)/);
 });
+
+
+test('stale module toggle callbacks do not mutate settings after deactivation', () => {
+    assert.match(entry, /async function toggleModule\(moduleId, button\) \{\s*const generation = lifecycle\.capture\(\);\s*if \(!isCurrentLifecycle\(generation\)\) return;/);
+});
