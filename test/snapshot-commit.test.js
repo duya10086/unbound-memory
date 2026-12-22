@@ -147,3 +147,18 @@ test('base checkpoint materializes the full database before publishing its snaps
     });
     assert.deepEqual(order, ['materialized', 'snapshot+marker', 'metadata']);
 });
+
+test('failed delta snapshot transaction falls back to durable materialized database', async () => {
+    const order = [];
+    await assert.rejects(() => commitSnapshotWithRecovery({
+        snapshot: { snapshotId: 'snap-next' },
+        marker: { snapshotId: 'snap-next', lineage: {} },
+        materialize: false,
+        writeMaterialized: async () => order.push('materialized-fallback'),
+        writeSnapshotAndMarker: async () => { order.push('snapshot+marker'); throw new Error('quota'); },
+        commitMetadata: async () => order.push('metadata'),
+        clearMarker: async () => order.push('clear-marker'),
+        fallbackMaterializeOnFailure: true,
+    }), /quota/);
+    assert.deepEqual(order, ['snapshot+marker', 'materialized-fallback']);
+});
