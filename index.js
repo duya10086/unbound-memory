@@ -422,6 +422,10 @@ async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = nul
     if (!handle || !chatId || db?.chatId !== chatId) throw new Error('记忆保存被隔离校验拒绝');
     const { snapshotId, parentSnapshotId, parentSequence, forceBase } = commitInfo;
     const materialize = forceBase || !parentSnapshotId;
+    const branchRevision = sourceIndex?.branchRevision ?? 0;
+    const pendingRevision = sourceIndex?.pendingRevision ?? 0;
+    const includeBranches = branchRevision !== (commitInfo.parentBranchRevision ?? 0);
+    const includePending = pendingRevision !== (commitInfo.parentPendingRevision ?? 0);
     const snapshot = materialize
         ? makeBaseSnapshot(db, snapshotId, isoNow(), { databaseIsDetached: true })
         : makeDeltaSnapshot(db, {
@@ -429,6 +433,8 @@ async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = nul
             parentDepth: commitInfo.parentDepth ?? 0,
             createdAt: isoNow(),
             snapshotDataIsDetached: true,
+            includeBranches,
+            includePending,
         }, sourceIndex);
     const materializedSnapshotId = materialize
         ? snapshotId
@@ -441,6 +447,8 @@ async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = nul
         materializedSnapshotId,
         schemaVersion: db.schemaVersion,
         parentSession: db.parentSession ?? null,
+        branchRevision,
+        pendingRevision,
     });
 
     await commitSnapshotWithRecovery({
@@ -458,6 +466,8 @@ async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = nul
         sequence: db.sequence,
         depth: snapshot.depth ?? 0,
         materializedSnapshotId,
+        branchRevision,
+        pendingRevision,
     };
 }
 
