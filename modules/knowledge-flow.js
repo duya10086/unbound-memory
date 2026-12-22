@@ -11,14 +11,15 @@ function activeKnowledge(records, now) {
     const retracted = new Set(all.filter(record => record?.retracted && record.retracts).map(record => record.retracts));
     const latest = new Map();
     for (const record of all) {
-        if (!record || record.recordType !== 'knowledge' || record.retracted) continue;
+        if (!record || record.retracted) continue;
         const key = record.logicalId ?? record.recordId;
         if (!key) continue;
         const previous = latest.get(key);
         if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
     }
     return [...latest.values()].filter(record =>
-        !retracted.has(record.recordId)
+        record.recordType === 'knowledge'
+        && !retracted.has(record.recordId)
         && record.visibility === 'character_scoped'
         && !isExpired(record, now)
         && typeof record.subjectId === 'string'
