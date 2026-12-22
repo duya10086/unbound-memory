@@ -27,7 +27,9 @@ export function createPendingSnapshotCommit({
         throw new TypeError('materialized snapshot ID is invalid');
     }
     if (expectedParentSnapshotId === snapshot.snapshotId
-        || (snapshot.kind === 'delta' && !expectedParentSnapshotId)) {
+        || (snapshot.kind === 'delta' && (!expectedParentSnapshotId
+            || snapshot.parentSnapshotId !== expectedParentSnapshotId
+            || snapshot.parentSequence !== expectedParentSequence))) {
         throw new TypeError('pending snapshot parent relationship is invalid');
     }
     const database = snapshot.kind === 'base' ? snapshot.database : null;
