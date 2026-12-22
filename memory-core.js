@@ -283,6 +283,7 @@ export function applyOperations(db, chatId, operations, context = {}) {
                 if (!journalResult.duplicate) {
                     record.seq = journalResult.seq;
                     db.records[recordId] = record;
+                    appendToCachedBranchRecordView(db, branchId, record);
                     if (lifecycleView) {
                         lifecycleView.visibleIds.add(recordId);
                         lifecycleView.latestByLogicalId.set(record.logicalId ?? record.recordId, record);
@@ -309,12 +310,14 @@ export function applyOperations(db, chatId, operations, context = {}) {
                         stateIndexChanges.set(logicalId, null);
                     }
                     const tombstoneId = id('retract');
-                    db.records[tombstoneId] = {
+                    const tombstone = {
                         recordId: tombstoneId, logicalId: target.logicalId, recordType: target.recordType,
                         proposition: `撤销：${target.proposition}`, truthStatus: 'unknown', visibility: 'system_only',
                         confidence: 1, sourceRefs: target.sourceRefs ?? [], branchId, chatId,
                         retracts: target.recordId, seq: journalResult.seq, createdAt: now(), retracted: true,
                     };
+                    db.records[tombstoneId] = tombstone;
+                    appendToCachedBranchRecordView(db, branchId, tombstone);
                     view.retractedIds.add(target.recordId);
                     view.visibleIds.add(tombstoneId);
                 }
@@ -324,7 +327,11 @@ export function applyOperations(db, chatId, operations, context = {}) {
                 if (typeof archiveData.proposition !== 'string' || !archiveData.proposition.trim() || archiveData.proposition.length > 2000) throw new Error('archive proposition is required and must be <= 2000 characters');
                 const archive = { ...archiveData, recordId: id('archive'), logicalId: id('archive_logical'), recordType: 'archive', branchId, chatId, truthStatus: 'confirmed', visibility: 'author_only', confidence: 1, sourceRefs: context.source ? [{ chatId: context.source.chatId, messageIndex: context.source.messageIndex ?? null, swipeId: context.source.swipeId ?? null, contentHash: context.source.contentHash ?? null }] : [], createdAt: now() };
                 const journalResult = appendJournal(db, branchId, { op: 'append_archive', data: archive }, context.source ?? {}, operationIds);
-                if (!journalResult.duplicate) { archive.seq = journalResult.seq; db.records[archive.recordId] = archive; }
+                if (!journalResult.duplicate) {
+                    archive.seq = journalResult.seq;
+                    db.records[archive.recordId] = archive;
+                    appendToCachedBranchRecordView(db, branchId, archive);
+                }
                 results.push({ ok: true, ...journalResult, recordId: archive.recordId });
             } else {
                 throw new Error(`unsupported operation: ${op.op}`);
@@ -397,7 +404,11 @@ function getBranchRecordView(db, chatId, branchId) {
         const previous = latest.get(key);
         if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
     }
-    const view = { records, retracted, latestRecords: [...latest.values()] };
+    const latestRecords = [...latest.values()];
+    const latestIndexByLogicalId = new Map(
+        latestRecords.map((record, index) => [record.logicalId ?? record.recordId, index]),
+    );
+    const view = { records, retracted, latestRecords };
     // Keep only the most recently used branch view. Retaining one full record
     // array per historical branch would trade CPU savings for unbounded memory.
     branchRecordViewCache.set(db, {
@@ -405,9 +416,40 @@ function getBranchRecordView(db, chatId, branchId) {
         journal: db.journal,
         journalLength: db.journal.length,
         recordsObject: db.records,
+        latestIndexByLogicalId,
         view,
     });
     return view;
+}
+
+// Update a warm branch projection after a normal append-only record operation.
+// The cache is advanced only when it was exactly current before this journal
+// append and the write belongs to the cached branch. Any uncertainty leaves it
+// stale so the next read performs the authoritative full rebuild.
+function appendToCachedBranchRecordView(db, branchId, record) {
+    const cached = branchRecordViewCache.get(db);
+    if (!cached || cached.branchId !== branchId || cached.journal !== db.journal
+        || cached.journalLength !== db.journal.length - 1 || cached.recordsObject !== db.records
+        || record.branchId !== branchId) return false;
+
+    const view = cached.view;
+    view.records.push(record);
+    if (record.retracted) {
+        if (record.retracts) view.retracted.add(record.retracts);
+    } else {
+        const logicalId = record.logicalId ?? record.recordId;
+        if (logicalId) {
+            const index = cached.latestIndexByLogicalId.get(logicalId);
+            if (index == null) {
+                cached.latestIndexByLogicalId.set(logicalId, view.latestRecords.length);
+                view.latestRecords.push(record);
+            } else {
+                view.latestRecords[index] = record;
+            }
+        }
+    }
+    cached.journalLength = db.journal.length;
+    return true;
 }
 
 /**
