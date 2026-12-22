@@ -306,10 +306,9 @@ const branchRecordViewCache = new WeakMap();
 
 function getBranchRecordView(db, chatId, branchId) {
     assertSession(db, chatId);
-    const cachedByBranch = branchRecordViewCache.get(db);
-    const cached = cachedByBranch?.get(branchId);
-    if (cached?.journal === db.journal && cached.journalLength === db.journal.length
-        && cached.recordsObject === db.records) return cached.view;
+    const cached = branchRecordViewCache.get(db);
+    if (cached?.branchId === branchId && cached.journal === db.journal
+        && cached.journalLength === db.journal.length && cached.recordsObject === db.records) return cached.view;
 
     const path = branchPath(db, branchId);
     const journalSeqByRecord = new Map();
@@ -329,14 +328,15 @@ function getBranchRecordView(db, chatId, branchId) {
         if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(key, record);
     }
     const view = { records, retracted, latestRecords: [...latest.values()] };
-    const next = cachedByBranch ?? new Map();
-    next.set(branchId, {
+    // Keep only the most recently used branch view. Retaining one full record
+    // array per historical branch would trade CPU savings for unbounded memory.
+    branchRecordViewCache.set(db, {
+        branchId,
         journal: db.journal,
         journalLength: db.journal.length,
         recordsObject: db.records,
         view,
     });
-    if (!cachedByBranch) branchRecordViewCache.set(db, next);
     return view;
 }
 
