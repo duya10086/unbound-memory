@@ -486,10 +486,16 @@ export function rebuildStateIndex(db, chatId, branchId = db.activeBranchId) {
     return clone(db.stateIndex);
 }
 
-export function getLiveState(db, chatId, branchId = db.activeBranchId) {
+export function getLiveStateView(db, chatId, branchId = db.activeBranchId) {
     assertSession(db, chatId);
     if (db.stateIndexBranchId !== branchId) rebuildStateIndex(db, chatId, branchId);
-    return Object.values(db.stateIndex ?? {}).map(clone);
+    // Internal read-only view for prompt construction. Public callers should use
+    // getLiveState(), which returns defensive copies.
+    return Object.values(db.stateIndex ?? {});
+}
+
+export function getLiveState(db, chatId, branchId = db.activeBranchId) {
+    return getLiveStateView(db, chatId, branchId).map(clone);
 }
 
 export function forkBranch(db, chatId, newBranchId, label = '剧情分支') {
