@@ -1,0 +1,1 @@
+Temporary CI trigger for first-message chat-scope guards and retrieval token-frequency cache. Do not merge.
