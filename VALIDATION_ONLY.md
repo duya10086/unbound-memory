@@ -1,0 +1,1 @@
+Temporary CI trigger for revision-aware delta projections and shallow detached snapshots. Do not merge.
