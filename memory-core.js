@@ -302,14 +302,14 @@ export function applyOperations(db, chatId, operations, context = {}) {
                 if (view.retractedIds.has(target.recordId)) {
                     throw new Error('record is already retracted in the active branch lineage');
                 }
-                const journalResult = appendJournal(db, branchId, op, context.source ?? {}, operationIds);
+                const tombstoneId = id('retract');
+                const journalResult = appendJournal(db, branchId, { ...op, tombstoneRecordId: tombstoneId }, context.source ?? {}, operationIds);
                 if (!journalResult.duplicate) {
                     const logicalId = target.logicalId ?? target.recordId;
                     const latest = view.latestByLogicalId.get(logicalId);
                     if (target.recordType === 'state' && latest?.recordId === target.recordId) {
                         stateIndexChanges.set(logicalId, null);
                     }
-                    const tombstoneId = id('retract');
                     const tombstone = {
                         recordId: tombstoneId, logicalId: target.logicalId, recordType: target.recordType,
                         proposition: `撤销：${target.proposition}`, truthStatus: 'unknown', visibility: 'system_only',
