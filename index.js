@@ -6,7 +6,7 @@ import { searchChatMessages } from './modules/history-search.js';
 import { assertChatScope } from './core/session-guard.js';
 import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentMessageSnapshot, matchesCurrentSource, withoutInvalidatedRecords } from './modules/source-invalidation.js';
 import { buildProjectionContextRecords, createProjectionContextIndex } from './modules/projection-context.js';
-import { getFailedOrphanOperations, prepareOrphanOperations } from './modules/orphan-recovery.js';
+import { createOrphanKey, getFailedOrphanOperations, prepareOrphanOperations } from './modules/orphan-recovery.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -365,7 +365,16 @@ async function saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, con
         const store = getGlobalStore();
         if (!store) return;
         const chatKey = (await sha256(chatId))?.slice(0, 24) ?? 'unknown';
-        const key = `orphan-${chatKey}-${messageIndex}-${crypto.randomUUID()}`;
+        const payloadHash = await sha256(JSON.stringify({
+            ops: parsed.ops,
+            blocks: (parsed.blocks ?? []).map(block => ({ ok: block.ok, error: block.error, raw: block.raw })),
+        })) ?? crypto.randomUUID();
+        const key = createOrphanKey({
+            chatKey,
+            messageIndex: Number.isInteger(messageIndex) && messageIndex >= 0 ? messageIndex : 0,
+            swipeId: Number.isInteger(swipeId) && swipeId >= 0 ? swipeId : 0,
+            payloadHash,
+        });
         await store.setJson({
             namespace: STORE_NS,
             key,
