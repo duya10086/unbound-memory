@@ -1,1 +1,1 @@
-Temporary CI trigger for final pending-view and incremental state-index regression validation. Do not merge this file.
+Temporary CI trigger for corrected pending-view and incremental state-index regression suite. Do not merge this file.
