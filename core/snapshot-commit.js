@@ -4,6 +4,7 @@ export function createPendingSnapshotCommit({
     chatId,
     snapshot,
     expectedParentSnapshotId = null,
+    expectedParentSequence = 0,
     materializedSnapshotId = null,
     schemaVersion = null,
     parentSession = null,
@@ -18,6 +19,9 @@ export function createPendingSnapshotCommit({
     }
     if (expectedParentSnapshotId != null && !isNonEmptyString(expectedParentSnapshotId)) {
         throw new TypeError('pending snapshot parent ID is invalid');
+    }
+    if (!Number.isSafeInteger(expectedParentSequence) || expectedParentSequence < 0) {
+        throw new TypeError('pending snapshot parent sequence is invalid');
     }
     if (materializedSnapshotId != null && !isNonEmptyString(materializedSnapshotId)) {
         throw new TypeError('materialized snapshot ID is invalid');
@@ -42,6 +46,7 @@ export function createPendingSnapshotCommit({
         chatId,
         snapshotId: snapshot.snapshotId,
         expectedParentSnapshotId,
+        expectedParentSequence,
         snapshotKind: snapshot.kind,
         sequence: snapshot.sequence,
         createdAt: snapshot.createdAt ?? new Date().toISOString(),
@@ -56,6 +61,7 @@ export function resolvePendingSnapshotCommit(marker, lineage, chatId) {
         || !['base', 'delta'].includes(marker.snapshotKind)
         || (marker.snapshotKind === 'delta' && !isNonEmptyString(marker.expectedParentSnapshotId))
         || marker.expectedParentSnapshotId === marker.snapshotId
+        || !Number.isSafeInteger(marker.expectedParentSequence) || marker.expectedParentSequence < 0
         || !marker.lineage || marker.lineage.ownerChatId !== chatId
         || marker.lineage.snapshotId !== marker.snapshotId
         || marker.lineage.snapshotSequence !== marker.sequence
@@ -153,7 +159,10 @@ export async function recoverPendingSnapshotCommit({
     if (!snapshot || snapshot.snapshotId !== marker.snapshotId
         || snapshot.chatId !== chatId || snapshot.sequence !== marker.sequence
         || snapshot.kind !== marker.snapshotKind
-        || snapshot.depth !== marker.lineage.snapshotDepth) {
+        || snapshot.depth !== marker.lineage.snapshotDepth
+        || (marker.snapshotKind === 'delta'
+            && (snapshot.parentSnapshotId !== marker.expectedParentSnapshotId
+                || snapshot.parentSequence !== marker.expectedParentSequence))) {
         throw new Error('待恢复快照缺失或会话/序列校验失败；已保留恢复标记。');
     }
     const restored = await reconstructSnapshot(marker.snapshotId);
