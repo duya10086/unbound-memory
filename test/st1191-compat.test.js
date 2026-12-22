@@ -93,3 +93,9 @@ test('registered modules expose persisted independent enable and disable control
     const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
     assert.match(css, /\.ubt-module-toggle/);
 });
+
+
+test('re-enabling the memory module reloads the currently active chat', () => {
+    assert.match(entry, /moduleId === 'memory-engine' && nextEnabled\) await loadCurrentChat\(true\)/);
+    assert.match(entry, /settings\.modules\?\.\['memory-engine'\] !== false/);
+});
