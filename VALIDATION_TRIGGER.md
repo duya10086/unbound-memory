@@ -1,0 +1,1 @@
+Trigger the main-targeted pull-request workflow for detached base snapshot clone validation. Temporary validation artifact; do not merge.
