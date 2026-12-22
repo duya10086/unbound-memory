@@ -497,3 +497,34 @@ test('import validation handles deep branch ancestry with an iterative linear wa
     db.activeBranchId = parentId;
     assert.equal(validateDatabaseForImport(db), true);
 });
+
+
+test('delta snapshots clone metadata subtrees by default and reuse detached save snapshots', () => {
+    const db = createDatabase('delta-snapshot-ownership');
+    db.parentSession = { chatId: 'parent-chat', label: 'source' };
+    db.pending.push({ pendingId: 'pending-a', reason: 'needs review', detail: { source: 'message' } });
+    const base = makeBaseSnapshot(db, 'delta-owner-base');
+    appendTurn(db, db.chatId, { role: 'user', content: 'next turn' });
+
+    const owned = makeDeltaSnapshot(db, {
+        snapshotId: 'delta-owned',
+        parentSnapshotId: base.snapshotId,
+        parentSequence: base.sequence,
+    });
+    assert.notEqual(owned.branches, db.branches);
+    assert.notEqual(owned.pending, db.pending);
+    assert.notEqual(owned.parentSession, db.parentSession);
+    db.pending[0].detail.source = 'mutated';
+    assert.equal(owned.pending[0].detail.source, 'message');
+
+    const detached = structuredClone(db);
+    const reused = makeDeltaSnapshot(detached, {
+        snapshotId: 'delta-detached',
+        parentSnapshotId: base.snapshotId,
+        parentSequence: base.sequence,
+        snapshotDataIsDetached: true,
+    });
+    assert.equal(reused.branches, detached.branches);
+    assert.equal(reused.pending, detached.pending);
+    assert.equal(reused.parentSession, detached.parentSession);
+});
