@@ -1,3 +1,5 @@
+import { createProvenanceIndex } from './provenance.js';
+
 /**
  * Build a reusable lookup for one branch-visible record revision.
  * The caller can cache this index until the memory journal changes.
