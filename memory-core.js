@@ -406,13 +406,19 @@ function getBranchRecordView(db, chatId, branchId) {
 
     const path = branchPath(db, branchId);
     const pathIndex = indexBranchPath(path);
-    const journalSeqByRecord = new Map();
-    for (const entry of db.journal) {
-        const recordId = entry.operation?.data?.recordId;
-        if (recordId && !journalSeqByRecord.has(recordId)) journalSeqByRecord.set(recordId, entry.seq);
-    }
-    const records = Object.values(db.records)
-        .filter(record => visibleAtBranchPath(db, record, path, journalSeqByRecord, pathIndex));
+    let journalSeqByRecord = null;
+    const records = Object.values(db.records).filter(record => {
+        // Modern records carry their own sequence. Only legacy records need the
+        // journal fallback map; avoid scanning the entire journal on normal reads.
+        if (!Number.isSafeInteger(record.seq) && !journalSeqByRecord) {
+            journalSeqByRecord = new Map();
+            for (const entry of db.journal) {
+                const recordId = entry.operation?.data?.recordId;
+                if (recordId && !journalSeqByRecord.has(recordId)) journalSeqByRecord.set(recordId, entry.seq);
+            }
+        }
+        return visibleAtBranchPath(db, record, path, journalSeqByRecord, pathIndex);
+    });
     const retracted = new Set(records.filter(record => record.retracted && record.retracts).map(record => record.retracts));
     const latest = new Map();
     for (const record of records) {
