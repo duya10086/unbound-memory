@@ -93,3 +93,39 @@ test('branch-visible dependency scan excludes records created only on sibling br
     const childRecords = getBranchVisibleRecords(db, 'chat-a', 'child-a');
     assert.equal(childRecords.length, 2);
 });
+
+test('deleting one swipe invalidates only records from that message branch', () => {
+    const records = [
+        record('deleted-swipe', [{ chatId: 'chat-a', messageIndex: 7, swipeId: 1 }]),
+        record('active-swipe', [{ chatId: 'chat-a', messageIndex: 7, swipeId: 2 }]),
+        record('later-message', [{ chatId: 'chat-a', messageIndex: 8, swipeId: 0 }]),
+        record('dependent', [{ recordId: 'deleted-swipe' }]),
+    ];
+    const invalidated = collectInvalidatedRecordIds(records, [
+        { status: 'needs_review', invalidatesSources: true, sourceChangeKind: 'swipe-deleted', messageIndex: 7, swipeId: 1 },
+    ], { chatId: 'chat-a' });
+    assert.deepEqual([...invalidated].sort(), ['deleted-swipe', 'dependent']);
+});
+
+test('selecting another swipe preserves active-branch memories only', () => {
+    const records = [
+        record('old-swipe', [{ chatId: 'chat-a', messageIndex: 7, swipeId: 0 }]),
+        record('new-swipe', [{ chatId: 'chat-a', messageIndex: 7, swipeId: 1 }]),
+        record('later-message', [{ chatId: 'chat-a', messageIndex: 8, swipeId: 0 }]),
+    ];
+    const invalidated = collectInvalidatedRecordIds(records, [
+        { status: 'needs_review', invalidatesSources: true, sourceChangeKind: 'swipe-selected', messageIndex: 7, activeSwipeId: 1 },
+    ], { chatId: 'chat-a' });
+    assert.deepEqual([...invalidated], ['old-swipe']);
+});
+
+test('legacy MESSAGE_DELETED pending records do not mistake chat length for deleted index', () => {
+    const records = [
+        record('early', [{ chatId: 'chat-a', messageIndex: 1 }]),
+        record('late', [{ chatId: 'chat-a', messageIndex: 9 }]),
+    ];
+    const invalidated = collectInvalidatedRecordIds(records, [
+        { status: 'needs_review', reason: '聊天记录发生message_deleted变化，相关记忆需要重新核对', messageIndex: 10, detail: { eventArgsShape: ['number'] } },
+    ], { chatId: 'chat-a' });
+    assert.deepEqual([...invalidated].sort(), ['early', 'late']);
+});
