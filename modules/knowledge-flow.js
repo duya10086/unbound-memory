@@ -65,6 +65,7 @@ export function projectKnowledgeTransfers(records, options = {}) {
                 sourceSuperseded: !sourceRetracted && latestSource.recordId !== source.recordId,
                 sourceLatestRecordId: latestSource.recordId,
                 sourceLatestRecordType: latestSource.recordType,
+                sourceLatestRetracted: retractedIds.has(latestSource.recordId),
                 recipientRecordId: recipient.recordId,
                 fromCharacterId,
                 toCharacterId: recipient.subjectId,
