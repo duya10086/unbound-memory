@@ -508,45 +508,56 @@ async function onPromptReady(eventData) {
     updatePanel();
 }
 
-function eventIndex(args) {
-    for (const value of args ?? []) {
-        if (Number.isInteger(value)) return value;
-        if (!value || typeof value !== 'object') continue;
-        for (const key of ['messageIndex', 'messageId', 'message_id', 'index']) {
-            if (Number.isInteger(value[key])) return value[key];
-        }
-    }
-    return null;
-}
-
-function eventSwipeId(args) {
-    for (const value of args ?? []) {
-        if (!value || typeof value !== 'object') continue;
-        for (const key of ['swipeId', 'swipe_id']) {
-            if (Number.isInteger(value[key])) return value[key];
-        }
-    }
-    return null;
-}
-
-async function onSourceChanged(...args) {
+async function onSourceChanged(type, messageIndex = null, swipeId = null, metadata = {}) {
     try {
         const chatIdAtStart = activeChatId;
-        const index = eventIndex(args);
-        const swipeId = eventSwipeId(args);
-        const type = args.find(value => typeof value === 'string') ?? 'message_changed';
         await loadCurrentChat();
         if (!activeDb || (chatIdAtStart && activeChatId !== chatIdAtStart)) return;
         addPending(
             `聊天记录发生${type}变化，相关记忆及其依赖记录需要重新核对`,
-            index,
-            swipeId,
-            { eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) },
-            { invalidatesSources: true },
+            Number.isInteger(messageIndex) ? messageIndex : null,
+            Number.isInteger(swipeId) ? swipeId : null,
+            { eventType: type },
+            {
+                invalidatesSources: true,
+                sourceChangeKind: metadata.sourceChangeKind ?? 'message-range',
+                activeSwipeId: Number.isInteger(metadata.activeSwipeId) ? metadata.activeSwipeId : null,
+            },
         );
     } catch (error) {
         setStatus(`处理聊天记录变更失败：${error.message}`, false);
     }
+}
+
+function onMessageEdited(messageIndex) {
+    return onSourceChanged('message_edited', messageIndex, null, { sourceChangeKind: 'message-range' });
+}
+
+function onMessageDeleted() {
+    // SillyTavern 1.19.1 emits chat.length after deletion, not the deleted
+    // message ID. Do not misinterpret the new length as a source index.
+    return onSourceChanged('message_deleted', null, null, { sourceChangeKind: 'unknown-delete' });
+}
+
+function onMessageSwiped(messageIndex) {
+    const message = Number.isInteger(messageIndex) ? ctx?.chat?.[messageIndex] : null;
+    const activeSwipeId = Number.isInteger(message?.swipe_id) ? message.swipe_id : null;
+    return onSourceChanged('message_swiped', messageIndex, null, {
+        sourceChangeKind: 'swipe-selected',
+        activeSwipeId,
+    });
+}
+
+function onSwipeDeleted(payload) {
+    if (!payload || typeof payload !== 'object') {
+        return onSourceChanged('message_swipe_deleted', null, null, { sourceChangeKind: 'unknown-delete' });
+    }
+    return onSourceChanged(
+        'message_swipe_deleted',
+        Number.isInteger(payload.messageId) ? payload.messageId : null,
+        Number.isInteger(payload.swipeId) ? payload.swipeId : null,
+        { sourceChangeKind: 'swipe-deleted' },
+    );
 }
 
 function bindEvent(name, handler) {
@@ -1063,11 +1074,12 @@ function bindEvents() {
         try { await onPromptReady(eventData); }
         catch (error) { setStatus(`记忆注入失败：${error.message}`, false); }
     });
-    bindEvent('MESSAGE_EDITED', onSourceChanged);
-    bindEvent('MESSAGE_UPDATED', onSourceChanged);
-    bindEvent('MESSAGE_DELETED', onSourceChanged);
-    bindEvent('MESSAGE_SWIPED', onSourceChanged);
-    bindEvent('MESSAGE_SWIPE_DELETED', onSourceChanged);
+    bindEvent('MESSAGE_EDITED', onMessageEdited);
+    // MESSAGE_UPDATED also fires when the user cancels editing; MESSAGE_EDITED
+    // is the precise event for committed message edits in ST 1.19.1.
+    bindEvent('MESSAGE_DELETED', onMessageDeleted);
+    bindEvent('MESSAGE_SWIPED', onMessageSwiped);
+    bindEvent('MESSAGE_SWIPE_DELETED', onSwipeDeleted);
 }
 
 export async function activate() {
