@@ -390,3 +390,50 @@ test('import validation rejects duplicate pending IDs but preserves legacy pendi
     legacy.pending.push({ reason: 'legacy review item', status: 'needs_review' });
     assert.equal(validateDatabaseForImport(legacy), true);
 });
+
+
+test('snapshot replay rejects base ledger and journal entries beyond the base sequence', () => {
+    const db = createDatabase('base-sequence-bound');
+    appendTurn(db, db.chatId, { role: 'user', content: 'valid turn' });
+    const base = makeBaseSnapshot(db, 'base-bound');
+    base.database.ledger[0].seq = base.sequence + 1;
+    assert.throws(() => replaySnapshotChain([base]), /outside its sequence range/);
+});
+
+test('snapshot replay validates base record ownership and branch identity', () => {
+    const db = createDatabase('base-record-identity');
+    addRecord(db, db.chatId, 'valid record');
+    const base = makeBaseSnapshot(db, 'base-record');
+    const record = Object.values(base.database.records)[0];
+    record.branchId = 'missing-branch';
+    assert.throws(() => replaySnapshotChain([base]), /身份或序列不匹配/);
+});
+
+test('snapshot replay rejects duplicate record IDs inside one delta', () => {
+    const db = createDatabase('delta-record-duplicates');
+    addRecord(db, db.chatId, 'base record');
+    const base = makeBaseSnapshot(db, 'base-duplicate-records');
+    addRecord(db, db.chatId, 'new record');
+    const delta = makeDeltaSnapshot(db, {
+        snapshotId: 'delta-duplicate-records',
+        parentSnapshotId: base.snapshotId,
+        parentSequence: base.sequence,
+        parentDepth: 0,
+    });
+    delta.recordsUpsert.push(structuredClone(delta.recordsUpsert[0]));
+    assert.throws(() => replaySnapshotChain([delta, base]), /duplicate record IDs/);
+});
+
+test('snapshot replay rejects malformed delta append containers before applying them', () => {
+    const db = createDatabase('delta-invalid-containers');
+    const base = makeBaseSnapshot(db, 'base-invalid-containers');
+    appendTurn(db, db.chatId, { role: 'user', content: 'next' });
+    const delta = makeDeltaSnapshot(db, {
+        snapshotId: 'delta-invalid-containers',
+        parentSnapshotId: base.snapshotId,
+        parentSequence: base.sequence,
+        parentDepth: 0,
+    });
+    delta.ledgerAppend = {};
+    assert.throws(() => replaySnapshotChain([delta, base]), /append structures are invalid/);
+});
