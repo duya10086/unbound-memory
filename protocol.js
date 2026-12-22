@@ -1,3 +1,4 @@
+import { createProvenanceIndex } from './modules/provenance.js';
 import { projectCharacterStates } from './modules/character-state.js';
 import { projectCharacterGoals, projectCharacterKnowledge, projectCharacterRelations } from './modules/character-context.js';
 import { projectKnowledgeTransfers } from './modules/knowledge-flow.js';
@@ -47,14 +48,18 @@ function provenanceNote(item) {
 
 export function buildMemoryInjection(records, pending = [], options = {}) {
     const maxChars = options.maxChars ?? 6500;
+    const provenanceIndex = options.provenanceIndex ?? createProvenanceIndex(records);
+    const projectionOptions = { now: options.now, provenanceIndex };
     const projectedStates = options.liveState?.length
         ? projectCharacterStates(options.liveState, { now: options.now })
         : [];
-    const relations = projectCharacterRelations(records, { now: options.now });
-    const knowledgeByCharacter = projectCharacterKnowledge(records, { now: options.now });
-    const goalsByCharacter = projectCharacterGoals(records, { now: options.now });
-    const worldEvents = projectWorldEvents(records, { now: options.now });
-    const narrativePressures = projectNarrativePressures(records, { now: options.now });
+    const relations = projectCharacterRelations(records, projectionOptions);
+    const knowledgeByCharacter = projectCharacterKnowledge(records, projectionOptions);
+    const goalsByCharacter = projectCharacterGoals(records, projectionOptions);
+    const worldEvents = projectWorldEvents(records, projectionOptions);
+    const narrativePressures = projectNarrativePressures(records, {
+        ...projectionOptions, goalsByCharacter, worldEvents,
+    });
     const specializedKeys = new Set();
     for (const relation of relations) specializedKeys.add(`relation:${relation.logicalId}`);
     for (const character of knowledgeByCharacter) {
@@ -180,7 +185,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
             if (knowledgeCount >= 24) break;
         }
     }
-    const transfers = projectKnowledgeTransfers(records, { now: options.now });
+    const transfers = projectKnowledgeTransfers(records, projectionOptions);
     if (transfers.length) {
         appendLines('', '【已记录的信息传播路径】', '这里只显示有明确来源记录的传播链。普通消息来源、同场出现或作者推测不构成传播证据。来源与接收者的真假判断可以不同；不要自动纠正人物的错误认知。');
         for (const transfer of transfers.slice(0, 16)) {
