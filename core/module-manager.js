@@ -35,17 +35,14 @@ export function createModuleManager({ onError = console.error } = {}) {
         const pendingStart = starting.get(id);
         if (pendingStart) return pendingStart;
 
-        const task = (async () => {
-            try {
-                await module.start(context);
-                started.add(id);
-            } catch (error) {
+        const task = Promise.resolve()
+            .then(() => module.start(context))
+            .then(() => { started.add(id); })
+            .catch(error => {
                 onError(`[Unbound Toolbox] module "${id}" failed to start`, error);
                 throw error;
-            } finally {
-                starting.delete(id);
-            }
-        })();
+            })
+            .finally(() => starting.delete(id));
         starting.set(id, task);
         return task;
     }
@@ -62,17 +59,16 @@ export function createModuleManager({ onError = console.error } = {}) {
         if (pendingStop) return pendingStop;
         if (!started.has(id)) return;
 
-        const task = (async () => {
-            try {
-                await module.stop(context);
-            } catch (error) {
+        const task = Promise.resolve()
+            .then(() => module.stop(context))
+            .catch(error => {
                 onError(`[Unbound Toolbox] module "${id}" failed to stop`, error);
                 throw error;
-            } finally {
+            })
+            .finally(() => {
                 started.delete(id);
                 stopping.delete(id);
-            }
-        })();
+            });
         stopping.set(id, task);
         return task;
     }
