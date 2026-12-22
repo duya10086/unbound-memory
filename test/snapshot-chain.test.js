@@ -478,3 +478,22 @@ test('snapshot replay rejects a record ID reused by a later delta node', () => {
     delta.recordsUpsert[0].recordId = originalId;
     assert.throws(() => replaySnapshotChain([delta, base]), /duplicate record IDs/);
 });
+
+
+test('import validation handles deep branch ancestry with an iterative linear walk', () => {
+    const db = createDatabase('deep-branch-import-validation');
+    let parentId = 'main';
+    for (let index = 1; index <= 1500; index++) {
+        const branchId = `deep-import-${index}`;
+        db.branches[branchId] = {
+            id: branchId,
+            parentId,
+            forkSequence: 0,
+            createdAt: '2026-12-23T00:00:00.000Z',
+            label: branchId,
+        };
+        parentId = branchId;
+    }
+    db.activeBranchId = parentId;
+    assert.equal(validateDatabaseForImport(db), true);
+});
