@@ -1634,6 +1634,7 @@ moduleManager.register({
 });
 
 async function toggleModule(moduleId, button) {
+    const generation = lifecycle.capture();
     const wasStarted = moduleManager.list().find(module => module.id === moduleId)?.started === true;
     const nextEnabled = !wasStarted;
     const context = { root: document.getElementById('ubm-extension-root') };
@@ -1642,16 +1643,28 @@ async function toggleModule(moduleId, button) {
     settings.modules[moduleId] = nextEnabled;
     try {
         await saveSettings();
-        if (!nextEnabled && moduleId === 'memory-engine') await saveCoordinator.flush();
-        if (nextEnabled) await moduleManager.start(moduleId, context);
-        else await moduleManager.stop(moduleId, context);
-        if (moduleId === 'memory-engine' && nextEnabled) await loadCurrentChat(true);
+        if (!isCurrentLifecycle(generation)) return;
+        if (nextEnabled) {
+            await moduleManager.start(moduleId, context);
+            if (!isCurrentLifecycle(generation)) {
+                if (moduleManager.list().find(module => module.id === moduleId)?.started) {
+                    try { await moduleManager.stop(moduleId, context); } catch {}
+                }
+                return;
+            }
+        } else {
+            await moduleManager.stop(moduleId, context);
+            if (moduleId === 'memory-engine') await saveCoordinator.flush();
+        }
+        if (moduleId === 'memory-engine' && nextEnabled) await loadCurrentChat(true, generation);
+        if (!isCurrentLifecycle(generation)) return;
         refreshModuleTiles();
         if (moduleId === 'memory-engine') {
             lastStatus = nextEnabled ? '记忆引擎已启用' : '记忆引擎已停用；自动记录与注入已停止';
             if (!panel.hidden) setStatus(lastStatus);
         }
     } catch (error) {
+        if (!isCurrentLifecycle(generation)) return;
         if (nextEnabled && moduleManager.list().find(module => module.id === moduleId)?.started) {
             try { await moduleManager.stop(moduleId, context); } catch {}
         }
@@ -1665,15 +1678,22 @@ async function toggleModule(moduleId, button) {
     }
 }
 
-async function startEnabledModules(root) {
+async function startEnabledModules(root, generation) {
     const results = [];
     for (const module of moduleManager.list()) {
+        if (!isCurrentLifecycle(generation)) return results;
         if (settings.modules?.[module.id] === false) {
             results.push({ id: module.id, ok: true, skipped: true });
             continue;
         }
         try {
             await moduleManager.start(module.id, { root });
+            if (!isCurrentLifecycle(generation)) {
+                if (moduleManager.list().find(item => item.id === module.id)?.started) {
+                    try { await moduleManager.stop(module.id, { root }); } catch {}
+                }
+                return results;
+            }
             results.push({ id: module.id, ok: true });
         } catch (error) {
             results.push({ id: module.id, ok: false, error });
