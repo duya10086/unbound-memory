@@ -4,7 +4,7 @@ import { assertSnapshotStorageIdentity, makeBaseSnapshot, makeDeltaSnapshot, rep
 import { mountLibraryCenter } from './modules/library-center.js';
 import { searchChatMessages } from './modules/history-search.js';
 import { assertChatScope } from './core/session-guard.js';
-import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentSource, withoutInvalidatedRecords } from './modules/source-invalidation.js';
+import { collectInvalidatedRecordIds, hasSourceInvalidations, isSourceInvalidation, matchesCurrentMessageSnapshot, matchesCurrentSource, withoutInvalidatedRecords } from './modules/source-invalidation.js';
 import { buildProjectionContextRecords, createProjectionContextIndex } from './modules/projection-context.js';
 
 const EXT_ID = 'unbound-memory';
@@ -412,8 +412,26 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
     let db;
     try {
         db = await loadCurrentChat();
-        if (chatIdAtStart && activeChatId !== chatIdAtStart) {
-            await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, 'chat changed while handling assistant response', hash, chatIdAtStart);
+        const currentMessage = ctx.chat?.[messageIndex];
+        const currentSwipeId = Number.isInteger(currentMessage?.swipe_id) ? currentMessage.swipe_id : 0;
+        const currentCleanText = currentMessage
+            ? parseMemoryBlocks(String(currentMessage.mes ?? '')).clean
+            : null;
+        if (!matchesCurrentMessageSnapshot({
+            expectedChatId: chatIdAtStart,
+            actualChatId: activeChatId,
+            expectedMessage: message,
+            actualMessage: currentMessage,
+            expectedSwipeId: swipeId,
+            actualSwipeId: currentSwipeId,
+            expectedCleanText: parsed.clean,
+            actualCleanText: currentCleanText,
+        })) {
+            await saveOrphanedMemoryBlock(
+                messageIndex, swipeId, parsed,
+                'assistant message, swipe, or chat changed while memory storage was loading',
+                hash, chatIdAtStart,
+            );
             return;
         }
     } catch (error) {
