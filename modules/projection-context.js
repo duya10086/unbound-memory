@@ -89,3 +89,21 @@ export function getCachedProjectionProvenanceIndex(branchProjectionIndex, invali
     byInvalidation.set(invalidated, index);
     return index;
 }
+
+
+const invalidatedRecordFilterCache = new WeakMap();
+
+export function filterInvalidatedRecords(records, invalidatedRecordIds) {
+    if (!Array.isArray(records)) return [];
+    if (!(invalidatedRecordIds instanceof Set) || invalidatedRecordIds.size === 0) return records;
+    let byInvalidation = invalidatedRecordFilterCache.get(records);
+    if (!byInvalidation) {
+        byInvalidation = new WeakMap();
+        invalidatedRecordFilterCache.set(records, byInvalidation);
+    }
+    const cached = byInvalidation.get(invalidatedRecordIds);
+    if (cached) return cached;
+    const filtered = records.filter(record => !invalidatedRecordIds.has(record.recordId));
+    byInvalidation.set(invalidatedRecordIds, filtered);
+    return filtered;
+}
