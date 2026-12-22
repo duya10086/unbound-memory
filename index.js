@@ -534,10 +534,11 @@ function getInvalidatedRecordsForBranch(db, chatId, branchId, branchPending, bra
     // branch, journal/record identity, and marker signature.
     const markerSignature = sourceMarkers.map(item => [
         item.pendingId ?? '', item.createdAt ?? '', item.reason ?? '',
+        item.invalidatesSources === true ? '1' : '0',
         item.invalidationSequence ?? '', item.branchId ?? '',
         item.messageIndex ?? '', item.swipeId ?? '', item.activeSwipeId ?? '',
         item.sourceChangeKind ?? '',
-        Array.isArray(item.detail?.eventArgsShape) ? item.detail.eventArgsShape.join(',') : '',
+        Array.isArray(item.detail?.eventArgsShape) ? `array:${item.detail.eventArgsShape.join(',')}` : 'no-array',
     ].join(':')).join('|');
     const cached = sourceInvalidationCache.get(db);
     if (cached?.branchId === branchId && cached.journal === db.journal
