@@ -259,7 +259,7 @@ async function persistDatabase(handle, chatId, db, commitInfo, sourceIndex = nul
     const { snapshotId, parentSnapshotId, parentSequence, forceBase } = commitInfo;
     const snapshot = forceBase || !parentSnapshotId
         ? makeBaseSnapshot(db, snapshotId, isoNow(), { databaseIsDetached: true })
-        : makeDeltaSnapshot(db, { snapshotId, parentSnapshotId, parentSequence, parentDepth: commitInfo.parentDepth ?? 0, createdAt: isoNow() }, sourceIndex);
+        : makeDeltaSnapshot(db, { snapshotId, parentSnapshotId, parentSequence, parentDepth: commitInfo.parentDepth ?? 0, createdAt: isoNow(), snapshotDataIsDetached: true }, sourceIndex);
     await globalStore.setJson({ namespace: STORE_NS, key: snapshotId, value: snapshot });
     await handle.metadata.setExtension({
         namespace: EXT_ID,
