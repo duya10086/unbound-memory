@@ -313,7 +313,7 @@ test('branch record view cache incrementally tracks supersession, retraction, an
     const archive = applyOperations(db, db.chatId, [{ op: 'append_archive', data: { proposition: '归档片段' } }]);
     assert.equal(archive[0].ok, true);
     assert.equal(getBranchVisibleRecords(db, db.chatId).length, 4);
-    assert.equal(enumerations, 1, 'the first lifecycle operation may build its validation view once; subsequent cache reads should not rescan');
+    assert.equal(enumerations, 0, 'a warm branch cache should cover the full lifecycle batch without enumerating all records');
 });
 
 test('branch record cache does not advance for writes on a different branch', () => {
