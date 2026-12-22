@@ -522,6 +522,7 @@ async function onSourceChanged(type, messageIndex = null, swipeId = null, metada
                 invalidatesSources: true,
                 sourceChangeKind: metadata.sourceChangeKind ?? 'message-range',
                 activeSwipeId: Number.isInteger(metadata.activeSwipeId) ? metadata.activeSwipeId : null,
+                invalidationSequence: activeDb.sequence ?? 0,
             },
         );
     } catch (error) {
@@ -851,8 +852,8 @@ function renderPending() {
         if (sourceInvalidation) {
             addText(card, 'div',
                 item.status === 'resolved'
-                    ? '待办已处理；受影响的旧记忆仍保持隔离。'
-                    : '处理待办不会恢复旧记忆。请依据当前聊天内容重新建立有效记录。',
+                    ? '待办已处理；变更前的旧记忆仍保持隔离，变更后新建的有效记录不受影响。'
+                    : '处理待办不会恢复旧记忆。变更后基于当前聊天内容新建的记录可正常使用，但引用旧记录的仍会被隔离。',
                 'ubm-note');
         }
         if (item.status !== 'resolved') {
