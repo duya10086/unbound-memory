@@ -1,9 +1,10 @@
-import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, rebuildStateIndex } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, getBranchVisibleRecords, rebuildStateIndex } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
 import { searchChatMessages } from './modules/history-search.js';
 import { assertChatScope } from './core/session-guard.js';
+import { collectInvalidatedRecordIds, hasSourceChangesPending, withoutInvalidatedRecords } from './modules/source-invalidation.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -295,7 +296,7 @@ function queuePersist(forceBase = false) {
     return saveQueue;
 }
 
-function addPending(reason, messageIndex = null, swipeId = null, detail = null) {
+function addPending(reason, messageIndex = null, swipeId = null, detail = null, metadata = {}) {
     if (!activeDb || !activeChatId) return;
     activeDb.pending.push({
         pendingId: randomId('pending'),
@@ -306,6 +307,7 @@ function addPending(reason, messageIndex = null, swipeId = null, detail = null) 
         branchId: activeDb.activeBranchId,
         createdAt: isoNow(),
         status: 'needs_review',
+        ...metadata,
     });
     lastStatus = `记忆待核对：${reason}`;
     queuePersist().catch(error => setStatus(`待核对记录保存失败：${error.message}`, false));
@@ -472,12 +474,13 @@ async function onPromptReady(eventData) {
         branchId: db.activeBranchId,
         topK: settings.topK,
     });
-    const unresolvedIndices = db.pending.filter(item => item.status !== 'resolved' && Number.isInteger(item.messageIndex)).map(item => item.messageIndex);
-    const earliestDirtyIndex = unresolvedIndices.length ? Math.min(...unresolvedIndices) : null;
-    // Until a user reviews a changed/deleted/swiped source, hide records from that
-    // point onward rather than inject potentially stale downstream conclusions.
-    const records = earliestDirtyIndex == null ? retrievedRecords : retrievedRecords.filter(record =>
-        !(record.sourceRefs ?? []).some(ref => Number.isInteger(ref.messageIndex) && ref.messageIndex >= earliestDirtyIndex));
+    // Source changes invalidate direct message-derived records and every record
+    // that explicitly depends on them. Include superseded branch-visible records
+    // when walking the dependency graph, not only the top-K retrieval result.
+    const invalidatedRecordIds = hasSourceChangesPending(db.pending)
+        ? collectInvalidatedRecordIds(getBranchVisibleRecords(db, targetChatId, db.activeBranchId), db.pending, { chatId: targetChatId })
+        : new Set();
+    const records = withoutInvalidatedRecords(retrievedRecords, invalidatedRecordIds);
     let historyHits = [];
     const searchHandle = targetHandle;
     if (query.trim().length >= 2 && typeof searchHandle?.searchMessages === 'function') {
@@ -494,7 +497,7 @@ async function onPromptReady(eventData) {
         }
     }
     if (activeChatId !== targetChatId || activeHandle !== targetHandle) return;
-    const liveState = getLiveState(db, targetChatId, db.activeBranchId);
+    const liveState = withoutInvalidatedRecords(getLiveState(db, targetChatId, db.activeBranchId), invalidatedRecordIds);
     const injection = buildMemoryInjection(records, db.pending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState });
     const marker = '[UNBOUND MEMORY SYSTEM v1]';
     if (eventData.chat.some(item => typeof item?.content === 'string' && item.content.includes(marker))) return;
@@ -505,24 +508,56 @@ async function onPromptReady(eventData) {
     updatePanel();
 }
 
-function eventIndex(args) {
-    if (Number.isInteger(args?.[0])) return args[0];
-    if (Number.isInteger(args?.[0]?.messageId)) return args[0].messageId;
-    if (Number.isInteger(args?.[0]?.index)) return args[0].index;
-    return null;
-}
-
-async function onSourceChanged(...args) {
+async function onSourceChanged(type, messageIndex = null, swipeId = null, metadata = {}) {
     try {
         const chatIdAtStart = activeChatId;
-        const index = eventIndex(args);
-        const type = args[1] ?? 'message_changed';
         await loadCurrentChat();
         if (!activeDb || (chatIdAtStart && activeChatId !== chatIdAtStart)) return;
-        addPending(`聊天记录发生${type}变化，相关记忆需要重新核对`, index, null, { eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) });
+        addPending(
+            `聊天记录发生${type}变化，相关记忆及其依赖记录需要重新核对`,
+            Number.isInteger(messageIndex) ? messageIndex : null,
+            Number.isInteger(swipeId) ? swipeId : null,
+            { eventType: type },
+            {
+                invalidatesSources: true,
+                sourceChangeKind: metadata.sourceChangeKind ?? 'message-range',
+                activeSwipeId: Number.isInteger(metadata.activeSwipeId) ? metadata.activeSwipeId : null,
+            },
+        );
     } catch (error) {
         setStatus(`处理聊天记录变更失败：${error.message}`, false);
     }
+}
+
+function onMessageEdited(messageIndex) {
+    return onSourceChanged('message_edited', messageIndex, null, { sourceChangeKind: 'message-range' });
+}
+
+function onMessageDeleted() {
+    // SillyTavern 1.19.1 emits chat.length after deletion, not the deleted
+    // message ID. Do not misinterpret the new length as a source index.
+    return onSourceChanged('message_deleted', null, null, { sourceChangeKind: 'unknown-delete' });
+}
+
+function onMessageSwiped(messageIndex) {
+    const message = Number.isInteger(messageIndex) ? ctx?.chat?.[messageIndex] : null;
+    const activeSwipeId = Number.isInteger(message?.swipe_id) ? message.swipe_id : null;
+    return onSourceChanged('message_swiped', messageIndex, null, {
+        sourceChangeKind: 'swipe-selected',
+        activeSwipeId,
+    });
+}
+
+function onSwipeDeleted(payload) {
+    if (!payload || typeof payload !== 'object') {
+        return onSourceChanged('message_swipe_deleted', null, null, { sourceChangeKind: 'unknown-delete' });
+    }
+    return onSourceChanged(
+        'message_swipe_deleted',
+        Number.isInteger(payload.messageId) ? payload.messageId : null,
+        Number.isInteger(payload.swipeId) ? payload.swipeId : null,
+        { sourceChangeKind: 'swipe-deleted' },
+    );
 }
 
 function bindEvent(name, handler) {
@@ -1039,11 +1074,12 @@ function bindEvents() {
         try { await onPromptReady(eventData); }
         catch (error) { setStatus(`记忆注入失败：${error.message}`, false); }
     });
-    bindEvent('MESSAGE_EDITED', onSourceChanged);
-    bindEvent('MESSAGE_UPDATED', onSourceChanged);
-    bindEvent('MESSAGE_DELETED', onSourceChanged);
-    bindEvent('MESSAGE_SWIPED', onSourceChanged);
-    bindEvent('MESSAGE_SWIPE_DELETED', onSourceChanged);
+    bindEvent('MESSAGE_EDITED', onMessageEdited);
+    // MESSAGE_UPDATED also fires when the user cancels editing; MESSAGE_EDITED
+    // is the precise event for committed message edits in ST 1.19.1.
+    bindEvent('MESSAGE_DELETED', onMessageDeleted);
+    bindEvent('MESSAGE_SWIPED', onMessageSwiped);
+    bindEvent('MESSAGE_SWIPE_DELETED', onSwipeDeleted);
 }
 
 export async function activate() {

@@ -192,6 +192,23 @@ function visibleAtBranch(db, record, branchId) {
     return visibleAtBranchPath(db, record, branchPath(db, branchId));
 }
 
+/**
+ * Return every record visible from a branch, including superseded versions.
+ * Source-dependency checks need historical nodes as well as current projections.
+ */
+export function getBranchVisibleRecords(db, chatId, branchId = db.activeBranchId) {
+    assertSession(db, chatId);
+    const path = branchPath(db, branchId);
+    const journalSeqByRecord = new Map();
+    for (const entry of db.journal) {
+        const recordId = entry.operation?.data?.recordId;
+        if (recordId && !journalSeqByRecord.has(recordId)) journalSeqByRecord.set(recordId, entry.seq);
+    }
+    return Object.values(db.records)
+        .filter(record => visibleAtBranchPath(db, record, path, journalSeqByRecord))
+        .map(clone);
+}
+
 // Runtime-only token cache; persisted database format remains unchanged.
 const recordTokenCache = new WeakMap();
 function getRecordTokens(record) {

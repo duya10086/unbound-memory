@@ -1,0 +1,109 @@
+/**
+ * Determine which records must be withheld after a chat source changes.
+ *
+ * A changed message invalidates records sourced at that message or later
+ * (conservative ordering fallback). Records that explicitly depend on an
+ * invalidated record are then invalidated transitively by recordId.
+ *
+ * This is a prompt-time projection only: persisted memories and historical
+ * knowledge-transfer records are not rewritten or deleted.
+ */
+export function hasSourceChangesPending(pending = []) {
+    return (Array.isArray(pending) ? pending : []).some(item =>
+        item?.status !== 'resolved'
+        && (item.invalidatesSources === true
+            || /聊天记录发生.*变化/.test(String(item.reason ?? ''))
+            || Array.isArray(item.detail?.eventArgsShape)));
+}
+
+export function collectInvalidatedRecordIds(records, pending = [], options = {}) {
+    const all = Array.isArray(records) ? records : [];
+    const activeChanges = (Array.isArray(pending) ? pending : []).filter(item =>
+        item?.status !== 'resolved'
+        && (item.invalidatesSources === true
+            || /聊天记录发生.*变化/.test(String(item.reason ?? ''))
+            || Array.isArray(item.detail?.eventArgsShape)));
+
+    if (!activeChanges.length) return new Set();
+
+    const chatId = options.chatId ?? null;
+    const invalidated = new Set();
+
+    const belongsToChat = ref => {
+        if (!ref) return false;
+        return !(chatId && ref.chatId && ref.chatId !== chatId);
+    };
+
+    for (const change of activeChanges) {
+        const legacyReason = String(change.reason ?? '');
+        const inferredKind = /message_deleted/.test(legacyReason)
+            ? 'unknown-delete'
+            : /message_swipe_deleted/.test(legacyReason)
+                ? 'swipe-deleted'
+                : 'message-range';
+        const kind = change.sourceChangeKind ?? inferredKind;
+        const index = kind === 'unknown-delete'
+            ? null
+            : (Number.isInteger(change.messageIndex) ? change.messageIndex : null);
+        const swipeId = Number.isInteger(change.swipeId) ? change.swipeId : null;
+        const activeSwipeId = Number.isInteger(change.activeSwipeId) ? change.activeSwipeId : null;
+
+        for (const record of all) {
+            if (!record?.recordId) continue;
+            const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
+            const directlyAffected = refs.some(ref => {
+                if (!belongsToChat(ref)) return false;
+
+                // Deleting a swipe affects only records derived from that exact
+                // message branch, not every later message in the conversation.
+                if (kind === 'swipe-deleted') {
+                    return index !== null && swipeId !== null
+                        && ref.messageIndex === index && ref.swipeId === swipeId;
+                }
+
+                // Selecting another swipe makes memories from the previous
+                // branch stale, while preserving memories for the active branch.
+                if (kind === 'swipe-selected') {
+                    return index !== null && activeSwipeId !== null
+                        && ref.messageIndex === index
+                        && Number.isInteger(ref.swipeId)
+                        && ref.swipeId !== activeSwipeId;
+                }
+
+                // MESSAGE_DELETED does not expose the deleted message index in
+                // ST 1.19.1; unknown-index changes therefore fail closed.
+                if (index === null) {
+                    return Number.isInteger(ref.messageIndex) || Boolean(chatId && ref.chatId === chatId);
+                }
+
+                // Editing a message may invalidate later conclusions through
+                // chronological dependence; retain the conservative range rule.
+                return Number.isInteger(ref.messageIndex) && ref.messageIndex >= index;
+            });
+            if (directlyAffected) invalidated.add(record.recordId);
+        }
+    }
+
+    // Follow explicit record-to-record provenance. This preserves epistemic
+    // history while withholding conclusions whose evidence chain is under review.
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (const record of all) {
+            if (!record?.recordId || invalidated.has(record.recordId)) continue;
+            const refs = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
+            if (refs.some(ref => typeof ref?.recordId === 'string' && invalidated.has(ref.recordId))) {
+                invalidated.add(record.recordId);
+                changed = true;
+            }
+        }
+    }
+
+    return invalidated;
+}
+
+export function withoutInvalidatedRecords(records, invalidatedRecordIds) {
+    const invalidated = invalidatedRecordIds instanceof Set ? invalidatedRecordIds : new Set();
+    return (Array.isArray(records) ? records : []).filter(record =>
+        !record?.recordId || !invalidated.has(record.recordId));
+}
