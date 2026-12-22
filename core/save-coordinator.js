@@ -35,10 +35,17 @@ export function createCoalescedSaveQueue({ cloneSnapshot, persistSnapshot }) {
                 batch.started = true;
                 if (pendingByDatabase.get(db) === batch) pendingByDatabase.delete(db);
                 const snapshot = cloneSnapshot(db);
+                const sourceIndex = {
+                    ledger: db.ledger,
+                    ledgerLength: db.ledger?.length ?? 0,
+                    journal: db.journal,
+                    journalLength: db.journal?.length ?? 0,
+                };
                 return persistSnapshot({
                     handle,
                     chatId,
                     snapshot,
+                    sourceIndex,
                     forceBase: batch.forceBase,
                 });
             });
