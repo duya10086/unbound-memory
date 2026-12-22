@@ -1,10 +1,13 @@
 /**
  * Small lifecycle registry for independent Unbound Toolbox modules.
  * Modules are isolated: one module failing to start does not prevent others.
+ * Concurrent start/stop requests for the same module are coalesced.
  */
 export function createModuleManager({ onError = console.error } = {}) {
     const modules = new Map();
     const started = new Set();
+    const starting = new Map();
+    const stopping = new Map();
 
     function register(module) {
         if (!module || typeof module.id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(module.id)) {
@@ -26,14 +29,52 @@ export function createModuleManager({ onError = console.error } = {}) {
     async function start(id, context) {
         const module = modules.get(id);
         if (!module) throw new Error(`Unknown module: ${id}`);
+        const pendingStop = stopping.get(id);
+        if (pendingStop) await pendingStop;
         if (started.has(id)) return;
-        try {
-            await module.start(context);
-            started.add(id);
-        } catch (error) {
-            onError(`[Unbound Toolbox] module "${id}" failed to start`, error);
-            throw error;
+        const pendingStart = starting.get(id);
+        if (pendingStart) return pendingStart;
+
+        const task = (async () => {
+            try {
+                await module.start(context);
+                started.add(id);
+            } catch (error) {
+                onError(`[Unbound Toolbox] module "${id}" failed to start`, error);
+                throw error;
+            } finally {
+                starting.delete(id);
+            }
+        })();
+        starting.set(id, task);
+        return task;
+    }
+
+    async function stop(id, context) {
+        const module = modules.get(id);
+        if (!module) throw new Error(`Unknown module: ${id}`);
+        const pendingStart = starting.get(id);
+        if (pendingStart) {
+            try { await pendingStart; }
+            catch { return; }
         }
+        const pendingStop = stopping.get(id);
+        if (pendingStop) return pendingStop;
+        if (!started.has(id)) return;
+
+        const task = (async () => {
+            try {
+                await module.stop(context);
+            } catch (error) {
+                onError(`[Unbound Toolbox] module "${id}" failed to stop`, error);
+                throw error;
+            } finally {
+                started.delete(id);
+                stopping.delete(id);
+            }
+        })();
+        stopping.set(id, task);
+        return task;
     }
 
     async function startAll(context) {
@@ -49,22 +90,8 @@ export function createModuleManager({ onError = console.error } = {}) {
         return results;
     }
 
-    async function stop(id, context) {
-        const module = modules.get(id);
-        if (!module) throw new Error(`Unknown module: ${id}`);
-        if (!started.has(id)) return;
-        try {
-            await module.stop(context);
-        } catch (error) {
-            onError(`[Unbound Toolbox] module "${id}" failed to stop`, error);
-            throw error;
-        } finally {
-            started.delete(id);
-        }
-    }
-
     async function stopAll(context) {
-        for (const id of [...started].reverse()) {
+        for (const id of [...modules.keys()].reverse()) {
             try { await stop(id, context); }
             catch {}
         }
@@ -77,6 +104,8 @@ export function createModuleManager({ onError = console.error } = {}) {
             description: module.description,
             version: module.version,
             started: started.has(module.id),
+            starting: starting.has(module.id),
+            stopping: stopping.has(module.id),
             status: module.getStatus(),
         }));
     }
