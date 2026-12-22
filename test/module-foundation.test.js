@@ -126,3 +126,26 @@ test('resource upload validates semantic versions and normalizes GitHub reposito
     assert.equal(repositoryApiRoot('https://github.com/duya10086/u-assets-7f3c2'), 'https://api.github.com/repos/duya10086/u-assets-7f3c2');
     assert.equal(repositoryApiRoot('duya10086/u-assets-7f3c2'), 'https://api.github.com/repos/duya10086/u-assets-7f3c2');
 });
+
+
+test('module manager starts independent modules with shared context and stops in reverse order', async () => {
+    const manager = createModuleManager();
+    const calls = [];
+    manager.register({
+        id: 'memory-engine',
+        start: async context => calls.push(['start-memory', context.session]),
+        stop: async context => calls.push(['stop-memory', context.session]),
+    });
+    manager.register({
+        id: 'resource-center',
+        start: async context => calls.push(['start-resource', context.root]),
+        stop: async context => calls.push(['stop-resource', context.root]),
+    });
+    const context = { session: 'chat-a', root: 'panel-root' };
+    const results = await manager.startAll(context);
+    assert.deepEqual(results.map(result => result.ok), [true, true]);
+    assert.deepEqual(calls, [['start-memory', 'chat-a'], ['start-resource', 'panel-root']]);
+    await manager.stopAll(context);
+    assert.deepEqual(calls.slice(2), [['stop-resource', 'panel-root'], ['stop-memory', 'chat-a']]);
+    assert.equal(manager.list().some(module => module.started), false);
+});
