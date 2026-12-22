@@ -45,7 +45,7 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
                 || (chatId && ref.chatId === chatId)
             ))) invalidated.add(record.recordId);
         }
-    } else {
+    }
 
     if (!invalidateAll) {
         for (const record of all) {
@@ -76,7 +76,6 @@ export function collectInvalidatedRecordIds(records, pending = [], options = {})
     }
 
     return invalidated;
-    }
 }
 
 export function withoutInvalidatedRecords(records, invalidatedRecordIds) {
