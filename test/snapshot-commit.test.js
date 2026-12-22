@@ -4,6 +4,7 @@ import {
     commitSnapshotWithRecovery,
     createPendingSnapshotCommit,
     needsSnapshotReconstruction,
+    recoverPendingSnapshotCommit,
     resolvePendingSnapshotCommit,
 } from '../core/snapshot-commit.js';
 
@@ -179,4 +180,77 @@ test('pending snapshot markers reject invalid node kinds, depths, and missing de
         snapshot: deltaSnapshot(),
         expectedParentSnapshotId: null,
     }), /parent relationship/);
+});
+
+test('recovery promotes a durable marker after a simulated metadata-write crash', async () => {
+    const marker = createPendingSnapshotCommit({
+        chatId: 'chat-a',
+        snapshot: deltaSnapshot(),
+        expectedParentSnapshotId: 'snap-parent',
+        materializedSnapshotId: 'snap-base',
+    });
+    const order = [];
+    const result = await recoverPendingSnapshotCommit({
+        marker,
+        lineage: { ownerChatId: 'chat-a', snapshotId: 'snap-parent', snapshotSequence: 10 },
+        chatId: 'chat-a',
+        readSnapshot: async id => {
+            order.push('read-snapshot');
+            return { snapshotId: id, chatId: 'chat-a', sequence: 12, kind: 'delta', depth: 3 };
+        },
+        reconstructSnapshot: async () => {
+            order.push('reconstruct');
+            return { chatId: 'chat-a', sequence: 12, records: {} };
+        },
+        commitMetadata: async value => {
+            order.push('metadata');
+            assert.equal(value.snapshotId, 'snap-next');
+        },
+        clearMarker: async () => order.push('clear'),
+        isAncestor: async () => false,
+    });
+    assert.equal(result.action, 'promote');
+    assert.equal(result.database.sequence, 12);
+    assert.deepEqual(order, ['read-snapshot', 'reconstruct', 'metadata', 'clear']);
+});
+
+test('recovery refuses a missing or mismatched snapshot without advancing metadata', async () => {
+    const marker = createPendingSnapshotCommit({
+        chatId: 'chat-a',
+        snapshot: deltaSnapshot(),
+        expectedParentSnapshotId: 'snap-parent',
+    });
+    let committed = false;
+    await assert.rejects(() => recoverPendingSnapshotCommit({
+        marker,
+        lineage: { ownerChatId: 'chat-a', snapshotId: 'snap-parent' },
+        chatId: 'chat-a',
+        readSnapshot: async () => null,
+        reconstructSnapshot: async () => { throw new Error('must not reconstruct'); },
+        commitMetadata: async () => { committed = true; },
+        clearMarker: async () => {},
+        isAncestor: async () => false,
+    }), /缺失或会话\/序列校验失败/);
+    assert.equal(committed, false);
+});
+
+test('recovery clears an obsolete marker only when it is an ancestor of current metadata', async () => {
+    const marker = createPendingSnapshotCommit({
+        chatId: 'chat-a',
+        snapshot: deltaSnapshot(),
+        expectedParentSnapshotId: 'snap-parent',
+    });
+    let cleared = false;
+    const result = await recoverPendingSnapshotCommit({
+        marker,
+        lineage: { ownerChatId: 'chat-a', snapshotId: 'snap-descendant' },
+        chatId: 'chat-a',
+        readSnapshot: async () => { throw new Error('must not read'); },
+        reconstructSnapshot: async () => { throw new Error('must not reconstruct'); },
+        commitMetadata: async () => { throw new Error('must not commit'); },
+        clearMarker: async () => { cleared = true; },
+        isAncestor: async (ancestor, descendant) => ancestor === 'snap-next' && descendant === 'snap-descendant',
+    });
+    assert.equal(result.action, 'stale');
+    assert.equal(cleared, true);
 });
