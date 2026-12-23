@@ -40,7 +40,7 @@
 
 ## 更新
 
-manifest 中的 `auto_update` 保持 `false`，避免 SillyTavern 1.19.1 原生 Git 自动版本检查触发 `git-upload-pack` 超时。插件版本检查通过 GitHub REST API 查询；浏览器端无法直接覆盖酒馆服务器文件，插件更新目前仍需下载 ZIP 后手动替换。
+manifest 中的 `auto_update` 保持 `false`，避免酒馆原生自动更新流程在当前网络环境下触发 `git-upload-pack` 超时。无界终端通过统一 GitHub 服务检查版本，优先调用 SillyTavern 1.19.1 的 `/api/extensions/update` 服务器接口更新已安装的 Git 仓库；若 Git 拉取失败，则提供 ZIP 备用包。ZIP 仍需手动替换插件目录。
 
 ## 开发验证
 
@@ -96,3 +96,7 @@ The extension panel is the Unbound Terminal entry point. It registers the Prompt
 
 ## Unified GitHub transport
 All GitHub network requests initiated by the UI extension are routed through `core/github-service.js`, owned by Unbound Terminal. The service centralizes HTTPS/host validation, API headers, JSON requests, archive URL generation, and per-request token handling. Fine-grained tokens are never retained by the service. Resource catalog access, downloads, personal uploads and update-manifest checks use this transport.
+
+
+## Plugin updater (v1)
+The terminal checks the plugin manifest through the shared GitHub service. It first offers SillyTavern 1.19.1's own server-side extension update endpoint, with an explicit user/global installation scope. If the server-side Git pull fails (for example, a GitHub transport timeout), the terminal keeps a ZIP archive fallback. The update API and ZIP fallback do not clear or migrate the existing IndexedDB memory database. Reload SillyTavern after a successful update.
