@@ -1,0 +1,197 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    createDatabase,
+    appendTurn,
+    applyOperations,
+    retrieve,
+    forkBranch,
+    rollbackTo,
+    forkSession,
+    getLiveState,
+} from '../memory-core.js';
+import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from '../snapshot-chain.js';
+
+function add(db, chatId, data, context = {}) {
+    const result = applyOperations(db, chatId, [{ op: 'add_record', data }], context);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].ok, true, result[0].error);
+    return db.records[result[0].recordId];
+}
+
+test('database and turn ledger are isolated by stable chat ID', () => {
+    const db = createDatabase('chat-a');
+    appendTurn(db, 'chat-a', { role: 'user', messageIndex: 0, contentHash: 'hash-a' });
+    assert.equal(db.ledger.length, 1);
+    assert.equal(db.sequence, 1);
+    assert.throws(() => appendTurn(db, 'chat-b', { role: 'user' }), /会话隔离/);
+});
+
+test('record validation rejects character-scoped knowledge without a subject', () => {
+    const db = createDatabase('chat-a');
+    const results = applyOperations(db, 'chat-a', [{
+        op: 'add_record',
+        data: {
+            recordType: 'knowledge',
+            proposition: '某人知道密道入口',
+            truthStatus: 'confirmed',
+            visibility: 'character_scoped',
+        },
+    }]);
+    assert.equal(results[0].ok, false);
+    assert.equal(Object.keys(db.records).length, 0);
+});
+
+test('retrieval filters author-only and character-scoped records for character audiences', () => {
+    const db = createDatabase('chat-a');
+    add(db, 'chat-a', {
+        recordType: 'event', proposition: '城门昨夜关闭', truthStatus: 'confirmed',
+        visibility: 'reader_known', tags: ['城门'],
+    });
+    add(db, 'chat-a', {
+        recordType: 'knowledge', proposition: '林知道密道入口', truthStatus: 'confirmed',
+        visibility: 'character_scoped', subjectId: '林', tags: ['密道'],
+    });
+    add(db, 'chat-a', {
+        recordType: 'clue', proposition: '作者知道幕后安排', truthStatus: 'confirmed',
+        visibility: 'author_only', tags: ['幕后'],
+    });
+
+    const forLin = retrieve(db, 'chat-a', '', { audience: 'character', povCharacterId: '林' });
+    const forChen = retrieve(db, 'chat-a', '', { audience: 'character', povCharacterId: '陈' });
+    const forAuthor = retrieve(db, 'chat-a', '', { audience: 'author' });
+
+    assert.ok(forLin.some(item => item.proposition === '林知道密道入口'));
+    assert.ok(!forChen.some(item => item.proposition === '林知道密道入口'));
+    assert.ok(!forLin.some(item => item.proposition === '作者知道幕后安排'));
+    assert.ok(forAuthor.some(item => item.proposition === '作者知道幕后安排'));
+});
+
+test('branch retrieval inherits only records visible at its fork sequence', () => {
+    const db = createDatabase('chat-a');
+    add(db, 'chat-a', {
+        recordType: 'event', proposition: '主线既有事件', truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    });
+    forkBranch(db, 'chat-a', 'branch-b', '支线');
+    add(db, 'chat-a', {
+        recordType: 'event', proposition: '支线新增事件', truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    }, { branchId: 'branch-b' });
+
+    const main = retrieve(db, 'chat-a', '', { branchId: 'main' });
+    const branch = retrieve(db, 'chat-a', '', { branchId: 'branch-b' });
+    assert.ok(main.some(item => item.proposition === '主线既有事件'));
+    assert.ok(!main.some(item => item.proposition === '支线新增事件'));
+    assert.ok(branch.some(item => item.proposition === '主线既有事件'));
+    assert.ok(branch.some(item => item.proposition === '支线新增事件'));
+});
+
+test('supersede keeps a logical record lineage and retrieval selects the newer version', () => {
+    const db = createDatabase('chat-a');
+    const original = add(db, 'chat-a', {
+        recordType: 'state', logicalId: 'door-state', proposition: '门是开着的',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    const result = applyOperations(db, 'chat-a', [{
+        op: 'supersede_record',
+        data: {
+            supersedes: original.recordId,
+            recordType: 'state',
+            proposition: '门已经锁上',
+            truthStatus: 'confirmed',
+            visibility: 'reader_known',
+        },
+    }]);
+    assert.equal(result[0].ok, true);
+    const records = retrieve(db, 'chat-a', '', { audience: 'author' });
+    assert.equal(records.filter(item => item.logicalId === 'door-state').length, 1);
+    assert.equal(records.find(item => item.logicalId === 'door-state').proposition, '门已经锁上');
+});
+
+test('retraction hides the target record in the active branch', () => {
+    const db = createDatabase('chat-a');
+    const record = add(db, 'chat-a', {
+        recordType: 'event', proposition: '错误事件', truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    });
+    const result = applyOperations(db, 'chat-a', [{ op: 'retract_record', recordId: record.recordId }]);
+    assert.equal(result[0].ok, true);
+    assert.ok(!retrieve(db, 'chat-a', '', { audience: 'author' }).some(item => item.recordId === record.recordId));
+});
+
+test('rollback creates a new branch without deleting the previous timeline', () => {
+    const db = createDatabase('chat-a');
+    add(db, 'chat-a', {
+        recordType: 'event', proposition: '早期事件', truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    });
+    const beforeLaterEvent = db.sequence;
+    add(db, 'chat-a', {
+        recordType: 'event', proposition: '后续事件', truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    });
+    const oldBranch = db.activeBranchId;
+    const rolled = rollbackTo(db, 'chat-a', beforeLaterEvent);
+    assert.notEqual(rolled.id, oldBranch);
+    const visible = retrieve(db, 'chat-a', '', { branchId: rolled.id });
+    assert.ok(visible.some(item => item.proposition === '早期事件'));
+    assert.ok(!visible.some(item => item.proposition === '后续事件'));
+    assert.ok(retrieve(db, 'chat-a', '', { branchId: oldBranch }).some(item => item.proposition === '后续事件'));
+});
+
+test('forked sessions have independent chat identity and copied content', () => {
+    const source = createDatabase('source-chat');
+    add(source, 'source-chat', {
+        recordType: 'event', proposition: '继承的事件', truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    });
+    const child = forkSession(source, 'source-chat', 'child-chat');
+    assert.equal(child.chatId, 'child-chat');
+    assert.equal(source.chatId, 'source-chat');
+    assert.ok(retrieve(child, 'child-chat', '', { audience: 'author' }).some(item => item.proposition === '继承的事件'));
+    assert.throws(() => retrieve(child, 'source-chat', ''), /会话隔离/);
+});
+
+test('state index returns the latest visible state record', () => {
+    const db = createDatabase('chat-a');
+    add(db, 'chat-a', {
+        recordType: 'state', logicalId: 'health', proposition: '状态：受伤',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    add(db, 'chat-a', {
+        recordType: 'state', logicalId: 'health', proposition: '状态：恢复',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    const states = getLiveState(db, 'chat-a');
+    assert.equal(states.length, 1);
+    assert.equal(states[0].proposition, '状态：恢复');
+});
+
+test('base and delta snapshots replay to an equivalent logical database', () => {
+    const db = createDatabase('chat-a');
+    add(db, 'chat-a', {
+        recordType: 'event', proposition: '快照前事件', truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    });
+    const base = makeBaseSnapshot(db, 'base-1');
+    appendTurn(db, 'chat-a', { role: 'assistant', messageIndex: 1, swipeId: 0, contentHash: 'h1' });
+    add(db, 'chat-a', {
+        recordType: 'event', proposition: '快照后事件', truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    });
+    const delta = makeDeltaSnapshot(db, {
+        snapshotId: 'delta-1',
+        parentSnapshotId: 'base-1',
+        parentSequence: base.sequence,
+        parentDepth: base.depth,
+    });
+    const restored = replaySnapshotChain([delta, base]);
+    assert.equal(restored.chatId, db.chatId);
+    assert.equal(restored.sequence, db.sequence);
+    assert.deepEqual(
+        retrieve(restored, 'chat-a', '', { audience: 'author' }).map(item => item.proposition).sort(),
+        retrieve(db, 'chat-a', '', { audience: 'author' }).map(item => item.proposition).sort(),
+    );
+    assert.deepEqual(restored.ledger.map(item => item.contentHash), db.ledger.map(item => item.contentHash));
+});
