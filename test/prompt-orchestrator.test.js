@@ -81,3 +81,16 @@ test('dynamic prompt modules obey scope, conflict, and duplicate markers', () =>
     const next = manager.compose({ extraModules: extra, existingText: chat[0].content });
     assert.ok(!next.includes('[UNBOUND PROMPT MODULE: memory-context]'));
 });
+
+
+test('baseline library covers world, character, narrative and quality groups', () => {
+    const manager = createPromptOrchestrator();
+    const modules = manager.list();
+    const ids = new Set(modules.map(item => item.id));
+    for (const id of ['world-simulation', 'world-consistency', 'role-takeover', 'narrative-direction', 'dialogue-voice', 'ability-reveal', 'evaluation-check']) {
+        assert.ok(ids.has(id), 'missing baseline module ' + id);
+    }
+    assert.ok(modules.some(item => item.group === '世界与社会'));
+    assert.ok(modules.some(item => item.group === '叙事与控制'));
+    assert.ok(modules.some(item => item.group === '文风与检查'));
+});
