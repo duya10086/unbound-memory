@@ -44,7 +44,7 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
             id: source.id,
             name: String(source.name ?? source.id),
             description: String(source.description ?? ''),
-            priority: Number.isFinite(source.priority) ? source.priority : 0,
+            priority: Number.isFinite(state[source.id]?.priority) ? state[source.id].priority : (Number.isFinite(source.priority) ? source.priority : 0),
             enabled: state[source.id]?.enabled ?? source.enabled !== false,
             scopes: Array.isArray(source.scopes) ? [...source.scopes] : ['story'],
             conflicts: Array.isArray(source.conflicts) ? [...source.conflicts] : [],
@@ -88,7 +88,8 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
             selected.push(item);
             selectedIds.add(item.id);
         }
-        let remaining = Math.max(0, Number(budgetChars) || 0);
+        const prefix = '[UNBOUND PROMPT ORCHESTRATOR v1]\\n';
+        let remaining = Math.max(0, (Number(budgetChars) || 0) - prefix.length);
         const sections = [];
         for (const item of selected) {
             const section = '[UNBOUND PROMPT MODULE: ' + item.id + ']\n' + item.content.trim();

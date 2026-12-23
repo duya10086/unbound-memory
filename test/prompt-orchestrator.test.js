@@ -11,9 +11,11 @@ test('default prompt modules are independent and enabled', () => {
 test('module enablement is serializable', () => {
     const manager = createPromptOrchestrator();
     manager.setEnabled('author-mode', false);
+    manager.setPriority('world-foundation', 12);
     assert.ok(!manager.compose().includes('[UNBOUND PROMPT MODULE: author-mode]'));
     const restored = createPromptOrchestrator({ state: manager.getState() });
     assert.ok(!restored.compose().includes('[UNBOUND PROMPT MODULE: author-mode]'));
+    assert.equal(restored.list().find(item => item.id === 'world-foundation').priority, 12);
 });
 
 test('priority and character budget are respected', () => {
