@@ -74,7 +74,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     status.setAttribute('aria-live', 'polite');
     const list = element('div', 'ubt-library-list');
     const upload = element('details', 'ubt-library-upload');
-    const uploadSummary = element('summary', '', '上传个人修改版');
+    const uploadSummary = element('summary', '', '上传个人资源');
     const uploadFields = element('div', 'ubt-library-upload-fields');
     const token = document.createElement('input');
     token.type = 'password';
