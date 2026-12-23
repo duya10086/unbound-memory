@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    parseMemoryBlocks,
+    stripMemoryBlocksFromPrompt,
+    buildMemoryInjection,
+} from '../protocol.js';
+
+test('parses valid memory blocks and leaves reader-facing prose intact', () => {
+    const source = '正文第一段。\n<UNBOUND_MEMORY_V1>{"ops":[{"op":"add_record","data":{"recordType":"event","proposition":"门打开了"}}]}</UNBOUND_MEMORY_V1>\n';
+    const parsed = parseMemoryBlocks(source);
+    assert.equal(parsed.clean, '正文第一段。');
+    assert.equal(parsed.blocks.length, 1);
+    assert.equal(parsed.blocks[0].ok, true);
+    assert.equal(parsed.ops[0].data.proposition, '门打开了');
+});
+
+test('malformed, oversized and truncated blocks are captured as errors and stripped', () => {
+    const malformed = parseMemoryBlocks('正文<UNBOUND_MEMORY_V1>{bad}</UNBOUND_MEMORY_V1>');
+    assert.equal(malformed.clean, '正文');
+    assert.equal(malformed.blocks[0].ok, false);
+
+    const oversized = parseMemoryBlocks('A<UNBOUND_MEMORY_V1>' + 'x'.repeat(12001) + '</UNBOUND_MEMORY_V1>');
+    assert.equal(oversized.clean, 'A');
+    assert.match(oversized.blocks[0].error, /exceeds/);
+
+    const truncated = parseMemoryBlocks('正文<UNBOUND_MEMORY_V1>{"ops":[');
+    assert.equal(truncated.clean, '正文');
+    assert.match(truncated.blocks[0].error, /truncated/);
+});
+
+test('rejects a block containing too many operations', () => {
+    const ops = Array.from({ length: 13 }, () => ({ op: 'retract_record', recordId: 'x' }));
+    const parsed = parseMemoryBlocks('<UNBOUND_MEMORY_V1>' + JSON.stringify({ ops }) + '</UNBOUND_MEMORY_V1>');
+    assert.equal(parsed.blocks[0].ok, false);
+    assert.match(parsed.blocks[0].error, /12 operations/);
+});
+
+test('strips protocol blocks from string and multimodal prompt content', () => {
+    const block = '<UNBOUND_MEMORY_V1>{"ops":[]}</UNBOUND_MEMORY_V1>';
+    const chat = [
+        { role: 'assistant', content: '正文' + block },
+        { role: 'user', content: [{ type: 'text', text: '问题' + block }] },
+    ];
+    assert.equal(stripMemoryBlocksFromPrompt(chat), 2);
+    assert.equal(chat[0].content, '正文');
+    assert.equal(chat[1].content[0].text, '问题');
+});
+
+test('memory injection labels character-scoped and uncertain records', () => {
+    const output = buildMemoryInjection([
+        {
+            recordId: 'r1', recordType: 'knowledge', truthStatus: 'rumor',
+            visibility: 'character_scoped', subjectId: '林', confidence: 0.4,
+            proposition: '林听说地下有一条通道',
+        },
+    ], [], { autoCapture: false });
+    assert.match(output, /character_scoped/);
+    assert.match(output, /rumor/);
+    assert.match(output, /林听说地下有一条通道/);
+});
