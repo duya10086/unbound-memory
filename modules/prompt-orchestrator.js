@@ -88,7 +88,7 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
             selected.push(item);
             selectedIds.add(item.id);
         }
-        const prefix = '[UNBOUND PROMPT ORCHESTRATOR v1]\\n';
+        const prefix = '[UNBOUND PROMPT ORCHESTRATOR v1]\n';
         let remaining = Math.max(0, (Number(budgetChars) || 0) - prefix.length);
         const sections = [];
         for (const item of selected) {
@@ -97,7 +97,7 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
             sections.push(section);
             remaining -= section.length + 2;
         }
-        return sections.length ? '[UNBOUND PROMPT ORCHESTRATOR v1]\n' + sections.join('\n\n') : '';
+        return sections.length ? prefix + sections.join('\n\n') : '';
     }
     function inject(chat, options = {}) {
         if (!Array.isArray(chat) || options.dryRun === true) return { injected: false, reason: 'invalid-or-dry-run' };
