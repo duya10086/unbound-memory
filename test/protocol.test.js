@@ -123,3 +123,17 @@ test('unresolved review items are prioritized ahead of historical text hits', ()
     });
     assert.ok(output.indexOf('【待核对事项】') < output.indexOf('【历史原文检索片段】'));
 });
+
+
+test('newer current states are retained before older state entries', () => {
+    const states = Array.from({ length: 24 }, (_, index) => ({
+        recordId: 'state-' + index, seq: index + 1, recordType: 'state',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        proposition: index === 23 ? '最新状态：林已经离开城市' : '旧状态 ' + index,
+    }));
+    const output = buildMemoryInjection([], [], {
+        autoCapture: false, maxChars: 1800, liveState: states,
+    });
+    assert.match(output, /最新状态：林已经离开城市/);
+    assert.doesNotMatch(output, /旧状态 0/);
+});
