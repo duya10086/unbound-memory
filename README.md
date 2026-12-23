@@ -108,3 +108,7 @@ The resource center can store and download personal plugin scripts under `script
 
 ## Unified prompt assembly
 Memory retrieval is now a dynamic module inside the Prompt Orchestrator. Static writing rules and the current session's retrieved memory are composed into one managed system message, ordered by priority and constrained by a shared character budget. The Prompt Orchestrator and memory engine have separate event lifecycles: disabling memory stops capture/retrieval but does not disable narrative prompt modules.
+
+
+## Expanded writing module library
+The Prompt Orchestrator now includes grouped, independently switchable modules for world foundations and autonomous world activity, causal consistency, character agency and knowledge, relationships, role takeover, narrative direction, dialogue voices, gradual ability/secret reveals, prose quality and in-generation consistency checks. These modules are model-agnostic and run inside the existing generation request; they do not make additional AI calls.

@@ -722,7 +722,19 @@ function renderPromptModules() {
     if (!container) return;
     container.replaceChildren();
     if (!promptOrchestrator) { addText(container, 'p', '提示词编排模块当前已停用。', 'ubm-note'); return; }
+    const groups = new Map();
     for (const module of promptOrchestrator.list()) {
+        let group = groups.get(module.group);
+        if (!group) {
+            const section = document.createElement('section');
+            section.className = 'ubt-prompt-module-group';
+            addText(section, 'h4', module.group);
+            group = document.createElement('div');
+            group.className = 'ubt-prompt-module-list';
+            section.append(group);
+            container.append(section);
+            groups.set(module.group, group);
+        }
         const row = document.createElement('label');
         row.className = 'ubt-prompt-module';
         const checkbox = document.createElement('input');
@@ -742,7 +754,7 @@ function renderPromptModules() {
         priority.className = 'ubt-prompt-module-priority';
         priority.textContent = 'P' + module.priority;
         row.append(checkbox, copy, priority);
-        container.append(row);
+        group.append(row);
     }
 }
 

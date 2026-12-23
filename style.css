@@ -229,3 +229,7 @@
 .ubt-terminal-nav button { border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; padding: 7px 13px; background: transparent; color: var(--SmartThemeBodyColor); cursor: pointer; }
 .ubt-terminal-nav button.is-active { background: var(--SmartThemeQuoteColor, rgba(128,128,128,.16)); border-color: var(--SmartThemeEmColor, var(--SmartThemeBorderColor)); font-weight: 700; }
 .ubt-terminal-view { min-width: 0; }
+
+
+.ubt-prompt-module-group { margin: 14px 0; }
+.ubt-prompt-module-group h4 { margin: 8px 0; opacity: .82; }

@@ -110,3 +110,9 @@ Current version: **0.4.0-beta**
 - Static writing modules and retrieved memory are composed into one managed system message with shared priority ordering, duplicate protection and a shared character budget.
 - Prompt Orchestrator event listeners are independent from memory-engine event listeners. Disabling memory does not disable narrative prompt modules; disabling the orchestrator disables prompt injection while memory capture can continue.
 - Increased the default prompt assembly budget to accommodate memory plus writing rules; memory retrieval retains its own existing per-injection cap.
+
+
+## Writing module library v1
+- Expanded the Prompt Orchestrator to grouped modules for world/social rules, world autonomy, causal consistency, character agency, knowledge boundaries, relationship development, user role takeover, author mode, scene direction, dialogue voice, gradual ability/secret reveals, prose quality and in-generation self-check.
+- Module groups are displayed separately in Module Management; each module remains independently switchable and retains its saved state.
+- The self-check is an instruction within the same generation, not a second model call.
