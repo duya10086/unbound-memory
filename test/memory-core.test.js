@@ -197,6 +197,31 @@ test('base and delta snapshots replay to an equivalent logical database', () => 
 });
 
 
+test('entity expansion retrieves related memories after a direct contextual match', async () => {
+    const db = createDatabase('chat-a');
+    const { retrieveWithEntityExpansion } = await import('../memory-core.js');
+    add(db, 'chat-a', {
+        recordType: 'event', proposition: '林在码头遇见陈',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '陈',
+    });
+    const promise = add(db, 'chat-a', {
+        recordType: 'goal', proposition: '林一直想找到失散多年的姐姐',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林',
+    });
+    add(db, 'chat-a', {
+        recordType: 'relation', proposition: '赵答应替陈保管一封信',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '赵', objectId: '陈',
+    });
+
+    const results = retrieveWithEntityExpansion(db, 'chat-a', '码头', { audience: 'author', topK: 8 });
+    assert.ok(results.some(item => item.proposition === '林在码头遇见陈'));
+    assert.ok(results.some(item => item.recordId === promise.recordId));
+    assert.ok(!results.some(item => item.proposition === '赵答应替陈保管一封信'));
+});
+
 test('recent unrelated records do not enter keyword-based retrieval on recency alone', () => {
     const db = createDatabase('chat-a');
     const relevant = add(db, 'chat-a', {
