@@ -168,7 +168,10 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
                 const previous = importButton.textContent;
                 importButton.textContent = '导入中…';
                 try {
-                    const response = await downloadLibraryResource(repository, resource, { branch });
+                    const sourceRepository = resource._repository || repository;
+                    const sourceBranch = resource._branch || branch;
+                    const sourceToken = resource._source === 'personal' ? token.value.trim() : '';
+                    const response = await downloadLibraryResource(sourceRepository, resource, { branch: sourceBranch, accessToken: sourceToken });
                     const blob = await response.blob();
                     if (resource.sha256) {
                         const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
