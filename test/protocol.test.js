@@ -59,3 +59,26 @@ test('memory injection labels character-scoped and uncertain records', () => {
     assert.match(output, /rumor/);
     assert.match(output, /林听说地下有一条通道/);
 });
+
+
+test('memory injection preserves knowledge status and ownership for retrieved and live-state records', () => {
+    const output = buildMemoryInjection([
+        {
+            recordId: 'k1', recordType: 'knowledge', truthStatus: 'confirmed',
+            visibility: 'character_scoped', knowledgeStatus: 'inferred',
+            subjectId: '林', confidence: 0.7, proposition: '林推断仓库有人埋伏',
+        },
+    ], [], {
+        autoCapture: false,
+        liveState: [{
+            recordId: 's1', recordType: 'state', truthStatus: 'confirmed',
+            visibility: 'character_scoped', knowledgeStatus: 'observed',
+            subjectId: '陈', confidence: 0.9, proposition: '陈的左臂受伤',
+        }],
+    });
+    assert.match(output, /认知:inferred/);
+    assert.match(output, /主体:林/);
+    assert.match(output, /认知:observed/);
+    assert.match(output, /主体:陈/);
+    assert.match(output, /character_scoped/);
+});
