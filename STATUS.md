@@ -9,7 +9,7 @@ Current version: **0.4.0-beta**
 - Existing memory engine remains in `index.js` and `memory-core.js`.
 - Per-chat IndexedDB storage, chat lineage, immutable base/delta snapshots, branches, rollback, pending increments, and export/import remain in place.
 - Memory protocol parsing, prompt injection, and protocol sanitization remain connected to the Chat Completion prompt lifecycle.
-- GitHub resource center is mounted in the main panel. It supports catalog browsing, search, type filtering, downloads, SHA-256 verification, and personal-resource uploads.
+- GitHub resource center is mounted in the main panel. A reviewed change is staged in PR #107 to read public official resources from `u-assets-7f3c2`, read/write private personal resources in `unbound-uploads` using a session-only Fine-grained PAT, and keep `unbound-drafts` outside the import pipeline. Automated tests pass on the latest functional code commit; live private-token and ST host testing remain pending.
 - Platform adapter registry exists, and the SillyTavern 1.19.1 adapter exposes native character-card and preset import operations.
 - Preset and character-card JSON/PNG parsers exist and preserve source fields.
 
@@ -30,7 +30,7 @@ Current version: **0.4.0-beta**
 - Never clear browser site data during an upgrade; that can delete the local IndexedDB memory store.
 - Keep raw source material and structured memory separate when adding historical retrieval.
 - New modules must be independently disableable and must not mutate another module's data directly.
-- Resource uploads must remain restricted to `user-modifications/`; they must never overwrite `official/`.
+- Resource uploads must target only `unbound-uploads`; the official catalog is read-only, and the draft repository is never an import source. Legacy `user-modifications/` paths remain accepted only for compatibility.
 - Keep imported resource contents as data; never execute scripts embedded in resource files.
 - GitHub write tokens must not be committed or persisted in extension settings/localStorage.
 
@@ -38,9 +38,9 @@ Current version: **0.4.0-beta**
 
 1. Complete source-level audit of the main entrypoint and resource upload/import paths.
 2. Integrate the module manager without moving or rewriting the memory database.
-3. Add automated tests for resource upload validation, repository URL normalization, and import failure handling.
-4. Reconcile README/STATUS with the code after each milestone.
-5. Perform live SillyTavern 1.19.1 install/import verification before declaring native import complete.
+3. Complete review and merge of PR #107 after its checks and private-repository flow are accepted.
+4. Perform live private-token, download, upload, and SillyTavern 1.19.1 import verification.
+5. Add worldbook import support only after the preset/character-card flow is stable.
 
 ## CI and validation
 

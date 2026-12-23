@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseRepositoryInput, validateCatalog, fetchLibraryCatalog, downloadLibraryResource } from '../resources/github-library.js';
+
+test('catalog accepts the separate personal upload layout', () => {
+  const result = validateCatalog({ resources: [
+    { id: 'preset-1', type: 'preset', path: 'presets/preset-1.json' },
+    { id: 'card-1', type: 'character', path: 'character-cards/card-1.png' },
+    { id: 'official-1', type: 'character', path: 'official/characters/official-1.png' },
+  ] });
+  assert.equal(result.resources.length, 3);
+});
+
+test('catalog rejects path traversal and mismatched resource folders', () => {
+  assert.throws(() => validateCatalog({ resources: [
+    { id: 'bad-1', type: 'preset', path: '../secrets.json' },
+  ] }), /文件路径无效/);
+  assert.throws(() => validateCatalog({ resources: [
+    { id: 'bad-2', type: 'character', path: 'presets/not-a-card.json' },
+  ] }), /文件路径无效/);
+});
+
+test('private catalog reads send the token only to the configured repository API', async () => {
+  let request;
+  const fetchImpl = async (url, options) => {
+    request = { url, options };
+    return {
+      ok: true,
+      json: async () => ({
+        type: 'file',
+        content: Buffer.from(JSON.stringify({ resources: [
+          { id: 'mine-1', type: 'preset', path: 'presets/mine-1.json' },
+        ] })).toString('base64'),
+      }),
+    };
+  };
+  const result = await fetchLibraryCatalog('duya10086/unbound-uploads', {
+    accessToken: 'test-token',
+    fetchImpl,
+  });
+  assert.equal(result.repository.fullName, 'duya10086/unbound-uploads');
+  assert.equal(result.catalog.resources[0].id, 'mine-1');
+  assert.match(request.url, /repos\/duya10086\/unbound-uploads\/contents\/catalog.json/);
+  assert.equal(request.options.headers.Authorization, 'Bearer test-token');
+});
+
+test('private file downloads use the authenticated contents API', async () => {
+  let request;
+  const payload = Buffer.from('private preset').toString('base64');
+  const fetchImpl = async (url, options) => {
+    request = { url, options };
+    return {
+      ok: true,
+      json: async () => ({ type: 'file', encoding: 'base64', content: payload }),
+    };
+  };
+  const response = await downloadLibraryResource('duya10086/unbound-uploads', {
+    type: 'preset',
+    path: 'presets/example.json',
+  }, { accessToken: 'test-token', fetchImpl });
+  assert.equal(await response.text(), 'private preset');
+  assert.match(request.url, /contents\/presets\/example.json/);
+  assert.equal(request.options.headers.Authorization, 'Bearer test-token');
+});
+
+test('repository parsing accepts canonical GitHub URLs', () => {
+  assert.equal(parseRepositoryInput('https://github.com/duya10086/unbound-uploads').fullName, 'duya10086/unbound-uploads');
+});

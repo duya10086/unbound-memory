@@ -4,6 +4,7 @@ import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
 
 
 const DEFAULT_REPOSITORY = 'https://github.com/duya10086/u-assets-7f3c2';
+const DEFAULT_UPLOAD_REPOSITORY = 'https://github.com/duya10086/unbound-uploads';
 const DEFAULT_BRANCH = 'main';
 
 export function isValidResourceVersion(value) {
@@ -33,7 +34,7 @@ function triggerDownload(blob, filename) {
 }
 
 function resourceGroup(resource) {
-    return String(resource.path).startsWith('official/') ? '正式资源' : '个人修改';
+    return resource._source === 'personal' ? '个人上传' : '正式资源';
 }
 
 function safeFilename(resource) {
@@ -41,7 +42,7 @@ function safeFilename(resource) {
     return leaf.replace(/[\\\\/:*?"<>|]/g, '_');
 }
 
-export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY, branch = DEFAULT_BRANCH } = {}) {
+export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY, uploadsRepository = DEFAULT_UPLOAD_REPOSITORY, branch = DEFAULT_BRANCH } = {}) {
     if (!container) throw new Error('资源中心容器不存在。');
     if (!getPlatformAdapter('sillytavern-1.19.1')) registerPlatformAdapter(createSillyTavernAdapter());
     container.replaceChildren();
@@ -49,7 +50,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     const header = element('div', 'ubt-library-header');
     const heading = element('div', 'ubt-library-heading');
     heading.append(element('h3', '', 'GitHub 资源中心'));
-    heading.append(element('p', 'ubt-library-subtitle', '公开资源库 · 正式资源与个人修改版分开管理'));
+    heading.append(element('p', 'ubt-library-subtitle', '正式资源库只读 · 个人上传独立存放'));
     const refresh = element('button', 'ubt-library-refresh', '刷新清单');
     refresh.type = 'button';
     header.append(heading, refresh);
@@ -73,12 +74,12 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     status.setAttribute('aria-live', 'polite');
     const list = element('div', 'ubt-library-list');
     const upload = element('details', 'ubt-library-upload');
-    const uploadSummary = element('summary', '', '上传个人修改版');
+    const uploadSummary = element('summary', '', '上传个人资源');
     const uploadFields = element('div', 'ubt-library-upload-fields');
     const token = document.createElement('input');
     token.type = 'password';
     token.autocomplete = 'off';
-    token.placeholder = 'GitHub Fine-grained Token（仅本次页面会话使用）';
+    token.placeholder = '个人上传库 Fine-grained Token（本次页面会话使用）';
     token.setAttribute('aria-label', 'GitHub 上传令牌');
     const uploadType = document.createElement('select');
     uploadType.setAttribute('aria-label', '上传资源类型');
@@ -95,13 +96,13 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     const uploadFile = document.createElement('input');
     uploadFile.type = 'file';
     uploadFile.accept = '.json,.png,application/json,image/png';
-    const uploadButton = element('button', 'ubt-resource-upload-button', '上传到个人修改区');
+    const uploadButton = element('button', 'ubt-resource-upload-button', '上传到个人库');
     uploadButton.type = 'button';
-    const uploadNote = element('p', 'ubt-library-footnote', '需要仅授予此资源仓库 Contents: Read and write 的 Fine-grained PAT。令牌不会写入插件设置或浏览器存储；关闭页面后需重新输入。正式资源目录不可通过此入口写入。');
+    const uploadNote = element('p', 'ubt-library-footnote', '个人上传库目前为私有仓库。请使用仅授予 unbound-uploads 仓库 Contents: Read and write 的 Fine-grained PAT；令牌只保存在当前页面内存，关闭页面后需重新输入。正式资源库只读，草稿库不会出现在资源列表中。输入令牌后点击“刷新清单”即可加载个人资源。');
     uploadFields.append(token, uploadType, uploadName, uploadDescription, uploadVersion, uploadFile, uploadButton, uploadNote);
     upload.append(uploadSummary, uploadFields);
 
-    const footer = element('p', 'ubt-library-footnote', '资源下载为本地文件；上传只写入 user-modifications/，不会覆盖 official/。当前版本不会自动覆盖酒馆中的现有预设或角色卡。');
+    const footer = element('p', 'ubt-library-footnote', '正式资源从 u-assets-7f3c2 读取；个人资源从 unbound-uploads 读取和上传。两者完全分离，上传不会修改正式资源清单。当前版本不会自动覆盖酒馆中的现有预设或角色卡。');
     container.append(header, toolbar, status, list, upload, footer);
 
     let resources = [];
@@ -141,7 +142,10 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
                 const previous = download.textContent;
                 download.textContent = '下载中…';
                 try {
-                    const response = await downloadLibraryResource(repository, resource, { branch });
+                    const sourceRepository = resource._repository || repository;
+                    const sourceBranch = resource._branch || branch;
+                    const sourceToken = resource._source === 'personal' ? token.value.trim() : '';
+                    const response = await downloadLibraryResource(sourceRepository, resource, { branch: sourceBranch, accessToken: sourceToken });
                     const blob = await response.blob();
                     if (resource.sha256) {
                         const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
@@ -164,7 +168,10 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
                 const previous = importButton.textContent;
                 importButton.textContent = '导入中…';
                 try {
-                    const response = await downloadLibraryResource(repository, resource, { branch });
+                    const sourceRepository = resource._repository || repository;
+                    const sourceBranch = resource._branch || branch;
+                    const sourceToken = resource._source === 'personal' ? token.value.trim() : '';
+                    const response = await downloadLibraryResource(sourceRepository, resource, { branch: sourceBranch, accessToken: sourceToken });
                     const blob = await response.blob();
                     if (resource.sha256) {
                         const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
@@ -204,8 +211,19 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         status.textContent = '正在读取 GitHub 资源清单……';
         try {
             const result = await fetchLibraryCatalog(repository, { branch });
-            resources = result.catalog.resources;
-            status.textContent = '已连接 ' + result.repository.fullName + ' · ' + resources.length + ' 项资源';
+            resources = result.catalog.resources.map(item => ({ ...item, _repository: repository, _branch: branch, _source: 'official' }));
+            const accessToken = token.value.trim();
+            if (accessToken) {
+                try {
+                    const personal = await fetchLibraryCatalog(uploadsRepository, { branch, accessToken });
+                    resources.push(...personal.catalog.resources.map(item => ({ ...item, _repository: uploadsRepository, _branch: branch, _source: 'personal' })));
+                    status.textContent = '正式资源 ' + result.catalog.resources.length + ' 项 · 个人上传 ' + personal.catalog.resources.length + ' 项';
+                } catch (error) {
+                    status.textContent = '正式资源已连接；个人上传库读取失败：' + error.message;
+                }
+            } else {
+                status.textContent = '已连接正式资源库 ' + result.repository.fullName + ' · ' + result.catalog.resources.length + ' 项；输入个人库令牌并刷新可加载私有资源';
+            }
             render();
         } catch (error) {
             resources = [];
@@ -266,8 +284,8 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         const slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'resource';
         const id = slug + '-' + Date.now().toString(36);
         const directory = type === 'preset' ? 'presets' : 'characters';
-        const path = 'user-modifications/' + directory + '/' + id + '-v' + version + '.' + extension;
-        const apiRoot = repositoryApiRoot(repository);
+        const path = (type === 'preset' ? 'presets' : 'character-cards') + '/' + id + '-v' + version + '.' + extension;
+        const apiRoot = repositoryApiRoot(uploadsRepository);
         const encoded = bytesToBase64(bytes);
 
         await githubRequest(apiRoot + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), 'PUT', {
@@ -294,7 +312,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
             branch,
         }, accessToken);
         uploadFile.value = '';
-        status.textContent = '上传完成：' + name + ' 已登记在个人修改区。';
+        status.textContent = '上传完成：' + name + ' 已登记在个人上传库。';
         await load();
     }
 
@@ -303,7 +321,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         uploadButton.textContent = '上传中…';
         try { await uploadPersonalResource(); }
         catch (error) { status.textContent = '上传失败：' + error.message; }
-        finally { uploadButton.disabled = false; uploadButton.textContent = '上传到个人修改区'; }
+        finally { uploadButton.disabled = false; uploadButton.textContent = '上传到个人库'; }
     });
 
     refresh.addEventListener('click', load);
