@@ -3,6 +3,7 @@ import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } 
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
 import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prompt-orchestrator.js';
+import { createModuleManager } from './core/module-manager.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -21,6 +22,7 @@ const DEFAULT_SETTINGS = {
     maxInjectionChars: 6500,
     promptModuleStates: {},
     promptBudgetChars: 7000,
+    moduleStates: {},
 };
 
 let host;
@@ -33,6 +35,7 @@ let activeDb;
 let settings = { ...DEFAULT_SETTINGS };
 let panel;
 let promptOrchestrator;
+let moduleManager;
 let listeners = [];
 let loadSerial = 0;
 let saveQueue = Promise.resolve();
@@ -639,8 +642,9 @@ function initializePromptOrchestrator() {
 
 function renderPromptModules() {
     const container = document.getElementById('ubt-prompt-module-list');
-    if (!container || !promptOrchestrator) return;
+    if (!container) return;
     container.replaceChildren();
+    if (!promptOrchestrator) { addText(container, 'p', '提示词编排模块当前已停用。', 'ubm-note'); return; }
     for (const module of promptOrchestrator.list()) {
         const row = document.createElement('label');
         row.className = 'ubt-prompt-module';
@@ -665,6 +669,78 @@ function renderPromptModules() {
     }
 }
 
+
+function registerApplicationModules() {
+    moduleManager = createModuleManager({
+        onError: (message, error) => console.error(message, error),
+    });
+    moduleManager.register({
+        id: 'prompt-orchestrator',
+        name: '提示词编排与叙事规则',
+        description: '统一管理 AI 创作提示词模块。',
+        enabled: settings.moduleStates?.['prompt-orchestrator'] !== false,
+        start: () => initializePromptOrchestrator(),
+        stop: () => { promptOrchestrator = null; },
+        getStatus: () => promptOrchestrator ? '运行中' : '已停用',
+    });
+    moduleManager.register({
+        id: 'memory-engine',
+        name: '记忆管理',
+        description: '会话记忆、检索、人物认知、分支与快照。',
+        enabled: settings.moduleStates?.['memory-engine'] !== false,
+        start: () => bindEvents(),
+        stop: () => unbindEvents(),
+        getStatus: () => activeDb ? '会话已加载' : '等待会话',
+    });
+    moduleManager.register({
+        id: 'resource-center',
+        name: '资源中心',
+        description: '通过统一终端入口管理 GitHub 资源。',
+        enabled: settings.moduleStates?.['resource-center'] !== false,
+        start: () => {
+            const container = document.querySelector('#ubt-library-center');
+            if (!container) throw new Error('资源中心容器尚未挂载。');
+            mountLibraryCenter(container);
+        },
+        stop: () => document.querySelector('#ubt-library-center')?.replaceChildren(),
+        getStatus: () => document.querySelector('#ubt-library-center')?.childElementCount ? '运行中' : '未挂载',
+    });
+}
+
+function renderApplicationModules() {
+    const container = document.getElementById('ubt-app-module-list');
+    if (!container || !moduleManager) return;
+    container.replaceChildren();
+    for (const module of moduleManager.list()) {
+        const row = document.createElement('label');
+        row.className = 'ubt-prompt-module';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = module.enabled;
+        checkbox.addEventListener('change', async () => {
+            checkbox.disabled = true;
+            try {
+                await moduleManager.setEnabled(module.id, checkbox.checked, { context: ctx });
+                settings.moduleStates = Object.fromEntries(moduleManager.list().map(item => [item.id, item.enabled]));
+                await saveSettings();
+                renderApplicationModules();
+                renderPromptModules();
+                setStatus(module.name + (checkbox.checked ? '已启用' : '已停用'));
+            } catch (error) {
+                checkbox.checked = module.enabled;
+                setStatus(module.name + '切换失败：' + error.message, false);
+                checkbox.disabled = false;
+            }
+        });
+        const copy = document.createElement('span');
+        copy.className = 'ubt-prompt-module-copy';
+        addText(copy, 'strong', module.name);
+        addText(copy, 'small', module.description + ' · ' + module.status);
+        row.append(checkbox, copy);
+        container.append(row);
+    }
+}
+
 function mountPanel() {
     if (document.getElementById('ubm-extension-root')) return;
     const settingsHost = document.querySelector('#extensions_settings');
@@ -683,8 +759,8 @@ function mountPanel() {
           <div class="ubt-brand-mark" aria-hidden="true">U</div>
           <div class="ubt-hero-copy">
             <div class="ubt-eyebrow">UNBOUND CREATIVE TOOLBOX</div>
-            <div class="ubt-hero-title">无界 · 创作工具箱</div>
-            <div class="ubt-hero-subtitle">记忆、角色卡与预设，统一管理的创作工作台</div>
+            <div class="ubt-hero-title">无界终端</div>
+            <div class="ubt-hero-subtitle">统一管理 AI 创作模块、记忆、资源与插件</div>
           </div>
           <div class="ubt-version">BETA <span>0.3.0</span></div>
         </div>
@@ -706,7 +782,7 @@ function mountPanel() {
             <div class="ubt-module-desc">正式版与个人修改版分离</div><span class="ubt-module-state ubt-state-planned">待接入</span>
           </div>
         </div>
-        <section class="ubt-prompt-manager"><div class="ubt-section-caption"><span>模块管理 · AI 创作提示词</span><span>PROMPT MODULES</span></div><p class="ubm-note">模块由本地调度器组合注入当前生成请求，不会额外调用模型。可按需要启用或停用。</p><div id="ubt-prompt-module-list" class="ubt-prompt-module-list"></div></section>
+        <section class="ubt-prompt-manager"><div class="ubt-section-caption"><span>模块管理</span><span>MODULE MANAGEMENT</span></div><div id="ubt-app-module-list" class="ubt-prompt-module-list"></div><div class="ubt-section-caption"><span>AI 创作提示词模块</span><span>PROMPT MODULES</span></div><p class="ubm-note">模块由本地调度器组合注入当前生成请求，不会额外调用模型。可按需要启用或停用。</p><div id="ubt-prompt-module-list" class="ubt-prompt-module-list"></div></section>
         <section id="ubt-library-center" class="ubt-library-center"></section>
         <div class="ubt-section-caption"><span>工作区</span><span>MEMORY WORKSPACE</span></div>
         <section id="ubm-panel">
@@ -748,8 +824,7 @@ function mountPanel() {
     settingsHost.append(root);
     panel = root.querySelector('#ubm-panel');
     renderPromptModules();
-    try { mountLibraryCenter(root.querySelector('#ubt-library-center')); }
-    catch (error) { console.error('[Unbound Toolbox] resource center failed to mount', error); }
+    renderApplicationModules();
     root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
     root.querySelector('#ubm-check-updates').addEventListener('click', checkForUpdates);
     
@@ -1052,6 +1127,11 @@ async function importDatabase(event) {
     finally { event.target.value = ''; }
 }
 
+function unbindEvents() {
+    if (eventSource) for (const [eventName, handler] of listeners) eventSource.removeListener?.(eventName, handler);
+    listeners = [];
+}
+
 function bindEvents() {
     bindEvent('CHAT_CHANGED', async () => {
         try { await loadCurrentChat(true); lastStatus = '已切换并加载当前会话记忆'; updatePanel(); }
@@ -1088,9 +1168,13 @@ export async function activate() {
     if (!ctx || !eventSource || !eventTypes) throw new Error('SillyTavern 1.19.1 context/event API unavailable');
     host = { api: { chat: { current: { handle: getLegacyHandle } }, extension: { store: getGlobalStore() } } };
     await loadSettings();
-    initializePromptOrchestrator();
+    registerApplicationModules();
+    if (moduleManager.isEnabled('prompt-orchestrator')) await moduleManager.start('prompt-orchestrator', { context: ctx });
     mountPanel();
-    bindEvents();
+    if (moduleManager.isEnabled('memory-engine')) await moduleManager.start('memory-engine', { context: ctx });
+    if (moduleManager.isEnabled('resource-center')) await moduleManager.start('resource-center', { context: ctx });
+    renderApplicationModules();
+    renderPromptModules();
     try {
         await loadCurrentChat(true);
         lastStatus = '记忆插件已启动；当前会话已隔离加载';
@@ -1101,12 +1185,14 @@ export async function activate() {
 }
 
 export async function deactivate() {
-    if (eventSource) for (const [eventName, handler] of listeners) eventSource.removeListener?.(eventName, handler);
-    listeners = [];
+    if (moduleManager) await moduleManager.stopAll({ context: ctx });
+    unbindEvents();
+    moduleManager = null;
     document.getElementById('ubm-extension-root')?.remove();
     document.getElementById('ubm-panel')?.remove();
     panel = null;
     promptOrchestrator = null;
+    moduleManager = null;
     activeHandle = null;
     activeChatId = null;
     activeDb = null;

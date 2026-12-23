@@ -72,3 +72,12 @@ Current version: **0.4.0-beta**
 - Module toggles and priority state are saved in `extensionSettings.unbound-memory`; no additional model/API calls are made.
 - The prompt module manager is visible in the extension panel. The existing IndexedDB memory schema and namespace were not changed.
 - This is a first integration, not full module-management completion. Remaining work: lifecycle integration for memory/resource modules, terminal navigation and unified GitHub service, prompt trigger/model adapters, update/install workflow, and live SillyTavern 1.19.1 tests.
+
+
+## Terminal and application module lifecycle v1 (in development)
+- The extension shell is now named **无界终端** and registers prompt orchestration, memory engine, and resource center through the application module manager.
+- Application modules can be independently enabled/disabled; their enabled state is persisted in extension settings.
+- Memory event listeners are attached only while the memory module is enabled. The resource center is mounted/unmounted through its module lifecycle.
+- The prompt orchestrator is now lifecycle-managed; its writing prompt modules remain independently switchable inside Module Management.
+- Existing memory IndexedDB namespace and schema remain unchanged.
+- Remaining P0: move every GitHub request behind the terminal GitHub service, add terminal navigation and resource/update views, and validate full update/install limits on the SillyTavern server side.
