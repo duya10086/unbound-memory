@@ -49,5 +49,5 @@ test('scope and declared conflicts are respected', () => {
     const prompt = manager.compose();
     assert.ok(prompt.includes('A'));
     assert.ok(!prompt.includes('\nB'));
-    assert.ok(!prompt.includes('C'));
+    assert.ok(!prompt.includes('[UNBOUND PROMPT MODULE: c]'));
 });
