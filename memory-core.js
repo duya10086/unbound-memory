@@ -325,8 +325,9 @@ export function retrieve(db, chatId, query, options = {}) {
         const exactSubject = options.entityIds?.includes(record.subjectId) || options.entityIds?.includes(record.objectId) ? 4 : 0;
         const typeBoost = options.recordTypes?.includes(record.recordType) ? 2 : 0;
         const recency = Math.max(0, 1 - (Date.now() - Date.parse(record.createdAt ?? now())) / (1000 * 60 * 60 * 24 * 30));
-        return { record, score: overlap + exactSubject + typeBoost + recency * 0.25 };
-    }).filter(x => x.score > 0 || terms.size === 0)
+        const matched = overlap > 0 || exactSubject > 0 || typeBoost > 0;
+        return { record, matched, score: overlap + exactSubject + typeBoost + recency * 0.25 };
+    }).filter(x => terms.size === 0 || x.matched)
       .sort((a, b) => b.score - a.score)
       .slice(0, topK);
     return ranked.map(x => ({ ...x.record, retrievalScore: Number(x.score.toFixed(3)) }));
