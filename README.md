@@ -7,7 +7,7 @@
 - **记忆模块**：现有会话隔离记忆引擎，包含记录、检索、注入、人物认知隔离、分支和快照。
 - **预设模块**：负责 SillyTavern 预设导入、结构识别、原始文件保留、版本差异和独立个人修改通道。
 - **角色卡模块**：负责 PNG/JSON 角色卡解析、元数据识别、原始文件保留和版本差异。
-- **资源中心**：通过独立 GitHub 资源仓库分发正式版与个人修改版。
+- **资源中心**：分别连接正式资源库、研究草稿库和个人上传库；草稿不进入可导入清单。
 - **叙事模块**：预留为未来独立模块，不与记忆引擎耦合。
 
 ## 当前开发基础（0.4.0-beta）
@@ -22,22 +22,21 @@
 
 **当前边界：** 资源中心 UI、GitHub 个人修改版上传和酒馆原生导入入口已经接通；但尚未完成完整版本差异界面、独立模块启停和用户本机 SillyTavern 1.19.1 实机验收。
 
-## GitHub 资源仓库规范（规划）
+## GitHub 资源仓库
 
-资源仓库与插件代码仓库分离。正式版与个人修改版必须物理分目录保存，上传个人修改不会覆盖正式资源。每个资源通过 catalog 条目记录稳定 ID、类型、版本、路径、格式、来源版本和 SHA-256。
+资源分为三个独立仓库，插件源码另存于本仓库：
 
-建议目录：
+| 仓库 | 用途 | 插件权限 |
+|---|---|---|
+| `duya10086/u-assets-7f3c2` | 正式发布资源 | 公开只读 |
+| `duya10086/unbound-drafts` | 研究、架构、实验和未完成规格 | 不接入资源导入 |
+| `duya10086/unbound-uploads` | 用户个人预设、角色卡、世界书和原始资源 | 私有仓库；运行时 Token 读写 |
 
-```text
-library/
-├── catalog.json
-├── official/
-│   ├── presets/
-│   └── characters/
-└── user-modifications/
-    ├── presets/
-    └── characters/
-```
+个人上传库使用独立 `catalog.json`。预设存放于 `presets/`，角色卡存放于 `character-cards/`。正式资源库不接受资源中心上传；草稿库不作为可导入资源源。
+
+资源中心可公开读取正式资源。访问私有个人上传库时，用户在当前页面输入仅限 `unbound-uploads` 仓库 Contents 读写权限的 Fine-grained PAT。令牌只保存在页面内存，不写入插件设置、IndexedDB、localStorage 或源码。个人上传与正式发布必须经过独立审核和复制流程。
+
+详细约定见 [resources/README.md](resources/README.md)。
 
 ## 更新
 
@@ -53,19 +52,20 @@ npm run check
 ## 已知边界
 
 - 记忆注入当前仍接入 Chat Completion 的 `CHAT_COMPLETION_PROMPT_READY`；Text Completion 等路径尚未覆盖。
-- GitHub 公共读取不需要登录；上传个人修改版需要在资源中心运行时输入仅限资源仓库 Contents 读写权限的 Fine-grained PAT，不能把 ChatGPT 的 GitHub 连接误当成酒馆浏览器里的授权。
+- 正式资源公开读取不需要登录；私有个人上传库的目录读取、文件下载和上传均需要在资源中心运行时输入仅限 `unbound-uploads` 的 Fine-grained PAT。ChatGPT 的 GitHub 连接不等于酒馆浏览器里的授权。
 - 角色卡 PNG 的压缩 iTXt 元数据及其他非标准扩展字段仍需补充测试。
 - 预设存在不同版本和第三方扩展结构，解析器必须保留未知字段，不能假定所有预设都采用同一格式。
 - 尚未完成用户本机 SillyTavern 1.19.1 实机验收；CI 通过不等于安装验收。
 
 ## Plugin integration
 
-The Unbound creative toolbox reads this catalog from its resource center. Public browsing and downloading require no token. Uploading personal variants uses a GitHub fine-grained personal access token limited to this repository with Contents read/write permission. The plugin keeps the token in page memory only and writes uploads exclusively under `user-modifications/`.
-
+The resource center separates public official resources from private personal uploads. It never loads the draft repository as an importable catalog. Public official downloads require no token; private personal catalog reads, downloads and uploads use a Fine-grained PAT restricted to `unbound-uploads` with Contents read/write permission. The token stays in page memory only.
 
 ## GitHub resource center
 
-The resource center is connected to the separate public library at `https://github.com/duya10086/u-assets-7f3c2`. It reads `catalog.json`, filters preset/character resources, downloads files with SHA-256 verification, and supports personal uploads under `user-modifications/` using a repository-scoped fine-grained token entered at runtime. Native SillyTavern import actions are available through the 1.19.1 adapter. Visual version-diff review and live host acceptance remain outstanding.
+The resource center reads the official catalog from `u-assets-7f3c2` and, when the user enters the private repository token, merges personal resources from `unbound-uploads`. Presets are uploaded under `presets/`; character cards under `character-cards/`. Private files are retrieved through the authenticated Contents API, with a Git Blob fallback for files above the inline Contents response limit. SHA-256 verification is retained. The draft repository is not exposed to import or upload actions.
+
+The repository separation and authenticated access have automated tests. Live private-token behavior and SillyTavern 1.19.1 installation/import still require real-instance verification.
 
 
 ## 多软件适配与酒馆导入
