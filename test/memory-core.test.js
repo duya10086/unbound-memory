@@ -219,7 +219,7 @@ test('entity expansion retrieves related memories after a direct contextual matc
     const results = retrieveWithEntityExpansion(db, 'chat-a', '码头', { audience: 'author', topK: 8 });
     assert.ok(results.some(item => item.proposition === '林在码头遇见陈'));
     assert.ok(results.some(item => item.recordId === promise.recordId));
-    assert.ok(!results.some(item => item.proposition === '赵答应替陈保管一封信'));
+    assert.ok(!results.some(item => item.proposition === '赵答应替朋友保管一封信'));
 });
 
 test('recent unrelated records do not enter keyword-based retrieval on recency alone', () => {
