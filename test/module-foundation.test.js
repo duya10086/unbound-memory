@@ -126,3 +126,30 @@ test('resource upload validates semantic versions and normalizes GitHub reposito
     assert.equal(repositoryApiRoot('https://github.com/duya10086/u-assets-7f3c2'), 'https://api.github.com/repos/duya10086/u-assets-7f3c2');
     assert.equal(repositoryApiRoot('duya10086/u-assets-7f3c2'), 'https://api.github.com/repos/duya10086/u-assets-7f3c2');
 });
+
+
+test('module manager supports dependency order and enable/disable lifecycle', async () => {
+    const calls = [];
+    const manager = createModuleManager();
+    manager.register({ id: 'terminal', start: async () => calls.push('terminal:start'), stop: async () => calls.push('terminal:stop') });
+    manager.register({ id: 'prompt', dependsOn: ['terminal'], start: async () => calls.push('prompt:start'), stop: async () => calls.push('prompt:stop') });
+    await manager.startAll({});
+    assert.deepEqual(calls, ['terminal:start', 'prompt:start']);
+    await assert.rejects(manager.setEnabled('terminal', false, {}), /dependent modules/);
+    await manager.setEnabled('prompt', false, {});
+    await manager.setEnabled('terminal', false, {});
+    assert.deepEqual(calls.slice(-2), ['prompt:stop', 'terminal:stop']);
+    assert.equal(manager.list().find(item => item.id === 'prompt').enabled, false);
+});
+
+test('disabled modules are skipped during startup and can be enabled later', async () => {
+    let starts = 0;
+    const manager = createModuleManager();
+    manager.register({ id: 'optional', enabled: false, start: async () => { starts += 1; } });
+    const results = await manager.startAll({});
+    assert.deepEqual(results, [{ id: 'optional', ok: true, skipped: true }]);
+    assert.equal(starts, 0);
+    await manager.setEnabled('optional', true, {});
+    assert.equal(starts, 1);
+    assert.equal(manager.isStarted('optional'), true);
+});
