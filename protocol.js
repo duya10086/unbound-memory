@@ -62,7 +62,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         const candidates = (items ?? []).filter(Boolean).slice(0, limit);
         if (!candidates.length) return;
         const heading = [ '', title, ...(description ? [description] : []) ];
-        const headingCost = heading.join('\n').length;
+        const headingCost = heading.join('\n').length + 1;
         const rendered = candidates.map(format);
         const accepted = [];
         let cost = used + headingCost;
