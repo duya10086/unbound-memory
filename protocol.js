@@ -43,14 +43,14 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         '【检索记录】',
     ];
     for (const record of records ?? []) {
-        const line = `- [ID:${record.recordId}|${record.recordType}|${record.truthStatus}|${record.visibility}|置信度:${record.confidence ?? '未知'}|主体:${record.subjectId ?? '无'}|控制:${record.actorControl ?? 'unknown'}] ${safeText(record.proposition)}`;
+        const line = `- [ID:${record.recordId}|${record.recordType}|${record.truthStatus}|${record.visibility}|认知:${record.knowledgeStatus ?? '未标注'}|置信度:${record.confidence ?? '未知'}|主体:${record.subjectId ?? '无'}|控制:${record.actorControl ?? 'unknown'}] ${safeText(record.proposition)}`;
         if (lines.join('\n').length + line.length > maxChars) break;
         lines.push(line);
     }
     if (options.liveState?.length) {
         lines.push('', '【当前状态索引】');
         for (const state of options.liveState.slice(0, 20)) {
-            const line = `- [${state.recordId}|${state.truthStatus}|置信度:${state.confidence ?? '未知'}] ${safeText(state.proposition, 360)}`;
+            const line = `- [${state.recordId}|${state.recordType ?? 'state'}|${state.truthStatus}|${state.visibility ?? '未标注'}|认知:${state.knowledgeStatus ?? '未标注'}|置信度:${state.confidence ?? '未知'}|主体:${state.subjectId ?? '无'}] ${safeText(state.proposition, 360)}`;
             if (lines.join('\n').length + line.length > maxChars) break;
             lines.push(line);
         }
