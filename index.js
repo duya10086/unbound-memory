@@ -475,7 +475,17 @@ async function onPromptReady(eventData) {
             if (db && db.chatId === targetChatId && activeChatId === targetChatId && activeHandle === targetHandle) {
                 const lastUserIndex = eventData.chat.reduce((last, item, index) => item?.role === 'user' ? index : last, -1);
                 const query = lastUserIndex >= 0 ? contentToText(eventData.chat[lastUserIndex]?.content) : '';
-                const retrievedRecords = retrieve(db, targetChatId, query, {
+                // Brief user turns often omit names and context; include the immediately preceding
+                // assistant/user exchange so retrieval can resolve the active scene without
+                // scanning or indexing the entire conversation on every generation.
+                const retrievalQuery = eventData.chat
+                    .slice(Math.max(0, lastUserIndex - 3), lastUserIndex + 1)
+                    .filter(item => item?.role === 'user' || item?.role === 'assistant')
+                    .map(item => contentToText(item.content))
+                    .filter(Boolean)
+                    .join('\\n')
+                    .slice(-4000);
+                const retrievedRecords = retrieve(db, targetChatId, retrievalQuery || query, {
                     audience: 'author',
                     branchId: db.activeBranchId,
                     topK: settings.topK,
