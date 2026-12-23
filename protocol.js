@@ -77,7 +77,8 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
     };
 
     // Current state is the most time-sensitive context; do not let old events crowd it out.
-    const states = [...(options.liveState ?? [])]\n        .sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0))\n        .slice(0, 20);
+    const states = [...(options.liveState ?? [])]
+        .sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0))\n        .slice(0, 20);
     for (const state of states) if (state.recordId) seenIds.add(state.recordId);
     appendSection('【当前状态索引】', '优先参考当前状态；若与旧事件不同，先判断是否属于正常变化。', states, state =>
         `- [${state.recordId}|类型:${state.recordType ?? 'state'}|${state.truthStatus}|${state.visibility ?? '未标注'}|认知:${state.knowledgeStatus ?? '未标注'}|置信度:${state.confidence ?? '未知'}|主体:${state.subjectId ?? '无'}] ${safeText(state.proposition, 360)}`
