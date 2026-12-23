@@ -92,3 +92,7 @@ The local Prompt Orchestrator composes independently enabled writing modules and
 
 ## Unbound Terminal and module lifecycle
 The extension panel is the Unbound Terminal entry point. It registers the Prompt Orchestrator, memory engine, and resource center through the application module manager. These application modules can be enabled or disabled independently, and their states are persisted in extension settings. AI-writing prompt modules are managed within the Prompt Orchestrator. The terminal/GitHub service unification and complete update/install workflow are still being implemented.
+
+
+## Unified GitHub transport
+All GitHub network requests initiated by the UI extension are routed through `core/github-service.js`, owned by Unbound Terminal. The service centralizes HTTPS/host validation, API headers, JSON requests, archive URL generation, and per-request token handling. Fine-grained tokens are never retained by the service. Resource catalog access, downloads, personal uploads and update-manifest checks use this transport.

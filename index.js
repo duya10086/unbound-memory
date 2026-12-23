@@ -3,6 +3,7 @@ import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } 
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
 import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prompt-orchestrator.js';
+import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
 
 const EXT_ID = 'unbound-memory';
@@ -11,7 +12,7 @@ const DB_KEY = 'database';
 const CURRENT_VERSION = '0.4.0-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
-const UPDATE_ARCHIVE_URL = 'https://github.com/duya10086/unbound-memory/archive/refs/heads/main.zip';
+const UPDATE_ARCHIVE_URL = githubService.archiveUrl('duya10086/unbound-memory', 'main');
 let updateAvailable = false;
 let updatePackageUrl = '';
 const DEFAULT_SETTINGS = {
@@ -581,10 +582,7 @@ function compareVersions(left, right) {
 }
 
 async function fetchLatestManifest() {
-    const response = await fetch(UPDATE_MANIFEST_API, {
-        cache: 'no-store',
-        headers: { Accept: 'application/vnd.github+json' },
-    });
+    const response = await githubService.fetch(UPDATE_MANIFEST_API);
     if (!response.ok) {
         const detail = response.status === 403 || response.status === 429
             ? 'GitHub API 请求次数受限，请稍后再试。'
