@@ -157,6 +157,28 @@ export function applyOperations(db, chatId, operations, context = {}) {
     return results;
 }
 
+/**
+ * Apply a batch as one logical commit. The working copy is discarded if any
+ * operation fails, so callers never persist a partially applied batch.
+ */
+export function applyOperationsAtomic(db, chatId, operations, context = {}) {
+    assertSession(db, chatId);
+    if (!Array.isArray(operations)) throw new TypeError('operations must be an array');
+    if (operations.length > 20) throw new TypeError('too many operations in one commit');
+
+    const working = clone(db);
+    const results = applyOperations(working, chatId, operations, context);
+    if (results.some(result => !result.ok)) {
+        return results.map(result => result.ok
+            ? { ...result, ok: false, batchAborted: true, error: 'batch aborted because another operation failed' }
+            : { ...result, batchAborted: true });
+    }
+
+    for (const key of Object.keys(db)) delete db[key];
+    Object.assign(db, working);
+    return results.map(result => ({ ...result, committed: true }));
+}
+
 function branchPath(db, branchId) {
     const path = [];
     let current = db.branches[branchId];
@@ -180,7 +202,9 @@ function visibleAtBranch(db, record, branchId) {
 
 export function rebuildStateIndex(db, chatId, branchId = db.activeBranchId) {
     assertSession(db, chatId);
-    const retracted = new Set(Object.values(db.records).filter(r => r.retracted).map(r => r.retracts));
+    const retracted = new Set(Object.values(db.records)
+        .filter(r => r.retracted && visibleAtBranch(db, r, branchId))
+        .map(r => r.retracts));
     const latest = new Map();
     for (const record of Object.values(db.records)) {
         if (record.recordType !== 'state' || record.retracted || retracted.has(record.recordId)) continue;
@@ -282,7 +306,9 @@ export function retrieve(db, chatId, query, options = {}) {
     const povCharacterId = options.povCharacterId ?? null;
     const topK = Math.max(1, Math.min(options.topK ?? 12, 100));
     const terms = new Set(tokenize(query));
-    const retracted = new Set(Object.values(db.records).filter(r => r.retracted).map(r => r.retracts));
+    const retracted = new Set(Object.values(db.records)
+        .filter(r => r.retracted && visibleAtBranch(db, r, branchId))
+        .map(r => r.retracts));
     const latest = new Map();
     for (const record of Object.values(db.records)) {
         if (!visibleAtBranch(db, record, branchId)) continue;
