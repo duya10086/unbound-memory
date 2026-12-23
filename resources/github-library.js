@@ -87,7 +87,7 @@ export async function downloadLibraryResource(repository, resource, { branch = '
         if (!response.ok) throw new Error(`下载资源失败：HTTP ${response.status}`);
         const file = await response.json();
         if (file.type !== 'file' || typeof file.content !== 'string') throw new Error('GitHub 返回的个人资源文件无效。');
-        const binary = atob(file.content.replace(/\\s/g, ''));
+        const binary = atob(file.content.replace(/\s/g, ''));
         const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
         return new Response(bytes, { status: 200, headers: { 'Content-Type': file.encoding === 'base64' ? 'application/octet-stream' : 'text/plain' } });
     }
