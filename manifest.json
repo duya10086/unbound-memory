@@ -1,7 +1,7 @@
 {
-  "display_name": "无界·创作工具箱（Beta）",
+  "display_name": "无界终端（Beta）",
   "author": "Unbound Memory Project",
-  "version": "0.4.0-beta",
+  "version": "0.5.0-beta",
   "js": "index.js",
   "css": "style.css",
   "homePage": "https://github.com/duya10086/unbound-memory",
