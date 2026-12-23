@@ -483,7 +483,7 @@ async function onPromptReady(eventData) {
                     .filter(item => item?.role === 'user' || item?.role === 'assistant')
                     .map(item => contentToText(item.content))
                     .filter(Boolean)
-                    .join('\\n')
+                    .join('\n')
                     .slice(-4000);
                 const retrievedRecords = retrieve(db, targetChatId, retrievalQuery || query, {
                     audience: 'author',
