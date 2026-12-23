@@ -82,3 +82,44 @@ test('memory injection preserves knowledge status and ownership for retrieved an
     assert.match(output, /主体:陈/);
     assert.match(output, /character_scoped/);
 });
+
+
+test('current state is injected before old records and duplicate state records are removed', () => {
+    const state = {
+        recordId: 'state-1', recordType: 'state', truthStatus: 'confirmed',
+        visibility: 'reader_known', proposition: '林目前受伤',
+    };
+    const output = buildMemoryInjection([
+        state,
+        { recordId: 'old-1', recordType: 'event', truthStatus: 'confirmed', visibility: 'reader_known', proposition: '林曾经参加宴会' },
+    ], [], { autoCapture: false, liveState: [state] });
+    assert.equal(output.match(/state-1/g)?.length, 1);
+    assert.ok(output.indexOf('【当前状态索引】') < output.indexOf('【检索记录】'));
+    assert.ok(output.indexOf('林目前受伤') < output.indexOf('林曾经参加宴会'));
+});
+
+test('large retrieval lists cannot crowd current state out of the injection budget', () => {
+    const records = Array.from({ length: 30 }, (_, index) => ({
+        recordId: 'old-' + index, recordType: 'event', truthStatus: 'confirmed',
+        visibility: 'reader_known', proposition: '较早的历史事件'.repeat(12),
+    }));
+    const state = {
+        recordId: 'now-1', recordType: 'state', truthStatus: 'confirmed',
+        visibility: 'reader_known', proposition: '人物现在欠下三个月房租',
+    };
+    const output = buildMemoryInjection(records, [], {
+        autoCapture: false, maxChars: 1800, liveState: [state],
+    });
+    assert.match(output, /人物现在欠下三个月房租/);
+    assert.ok(output.length <= 1800);
+});
+
+test('unresolved review items are prioritized ahead of historical text hits', () => {
+    const output = buildMemoryInjection([], [
+        { status: 'needs_review', reason: '某条来源被编辑，相关结论待核对' },
+    ], {
+        autoCapture: false,
+        historyHits: [{ index: 2, role: 'assistant', text: '很久以前的一段对话' }],
+    });
+    assert.ok(output.indexOf('【待核对事项】') < output.indexOf('【历史原文检索片段】'));
+});
