@@ -1,6 +1,7 @@
 import { fetchLibraryCatalog, downloadLibraryResource, validateCatalog, parseRepositoryInput } from '../resources/github-library.js';
 import { registerPlatformAdapter, getPlatformAdapter } from '../adapters/registry.js';
 import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
+import { githubService } from '../core/github-service.js';
 
 
 const DEFAULT_REPOSITORY = 'https://github.com/duya10086/u-assets-7f3c2';
@@ -236,22 +237,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     }
 
     async function githubRequest(url, method, body, accessToken) {
-        const response = await fetch(url, {
-            method,
-            headers: {
-                Accept: 'application/vnd.github+json',
-                Authorization: 'Bearer ' + accessToken,
-                'X-GitHub-Api-Version': '2022-11-28',
-                ...(body ? { 'Content-Type': 'application/json' } : {}),
-            },
-            ...(body ? { body: JSON.stringify(body) } : {}),
-        });
-        if (!response.ok) {
-            let detail = '';
-            try { detail = (await response.json()).message || ''; } catch {}
-            throw new Error('GitHub API HTTP ' + response.status + (detail ? '：' + detail : ''));
-        }
-        return response.status === 204 ? null : response.json();
+        return githubService.json(url, { method, body, accessToken });
     }
 
     function bytesToBase64(bytes) {
