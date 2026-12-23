@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from '../modules/prompt-orchestrator.js';
+
+test('default prompt modules are independent and enabled', () => {
+    const manager = createPromptOrchestrator();
+    assert.equal(manager.list().length, DEFAULT_PROMPT_MODULES.length);
+    assert.ok(manager.compose().includes('[UNBOUND PROMPT MODULE: world-foundation]'));
+});
+
+test('module enablement is serializable', () => {
+    const manager = createPromptOrchestrator();
+    manager.setEnabled('author-mode', false);
+    assert.ok(!manager.compose().includes('[UNBOUND PROMPT MODULE: author-mode]'));
+    const restored = createPromptOrchestrator({ state: manager.getState() });
+    assert.ok(!restored.compose().includes('[UNBOUND PROMPT MODULE: author-mode]'));
+});
+
+test('priority and character budget are respected', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'low', priority: 1, content: 'low content', enabled: true, scopes: ['story'] },
+        { id: 'high', priority: 10, content: 'high content', enabled: true, scopes: ['story'] }
+    ] });
+    const prompt = manager.compose({ budgetChars: 1000 });
+    assert.ok(prompt.indexOf('high') < prompt.indexOf('low'));
+    assert.equal(manager.compose({ budgetChars: 5 }), '');
+});
+
+test('injection is idempotent and dry-run does not mutate chat', () => {
+    const manager = createPromptOrchestrator();
+    const dryChat = [{ role: 'user', content: 'hello' }];
+    assert.equal(manager.inject(dryChat, { dryRun: true }).injected, false);
+    assert.equal(dryChat.length, 1);
+    const chat = [{ role: 'user', content: 'hello' }];
+    assert.equal(manager.inject(chat).injected, true);
+    const count = chat.length;
+    assert.equal(manager.inject(chat).injected, false);
+    assert.equal(chat.length, count);
+});
+
+test('scope and declared conflicts are respected', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'a', priority: 2, content: 'A', enabled: true, scopes: ['story'], conflicts: ['b'] },
+        { id: 'b', priority: 1, content: 'B', enabled: true, scopes: ['story'] },
+        { id: 'c', priority: 3, content: 'C', enabled: true, scopes: ['other'] }
+    ] });
+    const prompt = manager.compose();
+    assert.ok(prompt.includes('A'));
+    assert.ok(!prompt.includes('\nB'));
+    assert.ok(!prompt.includes('C'));
+});

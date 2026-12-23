@@ -212,3 +212,13 @@
 .ubt-resource-upload-button { justify-self: end; border: 1px solid var(--SmartThemeBorderColor, rgba(128,128,128,.35)); border-radius: 8px; padding: .48rem .8rem; color: var(--SmartThemeBodyColor); background: var(--SmartThemeQuoteColor, rgba(128,128,128,.16)); cursor: pointer; }
 .ubt-resource-upload-button:disabled { opacity: .55; cursor: wait; }
 @media (max-width: 560px) { .ubt-library-upload-fields { grid-template-columns: 1fr; } }
+
+
+/* Prompt module manager */
+.ubt-prompt-manager { margin: 18px 0; padding: 14px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 12px; }
+.ubt-prompt-module-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+.ubt-prompt-module { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; cursor: pointer; }
+.ubt-prompt-module input { margin-top: 3px; flex: 0 0 auto; }
+.ubt-prompt-module-copy { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+.ubt-prompt-module-copy small { opacity: .72; line-height: 1.4; }
+.ubt-prompt-module-priority { font-size: 11px; opacity: .65; }
