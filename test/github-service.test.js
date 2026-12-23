@@ -45,3 +45,16 @@ test('archive URL is generated only for a repository and branch', () => {
     assert.equal(service.archiveUrl('owner/repo', 'main'), 'https://github.com/owner/repo/archive/refs/heads/main.zip');
     assert.throws(() => service.archiveUrl('https://evil.example/repo'), /仓库地址无效/);
 });
+
+
+test('personal tokens are never forwarded to raw content hosts', async () => {
+    let captured;
+    const service = createGitHubService({
+        fetchImpl: async (url, options) => {
+            captured = { url, options };
+            return { ok: true, status: 200, text: async () => 'file' };
+        }
+    });
+    await service.fetch('https://raw.githubusercontent.com/owner/repo/main/file.json', { accessToken: 'must-not-leak' });
+    assert.equal(captured.options.headers.Authorization, undefined);
+});
