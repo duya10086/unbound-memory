@@ -6,9 +6,10 @@ test('catalog accepts the separate personal upload layout', () => {
   const result = validateCatalog({ resources: [
     { id: 'preset-1', type: 'preset', path: 'presets/preset-1.json' },
     { id: 'card-1', type: 'character', path: 'character-cards/card-1.png' },
+    { id: 'script-1', type: 'script', path: 'scripts/script-1.js' },
     { id: 'official-1', type: 'character', path: 'official/characters/official-1.png' },
   ] });
-  assert.equal(result.resources.length, 3);
+  assert.equal(result.resources.length, 4);
 });
 
 test('catalog rejects path traversal and mismatched resource folders', () => {
@@ -65,4 +66,23 @@ test('private file downloads use the authenticated contents API', async () => {
 
 test('repository parsing accepts canonical GitHub URLs', () => {
   assert.equal(parseRepositoryInput('https://github.com/duya10086/unbound-uploads').fullName, 'duya10086/unbound-uploads');
+});
+
+
+test('script resources are downloadable data and must live under scripts/', async () => {
+  assert.throws(() => validateCatalog({ resources: [
+    { id: 'bad-script', type: 'script', path: 'presets/not-a-script.json' },
+  ] }), /文件路径无效/);
+  let request;
+  const payload = Buffer.from('export const value = 1;').toString('base64');
+  const fetchImpl = async (url, options) => {
+    request = { url, options };
+    return { ok: true, status: 200, json: async () => ({ type: 'file', encoding: 'base64', content: payload }) };
+  };
+  const response = await downloadLibraryResource('duya10086/unbound-uploads', {
+    type: 'script',
+    path: 'scripts/helper.js',
+  }, { accessToken: 'test-token', fetchImpl });
+  assert.equal(await response.text(), 'export const value = 1;');
+  assert.match(request.url, /contents\/scripts\/helper.js/);
 });

@@ -29,3 +29,7 @@ Private catalog and file reads use the authenticated GitHub Contents API. Files 
 - Personal uploads modify only the personal repository's files and catalog.
 - Drafts are never exposed as importable resources.
 - A personal resource is not an official release until it has been reviewed and deliberately published into the official repository.
+
+
+## Plugin scripts
+Personal plugin scripts are stored under `scripts/` and can be uploaded/downloaded as ordinary files. Supported formats are JS, MJS, CSS and JSON. The resource center never executes downloaded or uploaded scripts automatically; downloading is a file transfer only. Review script contents before installing them into SillyTavern.

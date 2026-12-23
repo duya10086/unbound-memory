@@ -20,10 +20,12 @@ export function validateCatalog(value) {
         const type = String(item.type ?? '').trim();
         const path = String(item.path ?? '').trim();
         if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id)) throw new Error(`第 ${index + 1} 个资源 ID 无效。`);
-        if (!['character', 'preset'].includes(type)) throw new Error(`资源 ${id} 的 type 必须是 character 或 preset。`);
+        if (!['character', 'preset', 'script'].includes(type)) throw new Error(`资源 ${id} 的 type 必须是 character、preset 或 script。`);
         const expectedFolders = type === 'preset'
             ? ['official/presets/', 'user-modifications/presets/', 'presets/']
-            : ['official/characters/', 'user-modifications/characters/', 'character-cards/'];
+            : type === 'character'
+                ? ['official/characters/', 'user-modifications/characters/', 'character-cards/']
+                : ['scripts/'];
         if (!path || path.startsWith('/') || path.split('/').includes('..') || !expectedFolders.some(prefix => path.startsWith(prefix))) {
             throw new Error(`资源 ${id} 的文件路径无效或与资源类型不匹配。`);
         }
@@ -72,7 +74,7 @@ export async function fetchLibraryCatalog(repository, { branch = 'main', fetchIm
 }
 
 export async function downloadLibraryResource(repository, resource, { branch = 'main', fetchImpl, accessToken = '', service = githubService } = {}) {
-    if (!resource?.path || !['character', 'preset'].includes(resource.type)) throw new Error('资源描述无效。');
+    if (!resource?.path || !['character', 'preset', 'script'].includes(resource.type)) throw new Error('资源描述无效。');
     const client = fetchImpl ? createGitHubService({ fetchImpl }) : service;
     if (accessToken) {
         const repo = typeof repository === 'string' ? parseRepositoryInput(repository) : repository;

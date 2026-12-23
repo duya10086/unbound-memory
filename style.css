@@ -222,3 +222,10 @@
 .ubt-prompt-module-copy { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
 .ubt-prompt-module-copy small { opacity: .72; line-height: 1.4; }
 .ubt-prompt-module-priority { font-size: 11px; opacity: .65; }
+
+
+/* Unbound Terminal navigation */
+.ubt-terminal-nav { display: flex; flex-wrap: wrap; gap: 7px; margin: 14px 0 18px; padding-bottom: 10px; border-bottom: 1px solid var(--SmartThemeBorderColor); }
+.ubt-terminal-nav button { border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; padding: 7px 13px; background: transparent; color: var(--SmartThemeBodyColor); cursor: pointer; }
+.ubt-terminal-nav button.is-active { background: var(--SmartThemeQuoteColor, rgba(128,128,128,.16)); border-color: var(--SmartThemeEmColor, var(--SmartThemeBorderColor)); font-weight: 700; }
+.ubt-terminal-view { min-width: 0; }
