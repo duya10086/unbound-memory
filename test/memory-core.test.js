@@ -211,9 +211,9 @@ test('entity expansion retrieves related memories after a direct contextual matc
         subjectId: '林',
     });
     add(db, 'chat-a', {
-        recordType: 'relation', proposition: '赵答应替陈保管一封信',
+        recordType: 'relation', proposition: '赵答应替朋友保管一封信',
         truthStatus: 'confirmed', visibility: 'reader_known',
-        subjectId: '赵', objectId: '陈',
+        subjectId: '赵', objectId: '信',
     });
 
     const results = retrieveWithEntityExpansion(db, 'chat-a', '码头', { audience: 'author', topK: 8 });
