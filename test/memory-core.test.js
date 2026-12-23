@@ -211,6 +211,16 @@ test('entity expansion retrieves related memories after a direct contextual matc
         subjectId: '林',
     });
     add(db, 'chat-a', {
+        recordType: 'relation', proposition: '林曾经救过陈',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '陈',
+    });
+    add(db, 'chat-a', {
+        recordType: 'relation', proposition: '林后来因误会疏远陈',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '陈',
+    });
+    add(db, 'chat-a', {
         recordType: 'relation', proposition: '赵答应替朋友保管一封信',
         truthStatus: 'confirmed', visibility: 'reader_known',
         subjectId: '赵', objectId: '信',
@@ -219,6 +229,8 @@ test('entity expansion retrieves related memories after a direct contextual matc
     const results = retrieveWithEntityExpansion(db, 'chat-a', '码头', { audience: 'author', topK: 8 });
     assert.ok(results.some(item => item.proposition === '林在码头遇见陈'));
     assert.ok(results.some(item => item.recordId === promise.recordId));
+    assert.ok(results.some(item => item.proposition === '林曾经救过陈'));
+    assert.ok(results.some(item => item.proposition === '林后来因误会疏远陈'));
     assert.ok(!results.some(item => item.proposition === '赵答应替朋友保管一封信'));
 });
 
