@@ -1,6 +1,6 @@
 {
-  "name": "unbound-creative-toolbox",
-  "version": "0.4.0-beta",
+  "name": "unbound-terminal",
+  "version": "0.5.0-beta",
   "private": true,
   "type": "module",
   "scripts": {
