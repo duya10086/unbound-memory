@@ -1,4 +1,4 @@
-import { createDatabase, appendTurn, applyOperationsAtomic, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, rebuildStateIndex } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperationsAtomic, forkBranch, forkSession, rollbackTo, retrieveWithEntityExpansion, getStats, getLiveState, rebuildStateIndex } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
@@ -485,7 +485,7 @@ async function onPromptReady(eventData) {
                     .filter(Boolean)
                     .join('\n')
                     .slice(-4000);
-                const retrievedRecords = retrieve(db, targetChatId, retrievalQuery || query, {
+                const retrievedRecords = retrieveWithEntityExpansion(db, targetChatId, retrievalQuery || query, {
                     audience: 'author',
                     branchId: db.activeBranchId,
                     topK: settings.topK,
