@@ -20,8 +20,8 @@ export function validateCatalog(value) {
         if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id)) throw new Error(`第 ${index + 1} 个资源 ID 无效。`);
         if (!['character', 'preset'].includes(type)) throw new Error(`资源 ${id} 的 type 必须是 character 或 preset。`);
         const expectedFolders = type === 'preset'
-            ? ['official/presets/', 'user-modifications/presets/']
-            : ['official/characters/', 'user-modifications/characters/'];
+            ? ['official/presets/', 'user-modifications/presets/', 'presets/']
+            : ['official/characters/', 'user-modifications/characters/', 'character-cards/'];
         if (!path || path.startsWith('/') || path.split('/').includes('..') || !expectedFolders.some(prefix => path.startsWith(prefix))) {
             throw new Error(`资源 ${id} 的文件路径无效或与资源类型不匹配。`);
         }
@@ -53,10 +53,13 @@ export function rawFileUrl(repository, path, branch = 'main') {
     return `https://raw.githubusercontent.com/${repo.owner}/${repo.name}/${encodeURIComponent(branch)}/${safePath}`;
 }
 
-export async function fetchLibraryCatalog(repository, { branch = 'main', fetchImpl = fetch } = {}) {
+export async function fetchLibraryCatalog(repository, { branch = 'main', fetchImpl = fetch, accessToken = '' } = {}) {
     const response = await fetchImpl(catalogUrl(repository, branch), {
         cache: 'no-store',
-        headers: { Accept: 'application/vnd.github+json' },
+        headers: {
+            Accept: 'application/vnd.github+json',
+            ...(accessToken ? { Authorization: 'Bearer ' + accessToken, 'X-GitHub-Api-Version': '2022-11-28' } : {}),
+        },
     });
     if (!response.ok) {
         if (response.status === 404) throw new Error('找不到 catalog.json；请确认资源仓库已创建并发布资源清单。');
@@ -71,9 +74,12 @@ export async function fetchLibraryCatalog(repository, { branch = 'main', fetchIm
     return { repository: typeof repository === 'string' ? parseRepositoryInput(repository) : repository, catalog: validateCatalog(catalog) };
 }
 
-export async function downloadLibraryResource(repository, resource, { branch = 'main', fetchImpl = fetch } = {}) {
+export async function downloadLibraryResource(repository, resource, { branch = 'main', fetchImpl = fetch, accessToken = '' } = {}) {
     if (!resource?.path || !['character', 'preset'].includes(resource.type)) throw new Error('资源描述无效。');
-    const response = await fetchImpl(rawFileUrl(repository, resource.path, branch), { cache: 'no-store' });
+    const response = await fetchImpl(rawFileUrl(repository, resource.path, branch), {
+        cache: 'no-store',
+        headers: accessToken ? { Authorization: 'Bearer ' + accessToken } : {},
+    });
     if (!response.ok) throw new Error(`下载资源失败：HTTP ${response.status}`);
     return response;
 }
