@@ -86,10 +86,21 @@ export async function downloadLibraryResource(repository, resource, { branch = '
         });
         if (!response.ok) throw new Error(`下载资源失败：HTTP ${response.status}`);
         const file = await response.json();
-        if (file.type !== 'file' || typeof file.content !== 'string') throw new Error('GitHub 返回的个人资源文件无效。');
-        const binary = atob(file.content.replace(/\s/g, ''));
+        if (file.type !== 'file') throw new Error('GitHub 返回的个人资源文件无效。');
+        let encoded = file.content;
+        if ((!encoded || file.encoding !== 'base64') && file.sha) {
+            const blobResponse = await fetchImpl(`${GITHUB_API}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/git/blobs/${encodeURIComponent(file.sha)}`, {
+                cache: 'no-store',
+                headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + accessToken, 'X-GitHub-Api-Version': '2022-11-28' },
+            });
+            if (!blobResponse.ok) throw new Error(`读取个人资源 Blob 失败：HTTP ${blobResponse.status}`);
+            const blob = await blobResponse.json();
+            encoded = blob.content;
+        }
+        if (typeof encoded !== 'string') throw new Error('GitHub 未返回个人资源的 Base64 内容。');
+        const binary = atob(encoded.replace(/\s/g, ''));
         const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
-        return new Response(bytes, { status: 200, headers: { 'Content-Type': file.encoding === 'base64' ? 'application/octet-stream' : 'text/plain' } });
+        return new Response(bytes, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } });
     }
     const response = await fetchImpl(rawFileUrl(repository, resource.path, branch), { cache: 'no-store' });
     if (!response.ok) throw new Error(`下载资源失败：HTTP ${response.status}`);
