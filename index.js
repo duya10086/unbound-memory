@@ -5,6 +5,7 @@ import { mountLibraryCenter } from './modules/library-center.js';
 import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prompt-orchestrator.js';
 import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
+import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -15,6 +16,7 @@ const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memo
 const UPDATE_ARCHIVE_URL = githubService.archiveUrl('duya10086/unbound-memory', 'main');
 let updateAvailable = false;
 let updatePackageUrl = '';
+let updateAdapter;
 const DEFAULT_SETTINGS = {
     enabled: true,
     autoInject: true,
@@ -601,9 +603,11 @@ async function fetchLatestManifest() {
 async function checkForUpdates() {
     const checkButton = panel?.querySelector('#ubm-check-updates');
     const updateLink = panel?.querySelector('#ubm-install-update');
-    if (!checkButton || !updateLink) return;
+    const updateButton = panel?.querySelector('#ubm-update-now');
+    if (!checkButton || !updateLink || !updateButton) return;
     checkButton.disabled = true;
     updateLink.hidden = true;
+    updateButton.hidden = true;
     updateAvailable = false;
     updatePackageUrl = '';
     setUpdateInfo('正在通过 GitHub API 检查官方版本……');
@@ -617,7 +621,8 @@ async function checkForUpdates() {
             updatePackageUrl = UPDATE_ARCHIVE_URL;
             updateLink.href = updatePackageUrl;
             updateLink.hidden = false;
-            setUpdateInfo('发现新版本：当前 ' + CURRENT_VERSION + ' → 最新 ' + latestVersion + '。下载 ZIP 后按说明手动替换插件文件；此检查不使用酒馆的 Git 更新接口。', 'update');
+            updateButton.hidden = false;
+            setUpdateInfo('发现新版本：当前 ' + CURRENT_VERSION + ' → 最新 ' + latestVersion + '。可以先尝试酒馆服务器更新；如果 Git 拉取超时，可下载 ZIP 备用。', 'update');
         } else if (comparison === 0) {
             setUpdateInfo('已是最新版本：' + CURRENT_VERSION + '。', 'good');
         } else {
@@ -627,6 +632,35 @@ async function checkForUpdates() {
         setUpdateInfo('检查更新失败：' + error.message, 'bad');
     } finally {
         checkButton.disabled = false;
+    }
+}
+
+
+async function runExtensionUpdate() {
+    const button = panel?.querySelector('#ubm-update-now');
+    const zipLink = panel?.querySelector('#ubm-install-update');
+    const scope = panel?.querySelector('#ubm-update-scope')?.value ?? 'user';
+    if (!button || !updateAvailable) return;
+    button.disabled = true;
+    const previous = button.textContent;
+    button.textContent = '正在更新…';
+    setUpdateInfo('正在请求酒馆服务器更新插件，请稍候……');
+    try {
+        updateAdapter ??= createSillyTavernAdapter();
+        const result = await updateAdapter.updateExtension(EXT_ID, { global: scope === 'global' });
+        if (result.isUpToDate) {
+            setUpdateInfo('酒馆服务器报告当前 Git 版本已是最新（' + result.shortCommitHash + '）。如果版本清单仍显示有更新，请检查安装分支。', 'good');
+        } else {
+            setUpdateInfo('插件文件已由酒馆服务器更新到 ' + result.shortCommitHash + '。请刷新酒馆页面加载新版本；不要清除浏览器站点数据。', 'good');
+            updateAvailable = false;
+            button.hidden = true;
+        }
+    } catch (error) {
+        setUpdateInfo('酒馆自动更新失败：' + error.message + '。可以使用 ZIP 备用包；下载后备份并替换插件目录，再刷新酒馆。', 'bad');
+        if (zipLink) zipLink.hidden = false;
+    } finally {
+        button.disabled = false;
+        button.textContent = previous;
     }
 }
 
@@ -760,7 +794,7 @@ function mountPanel() {
             <div class="ubt-hero-title">无界终端</div>
             <div class="ubt-hero-subtitle">统一管理 AI 创作模块、记忆、资源与插件</div>
           </div>
-          <div class="ubt-version">BETA <span>0.3.0</span></div>
+          <div class="ubt-version">BETA <span>0.4.0</span></div>
         </div>
         <div class="ubt-module-grid" aria-label="功能模块">
           <div class="ubt-module-tile ubt-module-active">
@@ -787,12 +821,14 @@ function mountPanel() {
           <div id="ubm-status" data-state="good"></div>
           <section class="ubm-update-section" aria-label="插件更新">
             <div class="ubm-update-heading">插件版本</div>
-            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.3.0-beta。通过 GitHub API 检查版本；更新包以 ZIP 方式下载。</div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.4.0-beta。通过无界终端检查 GitHub 版本。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
-              <a id="ubm-install-update" href="#" target="_blank" rel="noopener" hidden>下载更新 ZIP</a>
+              <select id="ubm-update-scope" aria-label="插件安装范围"><option value="user">当前用户安装</option><option value="global">全局安装（需要管理员权限）</option></select>
+              <button id="ubm-update-now" type="button" hidden>尝试酒馆自动更新</button>
+              <a id="ubm-install-update" href="#" target="_blank" rel="noopener" hidden>下载 ZIP 备用包</a>
             </div>
-            <p class="ubm-note">ZIP 更新需要手动安装：解压后备份原插件目录，再将压缩包内项目文件覆盖到原目录，最后刷新酒馆。不要删除浏览器站点数据（记忆库存放在 IndexedDB 中）。浏览器扩展无法直接覆盖酒馆服务器文件。</p>
+            <p class="ubm-note">优先调用酒馆服务器的扩展更新接口；如果 Git 拉取超时或服务器不支持，则使用 ZIP 备用包。ZIP 需要手动替换插件目录。更新前请保留记忆数据库，切勿清除浏览器站点数据。</p>
           </section>
           <div id="ubm-overview"></div>
           <div class="ubm-actions">
@@ -825,6 +861,7 @@ function mountPanel() {
     renderApplicationModules();
     root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
     root.querySelector('#ubm-check-updates').addEventListener('click', checkForUpdates);
+    root.querySelector('#ubm-update-now').addEventListener('click', runExtensionUpdate);
     
     root.querySelector('#ubm-search').addEventListener('input', renderRecords);
     root.querySelector('#ubm-toggle-inject').addEventListener('click', async () => { settings.autoInject = !settings.autoInject; await saveSettings(); updatePanel(); });
@@ -1191,6 +1228,7 @@ export async function deactivate() {
     panel = null;
     promptOrchestrator = null;
     moduleManager = null;
+    updateAdapter = null;
     activeHandle = null;
     activeChatId = null;
     activeDb = null;

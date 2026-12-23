@@ -53,6 +53,33 @@ export function createSillyTavernAdapter({
             }
             return { fileName: result.file_name, format };
         },
+        async updateExtension(extensionName, { global = false } = {}) {
+            const safeName = String(extensionName ?? '').trim();
+            if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(safeName)) {
+                throw new Error('扩展名称无效。');
+            }
+            const host = await runtime();
+            const response = await fetchImpl('/api/extensions/update', {
+                method: 'POST',
+                headers: host.getRequestHeaders(),
+                body: JSON.stringify({ extensionName: safeName, global: Boolean(global) }),
+            });
+            if (!response.ok) {
+                let detail = '';
+                try { detail = await response.text(); } catch {}
+                throw new Error('酒馆服务器更新失败：HTTP ' + response.status + (detail ? '：' + detail : ''));
+            }
+            const result = await response.json();
+            if (!result || typeof result.shortCommitHash !== 'string') {
+                throw new Error('酒馆服务器未返回有效的插件更新结果。');
+            }
+            return {
+                shortCommitHash: result.shortCommitHash,
+                isUpToDate: Boolean(result.isUpToDate),
+                remoteUrl: result.remoteUrl ?? null,
+                extensionPath: result.extensionPath ?? null,
+            };
+        },
         async importPreset(file, { name = file?.name ?? 'Imported preset', apiId } = {}) {
             if (fileExtension(file) !== 'json') throw new Error('酒馆预设必须是 JSON 文件。');
             const raw = await file.text();
