@@ -195,3 +195,22 @@ test('base and delta snapshots replay to an equivalent logical database', () => 
     );
     assert.deepEqual(restored.ledger.map(item => item.contentHash), db.ledger.map(item => item.contentHash));
 });
+
+
+test('recent unrelated records do not enter keyword-based retrieval on recency alone', () => {
+    const db = createDatabase('chat-a');
+    const relevant = add(db, 'chat-a', {
+        recordType: 'relationship', proposition: '林正在寻找失踪的同伴',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    const unrelated = add(db, 'chat-a', {
+        recordType: 'event', proposition: '林今天买了一把新雨伞',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    db.records[relevant.recordId].createdAt = '2020-01-01T00:00:00.000Z';
+    db.records[unrelated.recordId].createdAt = new Date().toISOString();
+
+    const results = retrieve(db, 'chat-a', '寻找失踪的同伴', { audience: 'author' });
+    assert.ok(results.some(item => item.recordId === relevant.recordId));
+    assert.ok(!results.some(item => item.recordId === unrelated.recordId));
+});
