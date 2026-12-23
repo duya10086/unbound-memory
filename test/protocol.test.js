@@ -50,6 +50,7 @@ test('strips protocol blocks from string and multimodal prompt content', () => {
 test('memory update instructions preserve relationship history and restrict superseding', () => {
     const output = buildMemoryInjection([], [], { autoCapture: true });
     assert.match(output, /关系发展、人物经历和已经发生的事件属于历史/);
+    assert.match(output, /优先沿用已检索记录中的同一人物\/对象标识/);
     assert.match(output, /必须新增独立记录/);
     assert.match(output, /supersede_record 只用于更新同一项持续变化的当前状态/);
     assert.match(output, /长期目标、承诺、重要关系与尚未解决的线索/);
