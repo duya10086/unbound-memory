@@ -64,3 +64,11 @@ Current version: **0.4.0-beta**
 - GitHub REST API 仅用于资源目录、下载、上传和版本检查，不属于 AI 接口。
 
 当前代码审计：主入口中的网络请求命中为 GitHub 版本检查；memory-core.js 与 protocol.js 未发现独立 AI 请求调用。该结论仅针对当前仓库代码，不代表未来模块已实现。
+
+
+## Prompt Orchestrator v1
+- Added `modules/prompt-orchestrator.js`: local prompt-module registry, priority ordering, scope filtering, declared-conflict handling, character-budget guard, idempotent injection and dry-run protection.
+- Integrated five optional writing modules into the existing Chat Completion prompt-ready event: world foundations, character agency, knowledge boundaries, author-mode narration and prose quality.
+- Module toggles and priority state are saved in `extensionSettings.unbound-memory`; no additional model/API calls are made.
+- The prompt module manager is visible in the extension panel. The existing IndexedDB memory schema and namespace were not changed.
+- This is a first integration, not full module-management completion. Remaining work: lifecycle integration for memory/resource modules, terminal navigation and unified GitHub service, prompt trigger/model adapters, update/install workflow, and live SillyTavern 1.19.1 tests.

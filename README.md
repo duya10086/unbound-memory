@@ -84,3 +84,7 @@ The repository separation and authenticated access have automated tests. Live pr
 功能实现优先采用本地规则、状态机、索引和检索。需要语言模型能力时，只能复用 SillyTavern 当前会话已配置的主模型正常生成流程，不得由插件在后台另发模型请求。
 
 记忆、原始历史检索、人物档案与关系、人物成长、世界模拟和剧情导演仍是产品方向，不会因为移除副模型依赖而整体删除。原本依赖独立模型的摘要、向量化、重排序、人物分析或事件生成能力，必须改成本地方案或主模型流程；如果无法在不增加独立接口的情况下实现，则不纳入功能。
+
+
+## Prompt modules (v1)
+The local Prompt Orchestrator composes independently enabled writing modules and injects them into SillyTavern's existing Chat Completion prompt lifecycle. Modules support priorities, scopes, declared conflicts, a global character budget and duplicate-injection protection. This does not make additional model requests or require a separate API. The initial modules cover world foundations, character agency, knowledge boundaries, author-mode narration and prose quality. The first integration currently targets `CHAT_COMPLETION_PROMPT_READY`; other generation paths remain pending.

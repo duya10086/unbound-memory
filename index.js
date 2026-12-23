@@ -2,6 +2,7 @@ import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, r
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
+import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prompt-orchestrator.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -18,6 +19,8 @@ const DEFAULT_SETTINGS = {
     autoCapture: true,
     topK: 12,
     maxInjectionChars: 6500,
+    promptModuleStates: {},
+    promptBudgetChars: 7000,
 };
 
 let host;
@@ -29,6 +32,7 @@ let activeChatId;
 let activeDb;
 let settings = { ...DEFAULT_SETTINGS };
 let panel;
+let promptOrchestrator;
 let listeners = [];
 let loadSerial = 0;
 let saveQueue = Promise.resolve();
@@ -450,7 +454,9 @@ async function onPromptReady(eventData) {
     stripMemoryBlocksFromPrompt(eventData.chat);
     const initialChatId = activeChatId;
     const initialHandle = activeHandle;
-    if (!settings.enabled || !settings.autoInject || eventData?.dryRun === true) return;
+    if (eventData?.dryRun === true) return;
+    promptOrchestrator?.inject(eventData.chat, { scope: 'story', budgetChars: settings.promptBudgetChars ?? 7000 });
+    if (!settings.enabled || !settings.autoInject) return;
     const db = await loadCurrentChat();
     const targetChatId = initialChatId ?? activeChatId;
     const targetHandle = initialHandle ?? activeHandle;
@@ -623,6 +629,42 @@ async function checkForUpdates() {
     }
 }
 
+function initializePromptOrchestrator() {
+    promptOrchestrator = createPromptOrchestrator({
+        modules: DEFAULT_PROMPT_MODULES,
+        state: settings.promptModuleStates ?? {},
+        maxChars: settings.promptBudgetChars ?? 7000,
+    });
+}
+
+function renderPromptModules() {
+    const container = document.getElementById('ubt-prompt-module-list');
+    if (!container || !promptOrchestrator) return;
+    container.replaceChildren();
+    for (const module of promptOrchestrator.list()) {
+        const row = document.createElement('label');
+        row.className = 'ubt-prompt-module';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = module.enabled;
+        checkbox.addEventListener('change', async () => {
+            promptOrchestrator.setEnabled(module.id, checkbox.checked);
+            settings.promptModuleStates = promptOrchestrator.getState();
+            await saveSettings();
+            renderPromptModules();
+        });
+        const copy = document.createElement('span');
+        copy.className = 'ubt-prompt-module-copy';
+        addText(copy, 'strong', module.name);
+        addText(copy, 'small', module.description);
+        const priority = document.createElement('span');
+        priority.className = 'ubt-prompt-module-priority';
+        priority.textContent = 'P' + module.priority;
+        row.append(checkbox, copy, priority);
+        container.append(row);
+    }
+}
+
 function mountPanel() {
     if (document.getElementById('ubm-extension-root')) return;
     const settingsHost = document.querySelector('#extensions_settings');
@@ -664,6 +706,7 @@ function mountPanel() {
             <div class="ubt-module-desc">正式版与个人修改版分离</div><span class="ubt-module-state ubt-state-planned">待接入</span>
           </div>
         </div>
+        <section class="ubt-prompt-manager"><div class="ubt-section-caption"><span>模块管理 · AI 创作提示词</span><span>PROMPT MODULES</span></div><p class="ubm-note">模块由本地调度器组合注入当前生成请求，不会额外调用模型。可按需要启用或停用。</p><div id="ubt-prompt-module-list" class="ubt-prompt-module-list"></div></section>
         <section id="ubt-library-center" class="ubt-library-center"></section>
         <div class="ubt-section-caption"><span>工作区</span><span>MEMORY WORKSPACE</span></div>
         <section id="ubm-panel">
@@ -704,6 +747,7 @@ function mountPanel() {
     `;
     settingsHost.append(root);
     panel = root.querySelector('#ubm-panel');
+    renderPromptModules();
     try { mountLibraryCenter(root.querySelector('#ubt-library-center')); }
     catch (error) { console.error('[Unbound Toolbox] resource center failed to mount', error); }
     root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
@@ -1044,6 +1088,7 @@ export async function activate() {
     if (!ctx || !eventSource || !eventTypes) throw new Error('SillyTavern 1.19.1 context/event API unavailable');
     host = { api: { chat: { current: { handle: getLegacyHandle } }, extension: { store: getGlobalStore() } } };
     await loadSettings();
+    initializePromptOrchestrator();
     mountPanel();
     bindEvents();
     try {
@@ -1061,6 +1106,7 @@ export async function deactivate() {
     document.getElementById('ubm-extension-root')?.remove();
     document.getElementById('ubm-panel')?.remove();
     panel = null;
+    promptOrchestrator = null;
     activeHandle = null;
     activeChatId = null;
     activeDb = null;
