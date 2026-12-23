@@ -54,7 +54,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
 
     const lines = [...header];
     let used = lines.join('\n').length;
-    const footerCost = footer.join('\n').length;
+    const footerCost = footer.length ? footer.join('\n').length + 1 : 0;
     const contentLimit = Math.max(used, maxChars - footerCost);
     const seenIds = new Set();
 
