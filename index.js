@@ -1,4 +1,4 @@
-import { createDatabase, appendTurn, applyOperations, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, rebuildStateIndex } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperationsAtomic, forkBranch, forkSession, rollbackTo, retrieve, getStats, getLiveState, rebuildStateIndex } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
@@ -437,7 +437,7 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
         const ref = sourceRef(messageIndex, swipeId, hash);
         const ops = attachSourceRefs(parsed.ops, ref);
         if (ops.length) {
-            const results = applyOperations(db, activeChatId, ops, {
+            const results = applyOperationsAtomic(db, activeChatId, ops, {
                 source: { chatId: activeChatId, messageIndex, swipeId, contentHash: hash, generationType },
             });
             const failures = results.filter(x => !x.ok);
@@ -1069,7 +1069,7 @@ async function editRecord(record) {
             tags: record.tags ?? [],
             supersedes: record.recordId,
         };
-        const result = applyOperations(activeDb, activeChatId, [{ op: 'supersede_record', data }]);
+        const result = applyOperationsAtomic(activeDb, activeChatId, [{ op: 'supersede_record', data }]);
         if (!result[0]?.ok) throw new Error(result[0]?.error ?? '修正失败');
         await queuePersist();
         setStatus('已修正记忆；旧版本仍保留');
@@ -1080,7 +1080,7 @@ async function editRecord(record) {
 async function retractRecord(record) {
     try {
         if (!window.confirm(`确定撤销这条记忆？\n\n${record.proposition}\n\n原始记录不会被物理删除。`)) return;
-        const result = applyOperations(activeDb, activeChatId, [{ op: 'retract_record', recordId: record.recordId }]);
+        const result = applyOperationsAtomic(activeDb, activeChatId, [{ op: 'retract_record', recordId: record.recordId }]);
         if (!result[0]?.ok) throw new Error(result[0]?.error ?? '撤销失败');
         await queuePersist();
         setStatus('已撤销该记忆；原始证据仍保留');
@@ -1128,7 +1128,7 @@ async function applyOrphan(key, orphan) {
         if (!db || db.chatId !== orphan.chatId || db.chatId !== activeChatId) throw new Error('暂存增量与当前会话不匹配');
         const ref = sourceRef(orphan.messageIndex, orphan.swipeId, orphan.contentHash);
         const ops = attachSourceRefs(orphan.parseableOps ?? [], ref);
-        const results = ops.length ? applyOperations(db, activeChatId, ops, { source: { chatId: activeChatId, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, contentHash: orphan.contentHash } }) : [];
+        const results = ops.length ? applyOperationsAtomic(db, activeChatId, ops, { source: { chatId: activeChatId, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, contentHash: orphan.contentHash } }) : [];
         const failures = results.filter(x => !x.ok);
         for (const block of (orphan.blocks ?? []).filter(x => !x.ok)) {
             db.pending.push({ pendingId: randomId('pending'), reason: `暂存增量解析失败：${block.error}`, raw: block.raw, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, createdAt: isoNow(), status: 'needs_review' });
@@ -1155,7 +1155,7 @@ async function addManualRecord() {
         const visibility = panel.querySelector('#ubm-visibility').value;
         const subjectId = panel.querySelector('#ubm-subject').value.trim();
         if (visibility === 'character_scoped' && !subjectId) throw new Error('人物专属认知必须填写人物 ID');
-        const result = applyOperations(activeDb, activeChatId, [{
+        const result = applyOperationsAtomic(activeDb, activeChatId, [{
             op: 'add_record',
             data: {
                 recordType,
