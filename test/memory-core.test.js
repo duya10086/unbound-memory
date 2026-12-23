@@ -200,7 +200,7 @@ test('base and delta snapshots replay to an equivalent logical database', () => 
 test('recent unrelated records do not enter keyword-based retrieval on recency alone', () => {
     const db = createDatabase('chat-a');
     const relevant = add(db, 'chat-a', {
-        recordType: 'relationship', proposition: '林正在寻找失踪的同伴',
+        recordType: 'relation', proposition: '林正在寻找失踪的同伴',
         truthStatus: 'confirmed', visibility: 'reader_known',
     });
     const unrelated = add(db, 'chat-a', {
