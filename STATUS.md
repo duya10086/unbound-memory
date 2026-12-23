@@ -17,13 +17,15 @@
 - PR #114：世界、人物、叙事、文风与自检提示词模块扩展。
 - PR #115：版本更新到 0.5.0-beta，终端品牌和项目文档同步。
 - PR #116：新增记忆核心、分支、检索、快照和记忆协议单元测试。
+- PR #117：记忆批量操作原子提交；撤销记录按分支可见性隔离。
 
 ## 自动化验证
 
-- GitHub Actions 的 PR #116 测试通过：`npm test` 与 `npm run check` 均成功。
-- 新增覆盖：会话隔离、人物专属认知检索、分支继承、supersede/retract、回滚、会话复制、状态索引、base/delta 快照重放、记忆协议解析和 Prompt 清理。
+- PR #116 的 GitHub Actions：`npm test` 与 `npm run check` 均通过。
+- PR #117 的 GitHub Actions：`npm test` 与 `npm run check` 均通过。
+- 覆盖：会话隔离、人物专属认知检索、分支继承、supersede/retract、回滚、会话复制、状态索引、base/delta 快照重放、记忆协议解析、Prompt 清理、原子批量提交和分支局部撤销。
 - 这些是 Node.js 自动化测试，不代表 SillyTavern 浏览器环境实机验收。
-- 当前测试仍未覆盖原子批量提交、跨分支撤销隔离、Swipe 选定版本事务和存储故障恢复。
+- 仍未覆盖：Swipe 选定版本事务、编辑/删除后的自动重建、存储故障恢复和完整并发持久化。
 
 ## 当前可用能力
 
