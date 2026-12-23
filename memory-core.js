@@ -333,6 +333,37 @@ export function retrieve(db, chatId, query, options = {}) {
     return ranked.map(x => ({ ...x.record, retrievalScore: Number(x.score.toFixed(3)) }));
 }
 
+/**
+ * Expand a direct contextual retrieval through the people and objects it finds.
+ * This is deterministic local retrieval: it adds related records without an AI
+ * classification call, while retaining direct lexical matches in the final set.
+ */
+export function retrieveWithEntityExpansion(db, chatId, query, options = {}) {
+    const topK = Math.max(1, Math.min(options.topK ?? 12, 100));
+    const seedTopK = Math.min(topK, Math.max(4, Math.ceil(topK / 2)));
+    const seeds = retrieve(db, chatId, query, { ...options, topK: seedTopK });
+    const entityIds = [...new Set(seeds.flatMap(record => [record.subjectId, record.objectId])
+        .filter(value => typeof value === 'string' && value.trim()))];
+
+    if (!entityIds.length) return retrieve(db, chatId, query, { ...options, topK });
+
+    const expanded = retrieve(db, chatId, query, {
+        ...options,
+        entityIds,
+        topK: Math.min(100, topK * 2),
+    });
+    const merged = new Map();
+    for (const record of [...seeds, ...expanded]) {
+        const previous = merged.get(record.recordId);
+        if (!previous || (record.retrievalScore ?? 0) > (previous.retrievalScore ?? 0)) {
+            merged.set(record.recordId, record);
+        }
+    }
+    return [...merged.values()]
+        .sort((a, b) => (b.retrievalScore ?? 0) - (a.retrievalScore ?? 0))
+        .slice(0, topK);
+}
+
 export function makeSnapshot(db, chatId, label = '手动快照') {
     assertSession(db, chatId);
     const snapshot = {
