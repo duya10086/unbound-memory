@@ -63,7 +63,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     search.setAttribute('aria-label', '搜索资源');
     const typeFilter = document.createElement('select');
     typeFilter.setAttribute('aria-label', '资源类型');
-    for (const [value, label] of [['all', '全部类型'], ['preset', '预设'], ['character', '角色卡']]) {
+    for (const [value, label] of [['all', '全部类型'], ['preset', '预设'], ['character', '角色卡'], ['script', '插件脚本']]) {
         const option = document.createElement('option');
         option.value = value;
         option.textContent = label;
@@ -84,7 +84,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     token.setAttribute('aria-label', 'GitHub 上传令牌');
     const uploadType = document.createElement('select');
     uploadType.setAttribute('aria-label', '上传资源类型');
-    for (const [value, label] of [['preset', '预设'], ['character', '角色卡']]) {
+    for (const [value, label] of [['preset', '预设'], ['character', '角色卡'], ['script', '插件脚本']]) {
         const option = document.createElement('option'); option.value = value; option.textContent = label; uploadType.append(option);
     }
     const uploadName = document.createElement('input');
@@ -96,14 +96,14 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     uploadVersion.placeholder = '版本号，例如 1.0.0';
     const uploadFile = document.createElement('input');
     uploadFile.type = 'file';
-    uploadFile.accept = '.json,.png,application/json,image/png';
+    uploadFile.accept = '.json,.png,.js,.mjs,.css,application/json,image/png,text/javascript,text/css';
     const uploadButton = element('button', 'ubt-resource-upload-button', '上传到个人库');
     uploadButton.type = 'button';
-    const uploadNote = element('p', 'ubt-library-footnote', '个人上传库目前为私有仓库。请使用仅授予 unbound-uploads 仓库 Contents: Read and write 的 Fine-grained PAT；令牌只保存在当前页面内存，关闭页面后需重新输入。正式资源库只读，草稿库不会出现在资源列表中。输入令牌后点击“刷新清单”即可加载个人资源。');
+    const uploadNote = element('p', 'ubt-library-footnote', '个人上传库目前为私有仓库。请使用仅授予 unbound-uploads 仓库 Contents: Read and write 的 Fine-grained PAT；令牌只保存在当前页面内存，关闭页面后需重新输入。支持预设、角色卡和插件脚本。脚本只作为文件存储和下载，不会在酒馆中自动执行。正式资源库只读，草稿库不会出现在资源列表中。输入令牌后点击“刷新清单”即可加载个人资源。');
     uploadFields.append(token, uploadType, uploadName, uploadDescription, uploadVersion, uploadFile, uploadButton, uploadNote);
     upload.append(uploadSummary, uploadFields);
 
-    const footer = element('p', 'ubt-library-footnote', '正式资源从 u-assets-7f3c2 读取；个人资源从 unbound-uploads 读取和上传。两者完全分离，上传不会修改正式资源清单。当前版本不会自动覆盖酒馆中的现有预设或角色卡。');
+    const footer = element('p', 'ubt-library-footnote', '正式资源从 u-assets-7f3c2 读取；个人资源从 unbound-uploads 读取和上传。两者完全分离，上传不会修改正式资源清单。插件脚本只提供文件下载，不会被资源中心自动执行。');
     container.append(header, toolbar, status, list, upload, footer);
 
     let resources = [];
@@ -126,7 +126,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
             const card = element('article', 'ubt-resource-card');
             const top = element('div', 'ubt-resource-card-top');
             const title = element('strong', 'ubt-resource-name', resource.name);
-            const kind = element('span', 'ubt-resource-kind', resource.type === 'preset' ? '预设' : '角色卡');
+            const kind = element('span', 'ubt-resource-kind', resource.type === 'preset' ? '预设' : resource.type === 'character' ? '角色卡' : '插件脚本');
             top.append(title, kind);
             const description = element('p', 'ubt-resource-description', resource.description || '暂无描述');
             const meta = element('div', 'ubt-resource-meta');
@@ -164,7 +164,11 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
             });
             const importButton = element('button', 'ubt-resource-import', '导入酒馆');
             importButton.type = 'button';
-            importButton.addEventListener('click', async () => {
+            if (resource.type === 'script') {
+                importButton.textContent = '脚本仅下载';
+                importButton.disabled = true;
+                importButton.title = '脚本作为普通文件下载，不会自动执行。';
+            } else importButton.addEventListener('click', async () => {
                 importButton.disabled = true;
                 const previous = importButton.textContent;
                 importButton.textContent = '导入中…';
@@ -259,18 +263,18 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         if (!file || !name) throw new Error('请填写资源名称并选择文件。');
         if (!isValidResourceVersion(version)) throw new Error('版本号请使用 x.y.z 或 x.y.z-beta 格式。');
         if (file.size > 20 * 1024 * 1024) throw new Error('单文件暂限 20 MB。');
-        const extension = file.name.toLowerCase().endsWith('.png') ? 'png' : file.name.toLowerCase().endsWith('.json') ? 'json' : '';
-        if (!extension) throw new Error('目前只接受 PNG 或 JSON 文件。');
+        const extension = file.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
+        if (!['png', 'json', 'js', 'mjs', 'css'].includes(extension)) throw new Error('目前只接受 PNG、JSON、JS、MJS 或 CSS 文件。');
         if (type === 'preset' && extension !== 'json') throw new Error('预设请上传 JSON 文件。');
         if (type === 'character' && !['json', 'png'].includes(extension)) throw new Error('角色卡请上传 JSON 或 PNG 文件。');
+        if (type === 'script' && !['js', 'mjs', 'css', 'json'].includes(extension)) throw new Error('插件脚本请上传 JS、MJS、CSS 或 JSON 文件。');
 
         const bytes = new Uint8Array(await file.arrayBuffer());
         const digest = await crypto.subtle.digest('SHA-256', bytes);
         const sha256 = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
         const slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'resource';
         const id = slug + '-' + Date.now().toString(36);
-        const directory = type === 'preset' ? 'presets' : 'characters';
-        const path = (type === 'preset' ? 'presets' : 'character-cards') + '/' + id + '-v' + version + '.' + extension;
+        const path = (type === 'preset' ? 'presets' : type === 'character' ? 'character-cards' : 'scripts') + '/' + id + '-v' + version + '.' + extension;
         const apiRoot = repositoryApiRoot(uploadsRepository);
         const encoded = bytesToBase64(bytes);
 

@@ -100,3 +100,7 @@ All GitHub network requests initiated by the UI extension are routed through `co
 
 ## Plugin updater (v1)
 The terminal checks the plugin manifest through the shared GitHub service. It first offers SillyTavern 1.19.1's own server-side extension update endpoint, with an explicit user/global installation scope. If the server-side Git pull fails (for example, a GitHub transport timeout), the terminal keeps a ZIP archive fallback. The update API and ZIP fallback do not clear or migrate the existing IndexedDB memory database. Reload SillyTavern after a successful update.
+
+
+## Resource scripts and terminal navigation
+The resource center can store and download personal plugin scripts under `scripts/` (JS, MJS, CSS and JSON). Scripts are treated as untrusted data and are never executed by the resource center. The terminal UI is divided into Overview, Module Management, Resource Management and Plugin Updates views.

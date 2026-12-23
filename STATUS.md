@@ -96,3 +96,10 @@ Current version: **0.4.0-beta**
 - The terminal now offers server-side Git update first and keeps the GitHub ZIP archive as a fallback when the server Git pull fails.
 - Automated contract tests cover request body, CSRF/request headers, unsafe extension-name rejection, and Git failure reporting.
 - Live update behavior remains unverified on the user's own SillyTavern instance; ZIP fallback still requires manual replacement.
+
+
+## Terminal navigation and script resources v1
+- Added terminal views for Overview, Module Management, Resource Management and Plugin Updates.
+- Added personal plugin-script resource type under `scripts/`; supported file formats are JS, MJS, CSS and JSON.
+- Script resources can be uploaded, listed, SHA-256 verified and downloaded. The resource center deliberately disables direct import/execution for scripts.
+- Catalog validation rejects script paths outside `scripts/`.

@@ -554,7 +554,7 @@ function addText(parent, tag, text, className = '') {
 }
 
 function setUpdateInfo(message, state = 'neutral') {
-    const info = panel?.querySelector('#ubm-update-info');
+    const info = document.getElementById('ubm-update-info');
     if (!info) return;
     info.textContent = message;
     info.dataset.state = state;
@@ -601,9 +601,9 @@ async function fetchLatestManifest() {
 }
 
 async function checkForUpdates() {
-    const checkButton = panel?.querySelector('#ubm-check-updates');
-    const updateLink = panel?.querySelector('#ubm-install-update');
-    const updateButton = panel?.querySelector('#ubm-update-now');
+    const checkButton = document.getElementById('ubm-check-updates');
+    const updateLink = document.getElementById('ubm-install-update');
+    const updateButton = document.getElementById('ubm-update-now');
     if (!checkButton || !updateLink || !updateButton) return;
     checkButton.disabled = true;
     updateLink.hidden = true;
@@ -637,9 +637,9 @@ async function checkForUpdates() {
 
 
 async function runExtensionUpdate() {
-    const button = panel?.querySelector('#ubm-update-now');
-    const zipLink = panel?.querySelector('#ubm-install-update');
-    const scope = panel?.querySelector('#ubm-update-scope')?.value ?? 'user';
+    const button = document.getElementById('ubm-update-now');
+    const zipLink = document.getElementById('ubm-install-update');
+    const scope = document.getElementById('ubm-update-scope')?.value ?? 'user';
     if (!button || !updateAvailable) return;
     button.disabled = true;
     const previous = button.textContent;
@@ -773,6 +773,20 @@ function renderApplicationModules() {
     }
 }
 
+function setTerminalView(view) {
+    const available = ['overview', 'modules', 'resources', 'updates'];
+    const target = available.includes(view) ? view : 'overview';
+    for (const name of available) {
+        const section = document.getElementById('ubt-terminal-view-' + name);
+        if (section) section.hidden = name !== target;
+    }
+    for (const button of document.querySelectorAll('[data-terminal-view]')) {
+        const active = button.dataset.terminalView === target;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', String(active));
+    }
+}
+
 function mountPanel() {
     if (document.getElementById('ubm-extension-root')) return;
     const settingsHost = document.querySelector('#extensions_settings');
@@ -796,6 +810,13 @@ function mountPanel() {
           </div>
           <div class="ubt-version">BETA <span>0.4.0</span></div>
         </div>
+        <nav class="ubt-terminal-nav" aria-label="无界终端导航">
+          <button type="button" data-terminal-view="overview">总览</button>
+          <button type="button" data-terminal-view="modules">模块管理</button>
+          <button type="button" data-terminal-view="resources">资源管理</button>
+          <button type="button" data-terminal-view="updates">插件更新</button>
+        </nav>
+        <section id="ubt-terminal-view-overview" class="ubt-terminal-view">
         <div class="ubt-module-grid" aria-label="功能模块">
           <div class="ubt-module-tile ubt-module-active">
             <div class="ubt-module-icon">◈</div><div class="ubt-module-name">记忆引擎</div>
@@ -814,22 +835,13 @@ function mountPanel() {
             <div class="ubt-module-desc">正式版与个人修改版分离</div><span class="ubt-module-state ubt-state-planned">待接入</span>
           </div>
         </div>
+        </section>
+        <section id="ubt-terminal-view-modules" class="ubt-terminal-view" hidden>
         <section class="ubt-prompt-manager"><div class="ubt-section-caption"><span>模块管理</span><span>MODULE MANAGEMENT</span></div><div id="ubt-app-module-list" class="ubt-prompt-module-list"></div><div class="ubt-section-caption"><span>AI 创作提示词模块</span><span>PROMPT MODULES</span></div><p class="ubm-note">模块由本地调度器组合注入当前生成请求，不会额外调用模型。可按需要启用或停用。</p><div id="ubt-prompt-module-list" class="ubt-prompt-module-list"></div></section>
-        <section id="ubt-library-center" class="ubt-library-center"></section>
-        <div class="ubt-section-caption"><span>工作区</span><span>MEMORY WORKSPACE</span></div>
+        <div class="ubt-section-caption"><span>记忆管理</span><span>MEMORY WORKSPACE</span></div>
         <section id="ubm-panel">
           <div id="ubm-status" data-state="good"></div>
-          <section class="ubm-update-section" aria-label="插件更新">
-            <div class="ubm-update-heading">插件版本</div>
-            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.4.0-beta。通过无界终端检查 GitHub 版本。</div>
-            <div class="ubm-actions ubm-update-actions">
-              <button id="ubm-check-updates" type="button">检查更新</button>
-              <select id="ubm-update-scope" aria-label="插件安装范围"><option value="user">当前用户安装</option><option value="global">全局安装（需要管理员权限）</option></select>
-              <button id="ubm-update-now" type="button" hidden>尝试酒馆自动更新</button>
-              <a id="ubm-install-update" href="#" target="_blank" rel="noopener" hidden>下载 ZIP 备用包</a>
-            </div>
-            <p class="ubm-note">优先调用酒馆服务器的扩展更新接口；如果 Git 拉取超时或服务器不支持，则使用 ZIP 备用包。ZIP 需要手动替换插件目录。更新前请保留记忆数据库，切勿清除浏览器站点数据。</p>
-          </section>
+
           <div id="ubm-overview"></div>
           <div class="ubm-actions">
             <button id="ubm-toggle-inject" type="button">切换自动注入</button>
@@ -853,12 +865,27 @@ function mountPanel() {
           <div class="ubm-actions"><button id="ubm-export" type="button">导出本会话记忆</button><label class="ubm-file">导入记忆<input id="ubm-import" type="file" accept="application/json,.json" /></label><button id="ubm-snapshot" type="button">创建继承快照</button></div>
           <p class="ubm-note">记忆按会话独立保存。复制会话默认从复制时的快照继承，随后独立更新。人物认知与作者资料分开标记。聊天编辑、删除或切换旧 swipe 后，插件会暂时停止注入受影响楼层及其后续来源的记忆；你核对后再标记已解决。</p>
         </section>
+        </section>
+        <section id="ubt-terminal-view-resources" class="ubt-terminal-view" hidden><section id="ubt-library-center" class="ubt-library-center"></section></section>
+        <section id="ubt-terminal-view-updates" class="ubt-terminal-view" hidden>          <section class="ubm-update-section" aria-label="插件更新">
+            <div class="ubm-update-heading">插件版本</div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.4.0-beta。通过无界终端检查 GitHub 版本。</div>
+            <div class="ubm-actions ubm-update-actions">
+              <button id="ubm-check-updates" type="button">检查更新</button>
+              <select id="ubm-update-scope" aria-label="插件安装范围"><option value="user">当前用户安装</option><option value="global">全局安装（需要管理员权限）</option></select>
+              <button id="ubm-update-now" type="button" hidden>尝试酒馆自动更新</button>
+              <a id="ubm-install-update" href="#" target="_blank" rel="noopener" hidden>下载 ZIP 备用包</a>
+            </div>
+            <p class="ubm-note">优先调用酒馆服务器的扩展更新接口；如果 Git 拉取超时或服务器不支持，则使用 ZIP 备用包。ZIP 需要手动替换插件目录。更新前请保留记忆数据库，切勿清除浏览器站点数据。</p>
+          </section></section>
       </div>
     `;
     settingsHost.append(root);
     panel = root.querySelector('#ubm-panel');
     renderPromptModules();
     renderApplicationModules();
+    setTerminalView('overview');
+    for (const button of root.querySelectorAll('[data-terminal-view]')) button.addEventListener('click', () => setTerminalView(button.dataset.terminalView));
     root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
     root.querySelector('#ubm-check-updates').addEventListener('click', checkForUpdates);
     root.querySelector('#ubm-update-now').addEventListener('click', runExtensionUpdate);
