@@ -74,9 +74,21 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
     function getState() {
         return Object.fromEntries([...registry.values()].map(item => [item.id, { enabled: item.enabled, priority: item.priority }]));
     }
-    function compose({ scope = 'story', budgetChars = maxChars, existingText = '' } = {}) {
+    function compose({ scope = 'story', budgetChars = maxChars, existingText = '', extraModules = [] } = {}) {
         const existing = String(existingText ?? '');
-        const candidates = [...registry.values()]
+        const dynamicModules = (Array.isArray(extraModules) ? extraModules : []).map(source => {
+            if (!source || !/^[a-z][a-z0-9-]*$/.test(String(source.id ?? ''))) throw new TypeError('Dynamic prompt module requires a stable lowercase id.');
+            return {
+                id: source.id,
+                name: String(source.name ?? source.id),
+                priority: Number.isFinite(source.priority) ? source.priority : 0,
+                enabled: source.enabled !== false,
+                scopes: Array.isArray(source.scopes) ? [...source.scopes] : [scope],
+                conflicts: Array.isArray(source.conflicts) ? [...source.conflicts] : [],
+                content: String(source.content ?? '')
+            };
+        });
+        const candidates = [...registry.values(), ...dynamicModules]
             .filter(item => item.enabled && item.scopes.includes(scope) && item.content.trim())
             .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
         const selected = [];

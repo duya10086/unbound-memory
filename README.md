@@ -104,3 +104,7 @@ The terminal checks the plugin manifest through the shared GitHub service. It fi
 
 ## Resource scripts and terminal navigation
 The resource center can store and download personal plugin scripts under `scripts/` (JS, MJS, CSS and JSON). Scripts are treated as untrusted data and are never executed by the resource center. The terminal UI is divided into Overview, Module Management, Resource Management and Plugin Updates views.
+
+
+## Unified prompt assembly
+Memory retrieval is now a dynamic module inside the Prompt Orchestrator. Static writing rules and the current session's retrieved memory are composed into one managed system message, ordered by priority and constrained by a shared character budget. The Prompt Orchestrator and memory engine have separate event lifecycles: disabling memory stops capture/retrieval but does not disable narrative prompt modules.
