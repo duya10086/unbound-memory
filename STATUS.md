@@ -103,3 +103,10 @@ Current version: **0.4.0-beta**
 - Added personal plugin-script resource type under `scripts/`; supported file formats are JS, MJS, CSS and JSON.
 - Script resources can be uploaded, listed, SHA-256 verified and downloaded. The resource center deliberately disables direct import/execution for scripts.
 - Catalog validation rejects script paths outside `scripts/`.
+
+
+## Unified prompt assembly v1
+- Memory retrieval now contributes a dynamic `memory-context` module to the Prompt Orchestrator rather than inserting a separate system message.
+- Static writing modules and retrieved memory are composed into one managed system message with shared priority ordering, duplicate protection and a shared character budget.
+- Prompt Orchestrator event listeners are independent from memory-engine event listeners. Disabling memory does not disable narrative prompt modules; disabling the orchestrator disables prompt injection while memory capture can continue.
+- Increased the default prompt assembly budget to accommodate memory plus writing rules; memory retrieval retains its own existing per-injection cap.

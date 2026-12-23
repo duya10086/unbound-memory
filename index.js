@@ -24,7 +24,7 @@ const DEFAULT_SETTINGS = {
     topK: 12,
     maxInjectionChars: 6500,
     promptModuleStates: {},
-    promptBudgetChars: 7000,
+    promptBudgetChars: 10000,
     moduleStates: {},
 };
 
@@ -40,6 +40,7 @@ let panel;
 let promptOrchestrator;
 let moduleManager;
 let listeners = [];
+let promptListeners = [];
 let loadSerial = 0;
 let saveQueue = Promise.resolve();
 const snapshotStateByChat = new Map();
@@ -455,57 +456,85 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
 
 async function onPromptReady(eventData) {
     if (!Array.isArray(eventData?.chat)) return;
-    // Defense in depth: never send machine memory blocks back to the model,
-    // even if an older chat/swipe or another extension left one in the prompt.
+    // Machine memory records are never passed back to the model as chat content.
     stripMemoryBlocksFromPrompt(eventData.chat);
+    if (eventData?.dryRun === true) return;
+
     const initialChatId = activeChatId;
     const initialHandle = activeHandle;
-    if (eventData?.dryRun === true) return;
-    promptOrchestrator?.inject(eventData.chat, { scope: 'story', budgetChars: settings.promptBudgetChars ?? 7000 });
-    if (!settings.enabled || !settings.autoInject) return;
-    const db = await loadCurrentChat();
-    const targetChatId = initialChatId ?? activeChatId;
-    const targetHandle = initialHandle ?? activeHandle;
-    if (!db || db.chatId !== targetChatId || activeChatId !== targetChatId || activeHandle !== targetHandle) return;
-    const lastUserIndex = eventData.chat.reduce((last, item, index) => item?.role === 'user' ? index : last, -1);
-    const query = lastUserIndex >= 0 ? contentToText(eventData.chat[lastUserIndex]?.content) : '';
-    const retrievedRecords = retrieve(db, targetChatId, query, {
-        audience: 'author',
-        branchId: db.activeBranchId,
-        topK: settings.topK,
-    });
-    const unresolvedIndices = db.pending.filter(item => item.status !== 'resolved' && Number.isInteger(item.messageIndex)).map(item => item.messageIndex);
-    const earliestDirtyIndex = unresolvedIndices.length ? Math.min(...unresolvedIndices) : null;
-    // Until a user reviews a changed/deleted/swiped source, hide records from that
-    // point onward rather than inject potentially stale downstream conclusions.
-    const records = earliestDirtyIndex == null ? retrievedRecords : retrievedRecords.filter(record =>
-        !(record.sourceRefs ?? []).some(ref => Number.isInteger(ref.messageIndex) && ref.messageIndex >= earliestDirtyIndex));
-    let historyHits = [];
-    const searchHandle = targetHandle;
-    if (query.trim().length >= 2 && typeof searchHandle?.searchMessages === 'function') {
+    const extraModules = [];
+    const memoryMarker = '[UNBOUND MEMORY SYSTEM v1]';
+    const memoryAlreadyInjected = eventData.chat.some(item =>
+        typeof item?.content === 'string' && item.content.includes(memoryMarker));
+
+    if (moduleManager?.isStarted('memory-engine') && settings.enabled && settings.autoInject && !memoryAlreadyInjected) {
         try {
-            let historyEndIndex = Math.max(-1, (ctx.chat?.length ?? 0) - 2);
-            try {
-                const windowInfo = await host.api.chat.current.windowInfo();
-                historyEndIndex = (windowInfo.windowStartIndex ?? 0) + (windowInfo.windowLength ?? 0) - 2;
-            } catch { /* use current context length as a conservative fallback */ }
-            const hits = historyEndIndex >= 0 ? await searchHandle.searchMessages({ query: query.slice(0, 180), limit: 5, filters: { endIndex: historyEndIndex, scanLimit: 1800 } }) : [];
-            historyHits = (Array.isArray(hits) ? hits : []).filter(hit => String(hit.text ?? '').trim() && String(hit.text ?? '').trim() !== query.trim()).slice(0, 5);
+            const db = await loadCurrentChat();
+            const targetChatId = initialChatId ?? activeChatId;
+            const targetHandle = initialHandle ?? activeHandle;
+            if (db && db.chatId === targetChatId && activeChatId === targetChatId && activeHandle === targetHandle) {
+                const lastUserIndex = eventData.chat.reduce((last, item, index) => item?.role === 'user' ? index : last, -1);
+                const query = lastUserIndex >= 0 ? contentToText(eventData.chat[lastUserIndex]?.content) : '';
+                const retrievedRecords = retrieve(db, targetChatId, query, {
+                    audience: 'author',
+                    branchId: db.activeBranchId,
+                    topK: settings.topK,
+                });
+                const unresolvedIndices = db.pending.filter(item => item.status !== 'resolved' && Number.isInteger(item.messageIndex)).map(item => item.messageIndex);
+                const earliestDirtyIndex = unresolvedIndices.length ? Math.min(...unresolvedIndices) : null;
+                // Hide downstream conclusions until edited/deleted/swiped source messages are reviewed.
+                const records = earliestDirtyIndex == null ? retrievedRecords : retrievedRecords.filter(record =>
+                    !(record.sourceRefs ?? []).some(ref => Number.isInteger(ref.messageIndex) && ref.messageIndex >= earliestDirtyIndex));
+                let historyHits = [];
+                if (query.trim().length >= 2 && typeof targetHandle?.searchMessages === 'function') {
+                    try {
+                        let historyEndIndex = Math.max(-1, (ctx.chat?.length ?? 0) - 2);
+                        try {
+                            const windowInfo = await host.api.chat.current.windowInfo();
+                            historyEndIndex = (windowInfo.windowStartIndex ?? 0) + (windowInfo.windowLength ?? 0) - 2;
+                        } catch { /* use current context length as a conservative fallback */ }
+                        const hits = historyEndIndex >= 0 ? await targetHandle.searchMessages({ query: query.slice(0, 180), limit: 5, filters: { endIndex: historyEndIndex, scanLimit: 1800 } }) : [];
+                        historyHits = (Array.isArray(hits) ? hits : []).filter(hit => String(hit.text ?? '').trim() && String(hit.text ?? '').trim() !== query.trim()).slice(0, 5);
+                    } catch (error) {
+                        console.warn('[Unbound Memory] historical search failed', error);
+                    }
+                }
+                if (activeChatId === targetChatId && activeHandle === targetHandle) {
+                    const liveState = getLiveState(db, targetChatId, db.activeBranchId);
+                    const injection = buildMemoryInjection(records, db.pending, {
+                        maxChars: settings.maxInjectionChars,
+                        autoCapture: settings.autoCapture,
+                        historyHits,
+                        liveState,
+                    });
+                    if (injection.trim()) {
+                        extraModules.push({
+                            id: 'memory-context',
+                            name: '会话记忆上下文',
+                            priority: 120,
+                            enabled: true,
+                            scopes: ['story'],
+                            content: injection,
+                        });
+                        lastStatus = '已检索并准备注入 ' + records.length + ' 条相关记忆';
+                    }
+                }
+            }
         } catch (error) {
-            console.warn('[Unbound Memory] historical search failed', error);
+            console.warn('[Unbound Memory] memory retrieval failed; continuing with writing modules', error);
+            lastStatus = '记忆检索暂不可用，已继续使用叙事提示词模块';
         }
     }
-    if (activeChatId !== targetChatId || activeHandle !== targetHandle) return;
-    const liveState = getLiveState(db, targetChatId, db.activeBranchId);
-    const injection = buildMemoryInjection(records, db.pending, { maxChars: settings.maxInjectionChars, autoCapture: settings.autoCapture, historyHits, liveState });
-    const marker = '[UNBOUND MEMORY SYSTEM v1]';
-    if (eventData.chat.some(item => typeof item?.content === 'string' && item.content.includes(marker))) return;
-    const systemMessage = { role: 'system', content: injection };
-    if (lastUserIndex >= 0) eventData.chat.splice(lastUserIndex, 0, systemMessage);
-    else eventData.chat.push(systemMessage);
-    lastStatus = `已注入 ${records.length} 条相关记忆`;
+
+    // Memory context and writing rules are composed into one managed system message.
+    promptOrchestrator?.inject(eventData.chat, {
+        scope: 'story',
+        budgetChars: Math.max(settings.promptBudgetChars ?? 10000, (settings.maxInjectionChars ?? 6500) + 2500),
+        extraModules,
+    });
     updatePanel();
 }
+
 
 function eventIndex(args) {
     if (Number.isInteger(args?.[0])) return args[0];
@@ -532,6 +561,22 @@ function bindEvent(name, handler) {
     if (!eventName) return;
     eventSource.on(eventName, handler);
     listeners.push([eventName, handler]);
+}
+
+function bindPromptEvents() {
+    const eventName = eventTypes?.CHAT_COMPLETION_PROMPT_READY;
+    if (!eventName) return;
+    const handler = async eventData => {
+        try { await onPromptReady(eventData); }
+        catch (error) { setStatus('提示词编排失败：' + error.message, false); }
+    };
+    eventSource.on(eventName, handler);
+    promptListeners.push([eventName, handler]);
+}
+
+function unbindPromptEvents() {
+    if (eventSource) for (const [eventName, handler] of promptListeners) eventSource.removeListener?.(eventName, handler);
+    promptListeners = [];
 }
 
 function setStatus(message, good = true) {
@@ -711,8 +756,8 @@ function registerApplicationModules() {
         name: '提示词编排与叙事规则',
         description: '统一管理 AI 创作提示词模块。',
         enabled: settings.moduleStates?.['prompt-orchestrator'] !== false,
-        start: () => initializePromptOrchestrator(),
-        stop: () => { promptOrchestrator = null; },
+        start: () => { initializePromptOrchestrator(); bindPromptEvents(); },
+        stop: () => { unbindPromptEvents(); promptOrchestrator = null; },
         getStatus: () => promptOrchestrator ? '运行中' : '已停用',
     });
     moduleManager.register({
@@ -1211,10 +1256,6 @@ function bindEvents() {
         try { await onAssistantMessage(messageIndex, generationType); }
         catch (error) { setStatus(`AI 回复记忆处理失败：${error.message}`, false); }
     });
-    bindEvent('CHAT_COMPLETION_PROMPT_READY', async (eventData) => {
-        try { await onPromptReady(eventData); }
-        catch (error) { setStatus(`记忆注入失败：${error.message}`, false); }
-    });
     bindEvent('MESSAGE_EDITED', onSourceChanged);
     bindEvent('MESSAGE_UPDATED', onSourceChanged);
     bindEvent('MESSAGE_DELETED', onSourceChanged);
@@ -1248,6 +1289,7 @@ export async function activate() {
 
 export async function deactivate() {
     if (moduleManager) await moduleManager.stopAll({ context: ctx });
+    unbindPromptEvents();
     unbindEvents();
     moduleManager = null;
     document.getElementById('ubm-extension-root')?.remove();
