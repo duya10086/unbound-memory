@@ -35,3 +35,20 @@ test('serial queue rejects non-function tasks', () => {
     const enqueue = createSerialQueue();
     assert.throws(() => enqueue(null), /task must be a function/);
 });
+
+test('flush waits for all previously queued transactions', async () => {
+    const enqueue = createSerialQueue();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    let completed = false;
+    enqueue(async () => {
+        await gate;
+        completed = true;
+    });
+    const flushed = enqueue.flush();
+    await Promise.resolve();
+    assert.equal(completed, false);
+    release();
+    await flushed;
+    assert.equal(completed, true);
+});
