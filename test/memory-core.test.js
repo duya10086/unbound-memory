@@ -379,4 +379,10 @@ test('clues resurface when scene wording connects to them, not merely by charact
     });
     assert.ok(results.some(record => record.recordId === relevantClue.recordId));
     assert.ok(!results.some(record => record.recordId === dormantClue.recordId));
+
+    const unrelatedScene = retrieveWithEntityExpansion(db, 'chat-a', '林在家买咖啡', {
+        audience: 'author',
+        topK: 8,
+    });
+    assert.ok(!unrelatedScene.some(record => record.recordType === 'clue'));
 });
