@@ -188,3 +188,21 @@ export function rebuildRecordProjection(db, {
         invalidatedRecordCount: invalidRecordIds.size,
     };
 }
+
+/**
+ * Keep the newest revision marker for each chat index. A later revision at the
+ * same index subsumes earlier markers because its sequence boundary is newer.
+ */
+export function appendSourceRevision(db, revision) {
+    if (!db || !Number.isInteger(revision?.messageIndex) || !Number.isInteger(revision?.sequence)) {
+        throw new TypeError('source revision requires an integer messageIndex and sequence');
+    }
+    const revisions = Array.isArray(db.sourceRevisions) ? db.sourceRevisions : [];
+    const previous = revisions.find(item => item.messageIndex === revision.messageIndex);
+    if (previous && previous.sequence > revision.sequence) return previous;
+    db.sourceRevisions = [
+        ...revisions.filter(item => item.messageIndex !== revision.messageIndex),
+        { ...revision },
+    ].sort((a, b) => a.messageIndex - b.messageIndex);
+    return db.sourceRevisions.find(item => item.messageIndex === revision.messageIndex);
+}
