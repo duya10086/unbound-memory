@@ -575,6 +575,10 @@ async function onPromptReady(eventData) {
     stripMemoryBlocksFromPrompt(eventData.chat);
     if (eventData?.dryRun === true) return;
 
+    // Prompt reads wait for every earlier memory mutation to settle so the
+    // model never sees a half-applied batch or a stale state projection.
+    await memoryTransactionQueue.flush();
+
     const initialChatId = activeChatId;
     const initialHandle = activeHandle;
     const extraModules = [];
