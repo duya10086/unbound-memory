@@ -62,3 +62,101 @@ export function hasCapturedSourceTurn(db, { messageIndex, swipeId, contentHash }
         && turn.contentHash === contentHash
         && String(turn.source ?? '').startsWith('chat_message_reference:'));
 }
+
+/**
+ * Check one journal source against the live chat. A dirty boundary invalidates
+ * every source at or after the edited/deleted turn; swipe checks additionally
+ * catch alternate generations even when no edit event was emitted.
+ */
+export function isSourceRefCurrent(source, chat, chatId, dirtyIndex = null) {
+    if (!source || typeof source !== 'object') return true;
+    if (source.chatId != null && source.chatId !== chatId) return true;
+    if (!Number.isInteger(source.messageIndex)) return true;
+    if (Number.isInteger(dirtyIndex) && source.messageIndex >= dirtyIndex) return false;
+    const message = chat?.[source.messageIndex];
+    if (!message) return false;
+    const selectedSwipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+    return source.swipeId == null || source.swipeId === selectedSwipeId;
+}
+
+/**
+ * Rebuild the materialized record projection from the immutable operation
+ * journal. Invalid source turns and operations depending on invalid records are
+ * omitted from the projection, while the journal itself remains untouched.
+ *
+ * This is deterministic local replay: it never calls a model or rewrites chat.
+ */
+export function rebuildRecordProjection(db, {
+    chat = [],
+    chatId = db?.chatId,
+    dirtyIndex = null,
+} = {}) {
+    if (!db || db.chatId !== chatId) throw new Error('会话隔离校验失败：不能重建其他会话的记忆投影');
+
+    const entries = [...(db.journal ?? [])].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+    const producedIds = new Set();
+    const tombstoneBySeq = new Map();
+    for (const record of Object.values(db.records ?? {})) {
+        if (record?.retracted && Number.isInteger(record.seq)) tombstoneBySeq.set(record.seq, record);
+    }
+    for (const entry of entries) {
+        const op = entry.operation ?? {};
+        if (['add_record', 'supersede_record', 'append_archive'].includes(op.op) && op.data?.recordId) {
+            producedIds.add(op.data.recordId);
+        } else if (op.op === 'retract_record') {
+            const tombstone = tombstoneBySeq.get(entry.seq);
+            if (tombstone) producedIds.add(tombstone.recordId);
+        }
+    }
+
+    const records = {};
+    const invalidRecordIds = new Set();
+    const invalidJournalSequences = [];
+    const validSource = source => isSourceRefCurrent(source, chat, chatId, dirtyIndex);
+    const validSources = value => (value?.sourceRefs ?? []).every(validSource);
+
+    // Preserve records from pre-journal database formats, subject to the same
+    // source checks. New journal-owned records are rebuilt below.
+    for (const [recordId, record] of Object.entries(db.records ?? {})) {
+        if (producedIds.has(recordId)) continue;
+        if (validSources(record)) records[recordId] = record;
+        else invalidRecordIds.add(recordId);
+    }
+
+    for (const entry of entries) {
+        const op = entry.operation ?? {};
+        const operationSourceValid = validSource(entry.source) && validSources(op.data);
+        const dependencies = [
+            ...(op.op === 'retract_record' ? [op.recordId] : []),
+            ...(op.op === 'supersede_record' ? [op.data?.supersedes] : []),
+            ...(Array.isArray(op.data?.dependsOnRecordIds) ? op.data.dependsOnRecordIds : []),
+        ].filter(Boolean);
+        const dependencyInvalid = dependencies.some(recordId =>
+            invalidRecordIds.has(recordId) || !records[recordId]);
+        let outputRecordId = null;
+        let outputRecord = null;
+
+        if (['add_record', 'supersede_record', 'append_archive'].includes(op.op)) {
+            outputRecordId = op.data?.recordId ?? null;
+            outputRecord = outputRecordId ? (db.records?.[outputRecordId] ?? op.data) : null;
+        } else if (op.op === 'retract_record') {
+            outputRecord = tombstoneBySeq.get(entry.seq) ?? null;
+            outputRecordId = outputRecord?.recordId ?? null;
+        }
+
+        if (!operationSourceValid || dependencyInvalid) {
+            invalidJournalSequences.push(entry.seq);
+            if (outputRecordId) invalidRecordIds.add(outputRecordId);
+            continue;
+        }
+        if (outputRecordId && outputRecord) records[outputRecordId] = outputRecord;
+    }
+
+    return {
+        records,
+        invalidRecordIds: [...invalidRecordIds],
+        invalidJournalSequences,
+        retainedRecordCount: Object.keys(records).length,
+        invalidatedRecordCount: invalidRecordIds.size,
+    };
+}
