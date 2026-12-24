@@ -4,10 +4,12 @@
  */
 export function createSerialQueue() {
     let tail = Promise.resolve();
-    return function enqueue(task) {
+    function enqueue(task) {
         if (typeof task !== 'function') throw new TypeError('queue task must be a function');
         const current = tail.catch(() => {}).then(task);
         tail = current;
         return current;
-    };
+    }
+    enqueue.flush = () => tail.catch(() => {});
+    return enqueue;
 }
