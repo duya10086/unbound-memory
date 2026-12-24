@@ -373,11 +373,15 @@ export function retrieveWithEntityExpansion(db, chatId, query, options = {}) {
     // still active; the model must interpret their time and surrounding facts.
     const durableLimits = { goal: 2, relation: 3, clue: 2 };
     const durable = Object.entries(durableLimits).flatMap(([recordType, limit]) =>
-        retrieve(db, chatId, '', {
+        retrieve(db, chatId, recordType === 'clue' ? query : '', {
             ...options,
             entityIds,
             recordTypes: [recordType],
             requireEntityMatch: true,
+            // Clues are dormant until the current turn or nearby scene context
+            // provides a textual connection; goals and relationship history
+            // remain a small amount of character background.
+            ...(recordType === 'clue' ? { requireTextMatch: true } : {}),
             topK: limit,
         })
     );
