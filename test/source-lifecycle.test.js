@@ -138,3 +138,48 @@ test('journal replay keeps legacy records without journal entries and enforces s
     assert.deepEqual(Object.keys(result.records), ['legacy']);
     assert.throws(() => rebuildRecordProjection(db, { chat: [], chatId: 'chat-b' }), /会话隔离/);
 });
+
+test('content hash changes invalidate an edited source even when the swipe ID is unchanged', () => {
+    const db = {
+        chatId: 'chat-a',
+        records: {
+            edited: { recordId: 'edited', proposition: '编辑前事实', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0, contentHash: 'old-hash' }] },
+            stable: { recordId: 'stable', proposition: '未变化事实', sourceRefs: [{ chatId: 'chat-a', messageIndex: 2, swipeId: 0, contentHash: 'stable-hash' }] },
+        },
+        journal: [
+            { seq: 1, operation: { op: 'add_record', data: { recordId: 'edited', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0, contentHash: 'old-hash' }] } }, source: { chatId: 'chat-a', messageIndex: 1, swipeId: 0, contentHash: 'old-hash' } },
+            { seq: 2, operation: { op: 'add_record', data: { recordId: 'stable', sourceRefs: [{ chatId: 'chat-a', messageIndex: 2, swipeId: 0, contentHash: 'stable-hash' }] } }, source: { chatId: 'chat-a', messageIndex: 2, swipeId: 0, contentHash: 'stable-hash' } },
+        ],
+    };
+    const chat = [{ mes: 'user' }, { mes: 'edited text', swipe_id: 0 }, { mes: 'stable text', swipe_id: 0 }];
+    const result = rebuildRecordProjection(db, {
+        chat,
+        chatId: 'chat-a',
+        contentHashes: new Map([[1, 'new-hash'], [2, 'stable-hash']]),
+    });
+    assert.deepEqual(Object.keys(result.records), ['stable']);
+    assert.deepEqual(result.invalidRecordIds, ['edited']);
+});
+
+test('retraction operations are invalidated when their target record was invalidated', () => {
+    const db = {
+        chatId: 'chat-a',
+        records: {
+            target: { recordId: 'target', proposition: '旧事实', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0 }] },
+            tombstone: { recordId: 'tombstone', retracts: 'target', retracted: true, seq: 2, sourceRefs: [{ chatId: 'chat-a', messageIndex: 2, swipeId: 0 }] },
+        },
+        journal: [
+            { seq: 1, operation: { op: 'add_record', data: { recordId: 'target', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 1, swipeId: 0 } },
+            { seq: 2, operation: { op: 'retract_record', recordId: 'target' }, source: { chatId: 'chat-a', messageIndex: 2, swipeId: 0 } },
+        ],
+    };
+    const chat = [{ mes: 'user' }, { mes: 'edited', swipe_id: 0 }, { mes: 'later', swipe_id: 0 }];
+    const result = rebuildRecordProjection(db, {
+        chat,
+        chatId: 'chat-a',
+        contentHashes: new Map([[1, 'changed']]),
+    });
+    assert.deepEqual(result.records, {});
+    assert.deepEqual(result.invalidRecordIds.sort(), ['target', 'tombstone']);
+    assert.deepEqual(result.invalidJournalSequences, [1, 2]);
+});
