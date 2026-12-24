@@ -138,7 +138,22 @@ export function rebuildRecordProjection(db, {
 
     for (const entry of entries) {
         const op = entry.operation ?? {};
-        const operationSourceValid = validSource(entry.source) && validSources(entry.source) && validSources(op.data);
+        const operationSourceIndices = [
+            entry.source?.messageIndex,
+            ...(entry.source?.dependencies ?? []).map(source => source?.messageIndex),
+            ...(op.data?.sourceRefs ?? []).map(source => source?.messageIndex),
+            ...(op.data?.sourceDependencies ?? []).map(source => source?.messageIndex),
+        ].filter(Number.isInteger);
+        const invalidatedByRevision = (db.sourceRevisions ?? []).some(revision =>
+            Number.isInteger(revision?.messageIndex)
+            && Number.isInteger(revision?.sequence)
+            && Number.isInteger(entry.seq)
+            && entry.seq <= revision.sequence
+            && operationSourceIndices.some(index => index >= revision.messageIndex));
+        const operationSourceValid = !invalidatedByRevision
+            && validSource(entry.source)
+            && validSources(entry.source)
+            && validSources(op.data);
         const dependencies = [
             ...(op.op === 'retract_record' ? [op.recordId] : []),
             ...(op.op === 'supersede_record' ? [op.data?.supersedes] : []),
