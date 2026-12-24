@@ -141,7 +141,7 @@ test('a retraction from an obsolete swipe cannot hide current records or live st
     const tombstone = Object.values(db.records).find(record => record.retracted && record.retracts === state.recordId);
     tombstone.sourceRefs = [];
 
-    const chat = [{ mes: 'user' }, { mes: 'selected', swipe_id: 1 }];
+    const chat = [...Array.from({ length: 5 }, () => ({ mes: 'prior' })), { mes: 'selected', swipe_id: 1 }];
     const isCurrent = record => isRecordSourceCurrent(record, chat, 'chat-a', db);
     const retrieved = retrieve(db, 'chat-a', '', { audience: 'author', isSourceValid: isCurrent });
     assert.ok(retrieved.some(record => record.recordId === state.recordId));
@@ -150,7 +150,7 @@ test('a retraction from an obsolete swipe cannot hide current records or live st
 
     const oldSwipeView = retrieve(db, 'chat-a', '', {
         audience: 'author',
-        isSourceValid: record => isRecordSourceCurrent(record, [{ mes: 'user' }, { mes: 'old', swipe_id: 0 }], 'chat-a', db),
+        isSourceValid: record => isRecordSourceCurrent(record, [...Array.from({ length: 5 }, () => ({ mes: 'prior' })), { mes: 'old', swipe_id: 0 }], 'chat-a', db),
     });
     assert.ok(!oldSwipeView.some(record => record.recordId === state.recordId));
 });
