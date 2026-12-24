@@ -690,15 +690,29 @@ async function onSourceChanged(eventType, ...args) {
         }
 
         const affectedIndex = Number.isInteger(index) ? index : 0;
+        const dbAtStart = activeDb;
+        const revisionMessage = ctx.chat?.[affectedIndex];
+        const revisionHash = revisionMessage ? await sha256(revisionMessage.mes ?? '') : null;
+        if (activeDb !== dbAtStart || activeChatId !== dbAtStart.chatId) return;
+        const beforeProjection = clone(dbAtStart);
         const pendingItem = addPending(
             `聊天记录发生${eventType}变化，记忆已按来源日志重建；请核对受影响的后续剧情`,
             affectedIndex,
             null,
             { eventType, eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) },
         );
-        const beforeProjection = clone(activeDb);
+        dbAtStart.sourceRevisions ??= [];
+        dbAtStart.sourceRevisions.push({
+            messageIndex: affectedIndex,
+            swipeId: Number.isInteger(revisionMessage?.swipe_id) ? revisionMessage.swipe_id : null,
+            contentHash: revisionHash,
+            sequence: dbAtStart.sequence,
+            eventType,
+            createdAt: isoNow(),
+        });
+        dbAtStart.updatedAt = isoNow();
         try {
-            const dirtyIndex = getEarliestDirtyMessageIndex(activeDb.pending);
+            const dirtyIndex = getEarliestDirtyMessageIndex(dbAtStart.pending);
             const projection = await rebuildActiveMemoryProjection({ dirtyIndex });
             if (pendingItem) {
                 pendingItem.detail = {
@@ -713,9 +727,9 @@ async function onSourceChanged(eventType, ...args) {
             await queuePersist();
             updatePanel();
         } catch (error) {
-            if (activeDb && activeChatId === chatIdAtStart) {
-                for (const key of Object.keys(activeDb)) delete activeDb[key];
-                Object.assign(activeDb, beforeProjection);
+            if (activeDb === dbAtStart) {
+                for (const key of Object.keys(dbAtStart)) delete dbAtStart[key];
+                Object.assign(dbAtStart, beforeProjection);
             }
             throw error;
         }
