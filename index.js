@@ -8,6 +8,7 @@ import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
 import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent, rebuildRecordProjection, appendSourceRevision } from './source-lifecycle.js';
 import { commitPersistence, needsCommittedSnapshotRestore } from './persistence-transaction.js';
+import { createSerialQueue } from './core/serial-queue.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -45,7 +46,7 @@ let listeners = [];
 let promptListeners = [];
 let loadSerial = 0;
 let saveQueue = Promise.resolve();
-let memoryTransactionQueue = Promise.resolve();
+const memoryTransactionQueue = createSerialQueue();
 const snapshotStateByChat = new Map();
 const SNAPSHOT_CHECKPOINT_INTERVAL = 50;
 let lastStatus = '等待会话';
@@ -277,6 +278,29 @@ async function persistDatabase(handle, chatId, db, commitInfo) {
     return { snapshotId, sequence: db.sequence, depth: snapshot.depth ?? 0 };
 }
 
+
+function enqueueMemoryTransaction(expectedChatId, action, { rollbackOnError = true } = {}) {
+    return memoryTransactionQueue(async () => {
+        const requestedChatId = expectedChatId ?? activeChatId;
+        if (requestedChatId && activeChatId && activeChatId !== requestedChatId) return;
+        const db = await loadCurrentChat();
+        if (!db) return;
+        const chatId = requestedChatId ?? db.chatId;
+        if (db.chatId !== chatId || activeChatId !== chatId) return;
+        const before = rollbackOnError ? clone(db) : null;
+        try {
+            return await action(db, chatId);
+        } catch (error) {
+            if (rollbackOnError && before && activeDb === db && activeChatId === chatId) {
+                for (const key of Object.keys(db)) delete db[key];
+                Object.assign(db, before);
+                updatePanel();
+            }
+            throw error;
+        }
+    });
+}
+
 function queuePersist(forceBase = false) {
     if (!activeHandle || !activeChatId || !activeDb) return Promise.resolve();
     const handle = activeHandle;
@@ -386,19 +410,20 @@ async function rebuildActiveMemoryProjection({ dirtyIndex = null } = {}) {
 
 async function onUserMessage(messageIndex) {
     if (!settings.enabled || !settings.autoCapture) return;
-    const chatIdAtStart = activeChatId;
-    const message = ctx.chat?.[messageIndex];
-    const db = await loadCurrentChat();
-    if (chatIdAtStart && activeChatId !== chatIdAtStart) return;
-    if (!db || !message) return;
-    const hash = await sha256(message.mes ?? '');
-    appendTurn(db, activeChatId, {
-        role: 'user', messageIndex, swipeId: null, contentHash: hash,
-        content: '', source: 'chat_message_reference',
+    const expectedChatId = activeChatId;
+    return enqueueMemoryTransaction(expectedChatId, async (db, chatId) => {
+        const message = ctx.chat?.[messageIndex];
+        if (!message) return;
+        const hash = await sha256(message.mes ?? '');
+        if (activeChatId !== chatId) return;
+        appendTurn(db, chatId, {
+            role: 'user', messageIndex, swipeId: null, contentHash: hash,
+            content: '', source: 'chat_message_reference',
+        });
+        await queuePersist();
+        lastStatus = '已记录用户消息场记';
+        updatePanel();
     });
-    await queuePersist();
-    lastStatus = '已记录用户消息场记';
-    updatePanel();
 }
 
 function attachSourceRefs(ops, ref) {
@@ -539,24 +564,9 @@ async function processAssistantMessage(messageIndex, generationType = 'normal', 
 
 function onAssistantMessage(messageIndex, generationType = 'normal') {
     const expectedChatId = activeChatId;
-    const transaction = memoryTransactionQueue.catch(() => {}).then(async () => {
-        if (expectedChatId && activeChatId && activeChatId !== expectedChatId) return;
-        const db = await loadCurrentChat();
-        if (!db || (expectedChatId && activeChatId !== expectedChatId)) return;
-        const before = clone(db);
-        try {
-            await processAssistantMessage(messageIndex, generationType, expectedChatId ?? db.chatId);
-        } catch (error) {
-            if (activeDb === db && activeChatId === db.chatId) {
-                for (const key of Object.keys(db)) delete db[key];
-                Object.assign(db, before);
-                updatePanel();
-            }
-            throw error;
-        }
+    return enqueueMemoryTransaction(expectedChatId, async (db, chatId) => {
+        await processAssistantMessage(messageIndex, generationType, chatId);
     });
-    memoryTransactionQueue = transaction;
-    return transaction;
 }
 
 async function onPromptReady(eventData) {
