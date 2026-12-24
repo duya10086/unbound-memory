@@ -410,6 +410,14 @@ export function retrieveWithEntityExpansion(db, chatId, query, options = {}) {
     const ranked = [...merged.values()]
         .sort((a, b) => (b.retrievalScore ?? 0) - (a.retrievalScore ?? 0));
     const selected = new Map();
+    const seedRecordIds = new Set(seeds.map(record => record.recordId));
+    const activePairRelationIds = entityPairs.length
+        ? new Set(ranked.filter(record =>
+            record.recordType === 'relation' && entityPairs.some(([left, right]) =>
+                (record.subjectId === left && record.objectId === right) ||
+                (record.subjectId === right && record.objectId === left))
+        ).map(record => record.recordId))
+        : new Set();
     const add = record => {
         if (record && !selected.has(record.recordId) && selected.size < topK) {
             selected.set(record.recordId, record);
@@ -438,7 +446,11 @@ export function retrieveWithEntityExpansion(db, chatId, query, options = {}) {
         for (const record of preferred.slice(0, limit)) add(record);
     }
 
-    for (const record of ranked) add(record);
+    for (const record of ranked) {
+        if (record.recordType === 'relation' && activePairRelationIds.size &&
+            !activePairRelationIds.has(record.recordId) && !seedRecordIds.has(record.recordId)) continue;
+        add(record);
+    }
     return [...selected.values()];
 }
 
