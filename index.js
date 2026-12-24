@@ -390,8 +390,8 @@ async function saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, con
     }
 }
 
-async function processAssistantMessage(messageIndex, generationType = 'normal') {
-    const chatIdAtStart = activeChatId;
+async function processAssistantMessage(messageIndex, generationType = 'normal', expectedChatId = null) {
+    const chatIdAtStart = expectedChatId ?? activeChatId;
     const message = ctx.chat?.[messageIndex];
     if (!message) return;
 
@@ -478,12 +478,14 @@ async function processAssistantMessage(messageIndex, generationType = 'normal') 
 }
 
 function onAssistantMessage(messageIndex, generationType = 'normal') {
+    const expectedChatId = activeChatId;
     const transaction = memoryTransactionQueue.catch(() => {}).then(async () => {
+        if (expectedChatId && activeChatId && activeChatId !== expectedChatId) return;
         const db = await loadCurrentChat();
-        if (!db) return;
+        if (!db || (expectedChatId && activeChatId !== expectedChatId)) return;
         const before = clone(db);
         try {
-            await processAssistantMessage(messageIndex, generationType);
+            await processAssistantMessage(messageIndex, generationType, expectedChatId ?? db.chatId);
         } catch (error) {
             if (activeDb === db && activeChatId === db.chatId) {
                 for (const key of Object.keys(db)) delete db[key];
