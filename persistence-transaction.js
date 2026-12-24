@@ -18,8 +18,13 @@ export async function commitPersistence({ writeSnapshot, writeDatabase, writeCom
         await writeCommitPointer();
         return { committed: true };
     } catch (error) {
-        error.persistencePhase ??= phase;
-        throw error;
+        if (error && typeof error === 'object') {
+            error.persistencePhase ??= phase;
+            throw error;
+        }
+        const wrapped = new Error(String(error));
+        wrapped.persistencePhase = phase;
+        throw wrapped;
     }
 }
 
