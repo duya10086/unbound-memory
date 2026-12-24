@@ -341,6 +341,7 @@ export function retrieve(db, chatId, query, options = {}) {
         return { record, matched, textMatched, entityMatched, score };
     }).filter(x => ((terms.size === 0 && contextTerms.size === 0) || x.matched) &&
         (!options.requireEntityMatch || x.entityMatched) &&
+        (!options.requiredRecordType || x.record.recordType === options.requiredRecordType) &&
         (!options.requireTextMatch || x.textMatched) &&
         (!requireTextMatchTypes.has(x.record.recordType) || x.textMatched))
       .sort((a, b) => b.score - a.score)
@@ -384,6 +385,7 @@ export function retrieveWithEntityExpansion(db, chatId, query, options = {}) {
             ...options,
             entityIds,
             recordTypes: [recordType],
+            requiredRecordType: recordType,
             requireEntityMatch: true,
             // Clues are dormant until the current turn or nearby scene context
             // provides a textual connection; goals and relationship history
