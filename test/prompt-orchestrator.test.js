@@ -119,3 +119,41 @@ test('existing prompt module ids remain stable for saved user settings', () => {
         assert.equal(item.priority, saved[item.id].priority);
     }
 });
+
+
+test('dynamic modules cannot shadow static IDs or duplicate another dynamic module', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'foundation', priority: 1, enabled: true, scopes: ['story'], content: 'trusted static content' }
+    ] });
+    const prompt = manager.compose({ extraModules: [
+        { id: 'foundation', priority: 100, content: 'shadow content' },
+        { id: 'memory-context', priority: 90, content: 'first memory' },
+        { id: 'memory-context', priority: 80, content: 'duplicate memory' }
+    ] });
+    assert.ok(prompt.includes('trusted static content'));
+    assert.ok(!prompt.includes('shadow content'));
+    assert.ok(prompt.includes('first memory'));
+    assert.ok(!prompt.includes('duplicate memory'));
+    assert.equal((prompt.match(/UNBOUND PROMPT MODULE: memory-context/g) ?? []).length, 1);
+});
+
+test('prompt budget includes headers and separators exactly', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'a', priority: 2, content: 'A', enabled: true, scopes: ['story'] },
+        { id: 'b', priority: 1, content: 'B', enabled: true, scopes: ['story'] }
+    ] });
+    const full = manager.compose({ budgetChars: 1000 });
+    assert.equal(manager.compose({ budgetChars: full.length }), full);
+    assert.equal(manager.compose({ budgetChars: full.length - 1 }), '');
+    assert.ok(full.length <= 1000);
+});
+
+test('a module skipped for budget does not block a smaller conflicting fallback', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'large', priority: 10, content: 'x'.repeat(200), enabled: true, scopes: ['story'], conflicts: ['fallback'] },
+        { id: 'fallback', priority: 1, content: 'small fallback', enabled: true, scopes: ['story'] }
+    ] });
+    const prompt = manager.compose({ budgetChars: 120 });
+    assert.ok(!prompt.includes('[UNBOUND PROMPT MODULE: large]'));
+    assert.ok(prompt.includes('[UNBOUND PROMPT MODULE: fallback]'));
+});
