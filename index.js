@@ -1155,7 +1155,13 @@ function mountPanel() {
     root.querySelector('#ubm-switch-branch').addEventListener('click', switchBranch);
     root.querySelector('#ubm-export').addEventListener('click', exportDatabase);
     root.querySelector('#ubm-import').addEventListener('change', importDatabase);
-    root.querySelector('#ubm-snapshot').addEventListener('click', async () => { try { await queuePersist(true); setStatus('已创建可供复制会话继承的完整检查点'); } catch (e) { setStatus(e.message, false); } });
+    root.querySelector('#ubm-snapshot').addEventListener('click', async () => {
+        try {
+            await memoryTransactionQueue.flush();
+            await queuePersist(true);
+            setStatus('已创建可供复制会话继承的完整检查点');
+        } catch (error) { setStatus(error.message, false); }
+    });
     updatePanel();
 }
 
