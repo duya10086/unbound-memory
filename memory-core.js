@@ -322,15 +322,21 @@ export function retrieve(db, chatId, query, options = {}) {
     }
     const ranked = [...latest.values()].map(record => {
         const haystack = tokenize([record.proposition, record.tags?.join(' '), record.subjectId, record.objectId].join(' '));
-        const primaryOverlap = haystack.reduce((n, term) => n + (terms.has(term) ? 1 : 0), 0);
-        const contextOverlap = haystack.reduce((n, term) => n + (contextTerms.has(term) ? 1 : 0), 0);
+        const haystackTerms = new Set(haystack);
+        const primaryOverlap = [...terms].filter(term => haystackTerms.has(term)).length;
+        const contextOverlap = [...contextTerms].filter(term => haystackTerms.has(term)).length;
         const exactSubject = options.entityIds?.includes(record.subjectId) || options.entityIds?.includes(record.objectId) ? 4 : 0;
         const typeBoost = options.recordTypes?.includes(record.recordType) ? 2 : 0;
         const recency = Math.max(0, 1 - (Date.now() - Date.parse(record.createdAt ?? now())) / (1000 * 60 * 60 * 24 * 30));
         const entityMatched = exactSubject > 0;
         const matched = primaryOverlap > 0 || contextOverlap > 0 || entityMatched || typeBoost > 0;
         const textMatched = primaryOverlap > 0 || contextOverlap > 0;
-        const score = primaryOverlap * 2 + contextOverlap * 0.6 + exactSubject + typeBoost + recency * 0.25;
+        // Normalize by query length: a long preceding assistant passage must not
+        // overwhelm a short but explicit latest user turn merely by containing
+        // many more words. Current-turn evidence has the stronger coefficient.
+        const primaryRelevance = primaryOverlap / Math.max(1, terms.size);
+        const contextRelevance = contextOverlap / Math.max(1, contextTerms.size);
+        const score = primaryRelevance * 2 + contextRelevance * 0.6 + exactSubject + typeBoost + recency * 0.25;
         return { record, matched, textMatched, entityMatched, score };
     }).filter(x => ((terms.size === 0 && contextTerms.size === 0) || x.matched) &&
         (!options.requireEntityMatch || x.entityMatched) &&
