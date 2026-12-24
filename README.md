@@ -24,7 +24,7 @@
 - GitHub 网络请求统一经过 \`core/github-service.js\`，由无界终端管理。
 - 正式资源库 \`duya10086/u-assets-7f3c2\`：公开只读。
 - 个人上传库 \`duya10086/unbound-uploads\`：私有仓库，运行时输入 Fine-grained PAT。
-- 支持预设和角色卡的上传、下载及酒馆原生导入。
+- 支持预设、角色卡和世界书的上传、下载及酒馆原生导入。
 - 支持 JS、MJS、CSS、JSON 插件脚本上传和下载；脚本只作为普通文件保存，不会自动执行。
 - 研究草稿库 \`duya10086/unbound-drafts\` 不进入资源导入流程。
 
@@ -50,7 +50,7 @@
 - 当前生成提示词接入 SillyTavern Chat Completion 的 \`CHAT_COMPLETION_PROMPT_READY\`；Text Completion 等其他生成路径尚未接入。
 - 世界模拟目前由模型在当前生成请求中依照提示词推进，并通过记忆增量保存结果；尚无独立后台时钟、事件调度器或确定性社会模拟器。
 - 世界一致性和生成评估目前以提示词约束为主，尚未实现完整的独立语义验证器。
-- 世界书导入尚未接入资源中心。
+- 世界书通过酒馆原生 `/api/worldinfo/list` 与 `/api/worldinfo/import` 导入；导入前检查重名，必要时自动另存，避免覆盖现有世界书。
 - 插件脚本可上传和下载，但不会自动安装或执行。
 - 插件自动更新和私有 Token 流程仍需在用户自己的 SillyTavern 1.19.1 实例中实测。
 
