@@ -1282,35 +1282,43 @@ async function editRecord(record) {
     try {
         const proposition = window.prompt('修正这条记忆（旧版本会保留在历史记录中）：', record.proposition);
         if (proposition === null || proposition.trim() === '' || proposition.trim() === record.proposition) return;
-        const data = {
-            recordType: record.recordType,
-            proposition: proposition.trim(),
-            truthStatus: record.truthStatus,
-            knowledgeStatus: record.knowledgeStatus,
-            visibility: record.visibility,
-            subjectId: record.subjectId,
-            objectId: record.objectId,
-            confidence: record.confidence,
-            sourceRefs: record.sourceRefs ?? [],
-            tags: record.tags ?? [],
-            supersedes: record.recordId,
-        };
-        const result = applyOperationsAtomic(activeDb, activeChatId, [{ op: 'supersede_record', data }]);
-        if (!result[0]?.ok) throw new Error(result[0]?.error ?? '修正失败');
-        await queuePersist();
-        setStatus('已修正记忆；旧版本仍保留');
-        updatePanel();
+        await enqueueMemoryTransaction(activeChatId, async (db, chatId) => {
+            const current = db.records[record.recordId];
+            if (!current || current.retracted) throw new Error('这条记忆已变化或不再存在，请刷新后重试');
+            const data = {
+                recordType: current.recordType,
+                proposition: proposition.trim(),
+                truthStatus: current.truthStatus,
+                knowledgeStatus: current.knowledgeStatus,
+                visibility: current.visibility,
+                subjectId: current.subjectId,
+                objectId: current.objectId,
+                confidence: current.confidence,
+                sourceRefs: current.sourceRefs ?? [],
+                tags: current.tags ?? [],
+                supersedes: current.recordId,
+            };
+            const result = applyOperationsAtomic(db, chatId, [{ op: 'supersede_record', data }]);
+            if (!result[0]?.ok) throw new Error(result[0]?.error ?? '修正失败');
+            await queuePersist();
+            setStatus('已修正记忆；旧版本仍保留');
+            updatePanel();
+        });
     } catch (error) { setStatus(error.message, false); }
 }
 
 async function retractRecord(record) {
     try {
         if (!window.confirm(`确定撤销这条记忆？\n\n${record.proposition}\n\n原始记录不会被物理删除。`)) return;
-        const result = applyOperationsAtomic(activeDb, activeChatId, [{ op: 'retract_record', recordId: record.recordId }]);
-        if (!result[0]?.ok) throw new Error(result[0]?.error ?? '撤销失败');
-        await queuePersist();
-        setStatus('已撤销该记忆；原始证据仍保留');
-        updatePanel();
+        await enqueueMemoryTransaction(activeChatId, async (db, chatId) => {
+            const current = db.records[record.recordId];
+            if (!current || current.retracted) throw new Error('这条记忆已变化或已经撤销');
+            const result = applyOperationsAtomic(db, chatId, [{ op: 'retract_record', recordId: current.recordId }]);
+            if (!result[0]?.ok) throw new Error(result[0]?.error ?? '撤销失败');
+            await queuePersist();
+            setStatus('已撤销该记忆；原始证据仍保留');
+            updatePanel();
+        });
     } catch (error) { setStatus(error.message, false); }
 }
 
