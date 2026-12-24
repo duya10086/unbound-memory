@@ -119,7 +119,14 @@ export function rebuildRecordProjection(db, {
     const invalidRecordIds = new Set();
     const invalidJournalSequences = [];
     const validSource = source => isSourceRefCurrent(source, chat, chatId, dirtyIndex, contentHashes);
-    const validSources = value => !Array.isArray(value?.sourceRefs) || value.sourceRefs.every(validSource);
+    const validSources = value => {
+        const sources = [
+            ...(Array.isArray(value?.sourceRefs) ? value.sourceRefs : []),
+            ...(Array.isArray(value?.dependencies) ? value.dependencies : []),
+            ...(Array.isArray(value?.sourceDependencies) ? value.sourceDependencies : []),
+        ];
+        return sources.every(validSource);
+    };
 
     // Preserve records from pre-journal database formats, subject to the same
     // source checks. New journal-owned records are rebuilt below.
