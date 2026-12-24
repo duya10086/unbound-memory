@@ -352,3 +352,31 @@ test('latest user turn outweighs older scene context while context resolves shor
     assert.ok(shortFollowUp.some(record => record.recordId === warehouse.recordId));
     assert.ok(!shortFollowUp.some(record => record.recordId === coffee.recordId));
 });
+
+
+test('clues resurface when scene wording connects to them, not merely by character ownership', async () => {
+    const db = createDatabase('chat-a');
+    const { retrieveWithEntityExpansion } = await import('../memory-core.js');
+    add(db, 'chat-a', {
+        recordType: 'event', proposition: '林带着旧钥匙走向北塔',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '旧钥匙',
+    });
+    const relevantClue = add(db, 'chat-a', {
+        recordType: 'clue', proposition: '旧钥匙能够打开北塔地下密室',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '北塔',
+    });
+    const dormantClue = add(db, 'chat-a', {
+        recordType: 'clue', proposition: '林小时候曾在南城弄丢一只木哨',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '木哨',
+    });
+
+    const results = retrieveWithEntityExpansion(db, 'chat-a', '林带着旧钥匙走向北塔', {
+        audience: 'author',
+        topK: 8,
+    });
+    assert.ok(results.some(record => record.recordId === relevantClue.recordId));
+    assert.ok(!results.some(record => record.recordId === dormantClue.recordId));
+});
