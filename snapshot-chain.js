@@ -34,10 +34,15 @@ export function makeDeltaSnapshot(db, options) {
 export function replaySnapshotChain(newestToOldest) {
     if (!Array.isArray(newestToOldest) || !newestToOldest.length) throw new Error('snapshot chain is empty');
     const base = newestToOldest.at(-1);
-    if (base?.kind !== 'base' || !base.database) throw new Error('snapshot chain has no base snapshot');
+    if (base?.kind !== 'base' || !base.database || !base.snapshotId) throw new Error('snapshot chain has no valid base snapshot');
     const db = clone(base.database);
+    let parent = base;
     for (const node of newestToOldest.slice(0, -1).reverse()) {
-        if (node.kind !== 'delta') throw new Error('invalid snapshot node kind');
+        if (node.kind !== 'delta' || !node.snapshotId) throw new Error('invalid snapshot node kind');
+        if (node.parentSnapshotId !== parent.snapshotId) throw new Error('snapshot chain parent pointer mismatch');
+        if (!Number.isInteger(node.sequence) || node.sequence < (parent.sequence ?? 0)) {
+            throw new Error('snapshot chain sequence moved backwards');
+        }
         if (node.chatId !== db.chatId && node.parentSession?.chatId !== db.chatId) {
             // Session forks deliberately change chatId; their delta carries parentSession.
             if (!node.parentSession?.chatId) throw new Error('snapshot chain chat identity mismatch');
@@ -52,6 +57,7 @@ export function replaySnapshotChain(newestToOldest) {
         db.chatId = node.chatId ?? db.chatId;
         db.parentSession = node.parentSession ?? db.parentSession;
         db.updatedAt = node.createdAt ?? db.updatedAt;
+        parent = node;
     }
     rebuildStateIndex(db, db.chatId, db.activeBranchId);
     return db;
