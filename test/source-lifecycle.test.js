@@ -7,6 +7,7 @@ import {
     hasCapturedSourceTurn,
     isSourceRefCurrent,
     rebuildRecordProjection,
+    appendSourceRevision,
 } from '../source-lifecycle.js';
 
 const record = (recordId, messageIndex, swipeId, chatId = 'chat-a') => ({
@@ -250,4 +251,18 @@ test('source revision history keeps legacy downstream operations invalid after r
     const result = rebuildRecordProjection(db, { chat, chatId: 'chat-a' });
     assert.deepEqual(Object.keys(result.records), ['fresh']);
     assert.deepEqual(result.invalidJournalSequences, [1, 2]);
+});
+
+test('source revision markers compact repeated edits at the same message index', () => {
+    const db = { sourceRevisions: [
+        { messageIndex: 2, sequence: 4, eventType: 'MESSAGE_UPDATED' },
+        { messageIndex: 5, sequence: 6, eventType: 'MESSAGE_DELETED' },
+    ] };
+    appendSourceRevision(db, { messageIndex: 2, sequence: 9, eventType: 'MESSAGE_EDITED' });
+    assert.deepEqual(db.sourceRevisions, [
+        { messageIndex: 2, sequence: 9, eventType: 'MESSAGE_EDITED' },
+        { messageIndex: 5, sequence: 6, eventType: 'MESSAGE_DELETED' },
+    ]);
+    appendSourceRevision(db, { messageIndex: 2, sequence: 8, eventType: 'older-event' });
+    assert.equal(db.sourceRevisions.find(item => item.messageIndex === 2).sequence, 9);
 });
