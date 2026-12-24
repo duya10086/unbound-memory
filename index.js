@@ -1172,14 +1172,42 @@ function renderPending() {
         card.className = 'ubm-record';
         addText(card, 'div', item.reason ?? '待核对事项');
         if (item.messageIndex != null) addText(card, 'div', `来源消息 #${item.messageIndex}`, 'ubm-meta');
+        if (item.detail?.replayed) {
+            addText(card, 'div',
+                `自动重建：保留 ${item.detail.retainedRecordCount ?? 0} 条，隔离 ${item.detail.invalidatedRecordCount ?? 0} 条`,
+                'ubm-meta');
+        }
         const resolve = document.createElement('button');
         resolve.type = 'button';
-        resolve.textContent = '标记已核对';
+        resolve.textContent = '核对并恢复未受影响记忆';
         resolve.addEventListener('click', async () => {
-            item.status = 'resolved';
-            item.resolvedAt = isoNow();
-            await queuePersist();
-            updatePanel();
+            resolve.disabled = true;
+            const db = activeDb;
+            const before = clone(db);
+            try {
+                const remaining = db.pending.filter(pendingItem => pendingItem !== item && pendingItem.status !== 'resolved');
+                const dirtyIndex = getEarliestDirtyMessageIndex(remaining);
+                const projection = await rebuildActiveMemoryProjection({ dirtyIndex });
+                item.status = 'resolved';
+                item.resolvedAt = isoNow();
+                item.resolution = '用户确认来源变更；按当前消息哈希与操作依赖重新构建';
+                item.detail = {
+                    ...(item.detail ?? {}),
+                    reviewedReplay: true,
+                    retainedRecordCount: projection.retainedRecordCount,
+                    invalidatedRecordCount: projection.invalidatedRecordCount,
+                };
+                await queuePersist();
+                setStatus(`核对完成：恢复有效来源记忆 ${projection.retainedRecordCount} 条，仍隔离 ${projection.invalidatedRecordCount} 条`);
+                updatePanel();
+            } catch (error) {
+                if (activeDb === db) {
+                    for (const key of Object.keys(db)) delete db[key];
+                    Object.assign(db, before);
+                }
+                setStatus('记忆重建失败：' + error.message, false);
+                resolve.disabled = false;
+            }
         });
         card.append(resolve);
         container.append(card);
