@@ -5,6 +5,8 @@ import {
     filterRecordsAfterDirtyIndex,
     getEarliestDirtyMessageIndex,
     hasCapturedSourceTurn,
+    isSourceRefCurrent,
+    rebuildRecordProjection,
 } from '../source-lifecycle.js';
 
 const record = (recordId, messageIndex, swipeId, chatId = 'chat-a') => ({
@@ -63,4 +65,77 @@ test('assistant source turns can be identified to prevent duplicate commits', ()
     assert.equal(hasCapturedSourceTurn(db, { messageIndex: 4, swipeId: 1, contentHash: 'same' }), true);
     assert.equal(hasCapturedSourceTurn(db, { messageIndex: 4, swipeId: 0, contentHash: 'same' }), false);
     assert.equal(hasCapturedSourceTurn(db, { messageIndex: 4, swipeId: 1, contentHash: 'different' }), false);
+});
+
+test('journal replay rebuilds the record projection after an edited or deleted source', () => {
+    const db = {
+        chatId: 'chat-a',
+        records: {
+            before: { recordId: 'before', proposition: '保留的早期事实', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0 }] },
+            edited: { recordId: 'edited', proposition: '已编辑消息产生的旧事实', sourceRefs: [{ chatId: 'chat-a', messageIndex: 2, swipeId: 0 }] },
+            later: { recordId: 'later', proposition: '后续消息产生的事实', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] },
+        },
+        journal: [
+            { seq: 1, operation: { op: 'add_record', data: { recordId: 'before', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 1, swipeId: 0 } },
+            { seq: 2, operation: { op: 'add_record', data: { recordId: 'edited', sourceRefs: [{ chatId: 'chat-a', messageIndex: 2, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 2, swipeId: 0 } },
+            { seq: 3, operation: { op: 'add_record', data: { recordId: 'later', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 4, swipeId: 0 } },
+        ],
+    };
+    const chat = Array.from({ length: 5 }, (_, messageIndex) => ({ mes: 'message ' + messageIndex, swipe_id: 0 }));
+    const result = rebuildRecordProjection(db, { chat, chatId: 'chat-a', dirtyIndex: 2 });
+    assert.deepEqual(Object.keys(result.records), ['before']);
+    assert.deepEqual(result.invalidRecordIds.sort(), ['edited', 'later']);
+    assert.deepEqual(result.invalidJournalSequences, [2, 3]);
+    assert.equal(Object.keys(db.records).length, 3, 'replay must not mutate the audit database');
+});
+
+test('journal replay invalidates dependent operations even when their own source is unchanged', () => {
+    const db = {
+        chatId: 'chat-a',
+        records: {
+            base: { recordId: 'base', proposition: '原始事实', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0 }] },
+            correction: { recordId: 'correction', proposition: '依赖原始事实的修正', supersedes: 'base', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] },
+        },
+        journal: [
+            { seq: 1, operation: { op: 'add_record', data: { recordId: 'base', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 1, swipeId: 0 } },
+            { seq: 2, operation: { op: 'supersede_record', data: { recordId: 'correction', supersedes: 'base', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 4, swipeId: 0 } },
+        ],
+    };
+    const chat = Array.from({ length: 5 }, (_, messageIndex) => ({ mes: 'message ' + messageIndex, swipe_id: 0 }));
+    const result = rebuildRecordProjection(db, { chat, chatId: 'chat-a', dirtyIndex: 1 });
+    assert.deepEqual(result.records, {});
+    assert.deepEqual(result.invalidRecordIds.sort(), ['base', 'correction']);
+    assert.deepEqual(result.invalidJournalSequences, [1, 2]);
+});
+
+test('journal replay restores the selected swipe and excludes the alternate version', () => {
+    const db = {
+        chatId: 'chat-a',
+        records: {
+            old: { recordId: 'old', proposition: '旧版本事实', sourceRefs: [{ chatId: 'chat-a', messageIndex: 2, swipeId: 0 }] },
+            current: { recordId: 'current', proposition: '当前版本事实', sourceRefs: [{ chatId: 'chat-a', messageIndex: 2, swipeId: 1 }] },
+        },
+        journal: [
+            { seq: 1, operation: { op: 'add_record', data: { recordId: 'old', sourceRefs: [{ chatId: 'chat-a', messageIndex: 2, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 2, swipeId: 0 } },
+            { seq: 2, operation: { op: 'add_record', data: { recordId: 'current', sourceRefs: [{ chatId: 'chat-a', messageIndex: 2, swipeId: 1 }] } }, source: { chatId: 'chat-a', messageIndex: 2, swipeId: 1 } },
+        ],
+    };
+    const chat = [{ mes: 'user' }, { mes: 'user' }, { mes: 'selected', swipe_id: 1 }];
+    const result = rebuildRecordProjection(db, { chat, chatId: 'chat-a' });
+    assert.deepEqual(Object.keys(result.records), ['current']);
+    assert.equal(isSourceRefCurrent({ chatId: 'chat-a', messageIndex: 2, swipeId: 0 }, chat, 'chat-a'), false);
+});
+
+test('journal replay rejects cross-session data and keeps legacy records without journal entries', () => {
+    const db = {
+        chatId: 'chat-a',
+        records: {
+            legacy: { recordId: 'legacy', proposition: '旧版手工记录', sourceRefs: [] },
+            foreign: { recordId: 'foreign', proposition: '其他会话来源', sourceRefs: [{ chatId: 'chat-b', messageIndex: 0 }] },
+        },
+        journal: [],
+    };
+    const result = rebuildRecordProjection(db, { chat: [], chatId: 'chat-a' });
+    assert.deepEqual(Object.keys(result.records), ['legacy']);
+    assert.throws(() => rebuildRecordProjection(db, { chat: [], chatId: 'chat-b' }), /会话隔离/);
 });
