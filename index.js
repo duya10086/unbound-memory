@@ -611,16 +611,19 @@ async function onPromptReady(eventData) {
                     .filter(Boolean)
                     .join('\n')
                     .slice(-4000);
+                const earliestDirtyIndex = getEarliestDirtyMessageIndex(db.pending);
+                const isMemorySourceValid = record =>
+                    isRecordSourceCurrent(record, ctx.chat, targetChatId, db)
+                    && filterRecordsAfterDirtyIndex([record], earliestDirtyIndex).length > 0;
                 const retrievedRecords = retrieveWithEntityExpansion(db, targetChatId, query, {
                     audience: 'author',
                     branchId: db.activeBranchId,
                     contextQuery,
                     topK: settings.topK,
-                    isSourceValid: record => isRecordSourceCurrent(record, ctx.chat, targetChatId, db),
+                    isSourceValid: isMemorySourceValid,
                 });
-                const earliestDirtyIndex = getEarliestDirtyMessageIndex(db.pending);
-                // First discard records tied to a no-longer-selected swipe, then
-                // quarantine all conclusions at/after edited or deleted sources.
+                // Apply the same source boundary to records and their retractions:
+                // an invalid tombstone must not continue hiding an earlier valid fact.
                 const currentVersionRecords = filterRecordsByCurrentSources(retrievedRecords, ctx.chat, targetChatId, db);
                 const records = filterRecordsAfterDirtyIndex(currentVersionRecords, earliestDirtyIndex);
                 let historyHits = [];
