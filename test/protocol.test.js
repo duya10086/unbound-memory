@@ -54,6 +54,7 @@ test('memory update instructions preserve relationship history and restrict supe
     assert.match(output, /必须新增独立记录/);
     assert.match(output, /supersede_record 只用于更新同一项持续变化的当前状态/);
     assert.match(output, /长期目标、承诺、重要关系与尚未解决的线索/);
+    assert.match(output, /不要默认目标仍在进行、关系仍保持原状或线索仍未解决/);
     assert.match(output, /"recordType":"state"/);
 });
 
