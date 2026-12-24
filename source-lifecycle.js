@@ -4,8 +4,28 @@
  * A record is only eligible for injection while every source message still
  * exists and still points at the swipe version from which the record was made.
  */
-export function isRecordSourceCurrent(record, chat, chatId) {
-    for (const source of record?.sourceRefs ?? []) {
+export function isRecordSourceCurrent(record, chat, chatId, db = null) {
+    const sources = [...(record?.sourceRefs ?? [])];
+
+    // Older database versions did not attach the retract operation's source to
+    // its tombstone. Recover that provenance from the immutable journal entry.
+    if (record?.retracted && db && Number.isInteger(record.seq)) {
+        const operation = db.journal?.find(entry =>
+            entry.seq === record.seq
+            && entry.operation?.op === 'retract_record'
+            && entry.operation?.recordId === record.retracts);
+        const source = operation?.source;
+        if (Number.isInteger(source?.messageIndex)) {
+            sources.push({
+                chatId: source.chatId ?? chatId,
+                messageIndex: source.messageIndex,
+                swipeId: source.swipeId ?? null,
+                contentHash: source.contentHash ?? null,
+            });
+        }
+    }
+
+    for (const source of sources) {
         if (source?.chatId !== chatId || !Number.isInteger(source.messageIndex)) continue;
         const message = chat?.[source.messageIndex];
         if (!message) return false;
@@ -15,9 +35,9 @@ export function isRecordSourceCurrent(record, chat, chatId) {
     return true;
 }
 
-export function filterRecordsByCurrentSources(records, chat, chatId) {
+export function filterRecordsByCurrentSources(records, chat, chatId, db = null) {
     if (!Array.isArray(records)) return [];
-    return records.filter(record => isRecordSourceCurrent(record, chat, chatId));
+    return records.filter(record => isRecordSourceCurrent(record, chat, chatId, db));
 }
 
 export function filterRecordsAfterDirtyIndex(records, dirtyIndex) {
