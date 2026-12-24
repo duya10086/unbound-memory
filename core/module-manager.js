@@ -144,16 +144,38 @@ export function createModuleManager({ onError = console.error } = {}) {
     async function startAllInternal(context) {
         const order = resolveOrder();
         const results = [];
+        const outcomes = new Map();
         for (const id of order) {
             if (!enabled.get(id)) {
-                results.push({ id, ok: true, skipped: true });
+                const result = { id, ok: true, skipped: true };
+                results.push(result);
+                outcomes.set(id, result);
                 continue;
             }
+
+            const module = modules.get(id);
+            const blockedBy = module.dependsOn.find(dependency =>
+                !enabled.get(dependency) || outcomes.get(dependency)?.ok === false
+            );
+            if (blockedBy) {
+                const error = new Error(
+                    'Dependency "' + blockedBy + '" is unavailable; cannot start "' + id + '".'
+                );
+                const result = { id, ok: false, error };
+                results.push(result);
+                outcomes.set(id, result);
+                continue;
+            }
+
             try {
                 await startOne(id, context);
-                results.push({ id, ok: true });
+                const result = { id, ok: true };
+                results.push(result);
+                outcomes.set(id, result);
             } catch (error) {
-                results.push({ id, ok: false, error });
+                const result = { id, ok: false, error };
+                results.push(result);
+                outcomes.set(id, result);
             }
         }
         return results;
