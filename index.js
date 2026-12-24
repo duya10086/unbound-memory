@@ -330,6 +330,25 @@ function sourceRef(messageIndex, swipeId, contentHash) {
     return { chatId: activeChatId, messageIndex, swipeId, contentHash };
 }
 
+const SOURCE_DEPENDENCY_WINDOW = 64;
+
+async function captureSourceDependencies(messageIndex, chatId) {
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    const start = Math.max(0, messageIndex - SOURCE_DEPENDENCY_WINDOW);
+    const dependencies = [];
+    for (let index = start; index < messageIndex; index++) {
+        const message = chat[index];
+        if (!message) continue;
+        dependencies.push({
+            chatId,
+            messageIndex: index,
+            swipeId: Number.isInteger(message.swipe_id) ? message.swipe_id : null,
+            contentHash: await sha256(message.mes ?? ''),
+        });
+    }
+    return dependencies;
+}
+
 async function rebuildActiveMemoryProjection({ dirtyIndex = null } = {}) {
     const db = activeDb;
     const chatId = activeChatId;
@@ -344,6 +363,7 @@ async function rebuildActiveMemoryProjection({ dirtyIndex = null } = {}) {
     };
     for (const entry of db.journal ?? []) {
         collectSource(entry.source);
+        for (const source of entry.source?.dependencies ?? []) collectSource(source);
         for (const source of entry.operation?.data?.sourceRefs ?? []) collectSource(source);
     }
     for (const record of Object.values(db.records ?? {})) {
@@ -433,6 +453,7 @@ async function processAssistantMessage(messageIndex, generationType = 'normal', 
     const originalText = String(message.mes ?? '');
     const parsed = parseMemoryBlocks(originalText);
     const hash = await sha256(parsed.clean);
+    const sourceDependencies = await captureSourceDependencies(messageIndex, chatIdAtStart ?? activeChatId);
 
     // Strip before touching storage. A broken/missing memory database must never
     // cause machine protocol text to appear in the reader-facing message.
@@ -480,7 +501,7 @@ async function processAssistantMessage(messageIndex, generationType = 'normal', 
         const ops = attachSourceRefs(parsed.ops, ref);
         if (ops.length) {
             const results = applyOperationsAtomic(db, activeChatId, ops, {
-                source: { chatId: activeChatId, messageIndex, swipeId, contentHash: hash, generationType },
+                source: { chatId: activeChatId, messageIndex, swipeId, contentHash: hash, generationType, dependencies: sourceDependencies },
             });
             const failures = results.filter(x => !x.ok);
             if (failures.length) {
