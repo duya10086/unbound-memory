@@ -53,6 +53,57 @@ export function createSillyTavernAdapter({
             }
             return { fileName: result.file_name, format };
         },
+        async importWorldbook(file, { name = file?.name ?? 'Imported worldbook' } = {}) {
+            if (fileExtension(file) !== 'json') throw new Error('世界书必须是 JSON 文件。');
+
+            const raw = await file.text();
+            let worldbook;
+            try {
+                worldbook = JSON.parse(raw);
+            } catch {
+                throw new Error('世界书 JSON 无法解析。');
+            }
+            if (!worldbook || typeof worldbook !== 'object' || Array.isArray(worldbook)
+                || !worldbook.entries || typeof worldbook.entries !== 'object' || Array.isArray(worldbook.entries)) {
+                throw new Error('世界书内容必须包含 entries 对象。');
+            }
+
+            const host = await runtime();
+            const headers = host.getRequestHeaders();
+            const listResponse = await fetchImpl('/api/worldinfo/list', {
+                method: 'POST',
+                headers,
+            });
+            assertResponse(listResponse, '世界书列表读取');
+            const existing = await listResponse.json();
+            if (!Array.isArray(existing)) throw new Error('酒馆未返回有效的世界书列表。');
+
+            const safeBase = String(name).replace(/\\.json$/i, '')
+                .replace(/[\\\\/:*?"<>|\\u0000-\\u001f]/g, '_')
+                .trim() || 'Imported worldbook';
+            const usedNames = new Set(existing.map(item => String(item?.file_id ?? item?.name ?? '').trim().toLocaleLowerCase()));
+            let importedName = safeBase;
+            if (usedNames.has(importedName.toLocaleLowerCase())) {
+                const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+                importedName = safeBase + ' - 导入 ' + stamp;
+                let suffix = 2;
+                while (usedNames.has(importedName.toLocaleLowerCase())) {
+                    importedName = safeBase + ' - 导入 ' + stamp + ' (' + suffix++ + ')';
+                }
+            }
+
+            const form = new FormDataCtor();
+            form.append('avatar', file, importedName + '.json');
+            const response = await fetchImpl('/api/worldinfo/import', {
+                method: 'POST',
+                headers,
+                body: form,
+            });
+            assertResponse(response, '世界书导入');
+            const result = await response.json();
+            if (!result?.name) throw new Error('酒馆未返回已导入的世界书名称。');
+            return { name: result.name };
+        },
         async updateExtension(extensionName, { global = false } = {}) {
             const safeName = String(extensionName ?? '').trim();
             if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(safeName)) {
