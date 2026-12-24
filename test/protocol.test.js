@@ -148,3 +148,27 @@ test('newer current states are retained before older state entries', () => {
     assert.match(output, /最新状态：林已经离开城市/);
     assert.doesNotMatch(output, /旧状态 0/);
 });
+
+
+test('an oversized retrieved memory does not block later short relevant records', () => {
+    const output = buildMemoryInjection([
+        {
+            recordId: 'long-event',
+            recordType: 'event',
+            truthStatus: 'confirmed',
+            visibility: 'reader_known',
+            proposition: '长历史'.repeat(300),
+        },
+        {
+            recordId: 'short-goal',
+            recordType: 'goal',
+            truthStatus: 'confirmed',
+            visibility: 'reader_known',
+            proposition: '林仍想找到失散的姐姐',
+        },
+    ], [], { autoCapture: false, maxChars: 1200 });
+
+    assert.match(output, /林仍想找到失散的姐姐/);
+    assert.doesNotMatch(output, /长历史/);
+    assert.ok(output.length <= 1200);
+});
