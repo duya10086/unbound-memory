@@ -20,7 +20,7 @@ export function validateCatalog(value) {
         const type = String(item.type ?? '').trim();
         const path = String(item.path ?? '').trim();
         if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id)) throw new Error(`第 ${index + 1} 个资源 ID 无效。`);
-        if (!['character', 'preset', 'script', 'worldbook'].includes(type)) throw new Error(`资源 ${id} 的 type 必须是 character、preset 或 script。`);
+        if (!['character', 'preset', 'script', 'worldbook'].includes(type)) throw new Error(`资源 ${id} 的 type 必须是 character、preset、worldbook 或 script。`);
         const expectedFolders = type === 'preset'
             ? ['official/presets/', 'user-modifications/presets/', 'presets/']
             : type === 'character'
