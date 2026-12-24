@@ -535,12 +535,12 @@ async function onPromptReady(eventData) {
                     branchId: db.activeBranchId,
                     contextQuery,
                     topK: settings.topK,
-                    isSourceValid: record => isRecordSourceCurrent(record, ctx.chat, targetChatId),
+                    isSourceValid: record => isRecordSourceCurrent(record, ctx.chat, targetChatId, db),
                 });
                 const earliestDirtyIndex = getEarliestDirtyMessageIndex(db.pending);
                 // First discard records tied to a no-longer-selected swipe, then
                 // quarantine all conclusions at/after edited or deleted sources.
-                const currentVersionRecords = filterRecordsByCurrentSources(retrievedRecords, ctx.chat, targetChatId);
+                const currentVersionRecords = filterRecordsByCurrentSources(retrievedRecords, ctx.chat, targetChatId, db);
                 const records = filterRecordsAfterDirtyIndex(currentVersionRecords, earliestDirtyIndex);
                 let historyHits = [];
                 if (query.trim().length >= 2 && typeof targetHandle?.searchMessages === 'function') {
