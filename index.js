@@ -6,6 +6,7 @@ import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prom
 import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
+import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn } from './source-lifecycle.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -216,7 +217,7 @@ async function loadCurrentChat(force = false) {
         db.parentSession.snapshotLabel = '复制会话自动继承';
         inheritedCopy = true;
         lastStatus = '已从复制来源继承完整记忆，并建立独立副本';
-    } else if (lineage?.snapshotId && (!db || db.chatId !== chatId || (db.sequence ?? 0) < (lineage.snapshotSequence ?? 0))) {
+    } else if (lineage?.snapshotId && (!db || db.chatId !== chatId || (db.sequence ?? 0) !== (lineage.snapshotSequence ?? 0))) {
         const restored = await reconstructGlobalSnapshot(lineage.snapshotId);
         if (serial !== loadSerial) return null;
         if (restored.chatId !== chatId) throw new Error('当前会话的记忆快照归属不匹配，已拒绝加载。');
@@ -246,15 +247,19 @@ async function loadCurrentChat(force = false) {
 
 async function persistDatabase(handle, chatId, db, commitInfo) {
     if (!handle || !chatId || db?.chatId !== chatId) throw new Error('记忆保存被隔离校验拒绝');
-    await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
-
     const globalStore = getGlobalStore();
     if (!globalStore) throw new Error('缺少全局扩展存储，无法创建复制继承快照');
     const { snapshotId, parentSnapshotId, parentSequence, forceBase } = commitInfo;
     const snapshot = forceBase || !parentSnapshotId
         ? makeBaseSnapshot(db, snapshotId, isoNow())
         : makeDeltaSnapshot(db, { snapshotId, parentSnapshotId, parentSequence, parentDepth: commitInfo.parentDepth ?? 0, createdAt: isoNow() });
+
+    // Commit protocol: write immutable snapshot first, local projection second,
+    // and advance chat metadata last. Metadata is the authoritative commit pointer.
+    // A failure before the final step leaves only an unreachable snapshot or a
+    // local projection that will be rolled back to the previous committed snapshot.
     await globalStore.setJson({ namespace: STORE_NS, key: snapshotId, value: snapshot });
+    await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
     await handle.metadata.setExtension({
         namespace: EXT_ID,
         value: {
@@ -421,16 +426,17 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
         return;
     }
 
-    if (settings.autoCapture) {
+    const alreadyCaptured = hasCapturedSourceTurn(db, { messageIndex, swipeId, contentHash: hash });
+    if (settings.autoCapture && !alreadyCaptured) {
         appendTurn(db, activeChatId, {
             role: 'assistant', messageIndex, swipeId, contentHash: hash,
             content: '', source: `chat_message_reference:${generationType}`,
         });
-    } else if (parsed.blocks.length) {
+    } else if (parsed.blocks.length && !settings.autoCapture) {
         db.pending.push({ pendingId: randomId('pending'), reason: '自动记忆记录已关闭；本轮机器增量未自动应用', raw: parsed.blocks.map(x => x.raw).join('\n'), messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
     }
 
-    if (settings.autoCapture && parsed.blocks.length) {
+    if (settings.autoCapture && parsed.blocks.length && !alreadyCaptured) {
         for (const block of parsed.blocks.filter(x => !x.ok)) {
             db.pending.push({ pendingId: randomId('pending'), reason: `记忆增量解析失败：${block.error}`, raw: block.raw, messageIndex, swipeId, createdAt: isoNow(), status: 'needs_review' });
         }
@@ -447,6 +453,21 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
             lastStatus = `已处理记忆增量：${ops.length - failures.length} 项成功`;
         } else if (parsed.blocks.some(x => x.ok)) {
             lastStatus = '本轮没有需要保存的语义变化';
+        }
+    }
+
+    // A swipe selection event fires before the replacement generation. Once
+    // the newly selected last message has been captured, its temporary dirty
+    // marker can be cleared; older swipe records remain excluded by swipe ID.
+    if (generationType === 'swipe' && messageIndex === (ctx.chat?.length ?? 0) - 1) {
+        for (const item of db.pending) {
+            if (item.status === 'resolved' || item.messageIndex !== messageIndex) continue;
+            const eventType = item.detail?.eventType;
+            if (eventType === 'MESSAGE_SWIPED' || eventType === 'MESSAGE_SWIPE_DELETED') {
+                item.status = 'resolved';
+                item.resolvedAt = isoNow();
+                item.resolution = 'selected swipe version recaptured';
+            }
         }
     }
 
@@ -491,11 +512,11 @@ async function onPromptReady(eventData) {
                     contextQuery,
                     topK: settings.topK,
                 });
-                const unresolvedIndices = db.pending.filter(item => item.status !== 'resolved' && Number.isInteger(item.messageIndex)).map(item => item.messageIndex);
-                const earliestDirtyIndex = unresolvedIndices.length ? Math.min(...unresolvedIndices) : null;
-                // Hide downstream conclusions until edited/deleted/swiped source messages are reviewed.
-                const records = earliestDirtyIndex == null ? retrievedRecords : retrievedRecords.filter(record =>
-                    !(record.sourceRefs ?? []).some(ref => Number.isInteger(ref.messageIndex) && ref.messageIndex >= earliestDirtyIndex));
+                const earliestDirtyIndex = getEarliestDirtyMessageIndex(db.pending);
+                // First discard records tied to a no-longer-selected swipe, then
+                // quarantine all conclusions at/after edited or deleted sources.
+                const currentVersionRecords = filterRecordsByCurrentSources(retrievedRecords, ctx.chat, targetChatId);
+                const records = filterRecordsAfterDirtyIndex(currentVersionRecords, earliestDirtyIndex);
                 let historyHits = [];
                 if (query.trim().length >= 2 && typeof targetHandle?.searchMessages === 'function') {
                     try {
@@ -511,7 +532,10 @@ async function onPromptReady(eventData) {
                     }
                 }
                 if (activeChatId === targetChatId && activeHandle === targetHandle) {
-                    const liveState = getLiveState(db, targetChatId, db.activeBranchId);
+                    const liveState = filterRecordsAfterDirtyIndex(
+                        filterRecordsByCurrentSources(getLiveState(db, targetChatId, db.activeBranchId), ctx.chat, targetChatId),
+                        earliestDirtyIndex,
+                    );
                     const injection = buildMemoryInjection(records, db.pending, {
                         maxChars: settings.maxInjectionChars,
                         autoCapture: settings.autoCapture,
@@ -554,14 +578,28 @@ function eventIndex(args) {
     return null;
 }
 
-async function onSourceChanged(...args) {
+async function onSourceChanged(eventType, ...args) {
     try {
         const chatIdAtStart = activeChatId;
         const index = eventIndex(args);
-        const type = args[1] ?? 'message_changed';
         await loadCurrentChat();
         if (!activeDb || (chatIdAtStart && activeChatId !== chatIdAtStart)) return;
-        addPending(`聊天记录发生${type}变化，相关记忆需要重新核对`, index, null, { eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) });
+
+        // Deleting an unselected alternate swipe does not change the source
+        // currently represented in memory and therefore needs no quarantine.
+        if (eventType === 'MESSAGE_SWIPE_DELETED') {
+            const payload = args[0];
+            const message = Number.isInteger(payload?.messageId) ? ctx.chat?.[payload.messageId] : null;
+            const selectedSwipeId = Number.isInteger(message?.swipe_id) ? message.swipe_id : 0;
+            if (Number.isInteger(payload?.swipeId) && payload.swipeId !== selectedSwipeId) return;
+        }
+
+        addPending(
+            `聊天记录发生${eventType}变化，相关记忆需要重新核对`,
+            index,
+            null,
+            { eventType, eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) },
+        );
     } catch (error) {
         setStatus(`处理聊天记录变更失败：${error.message}`, false);
     }
@@ -1279,11 +1317,11 @@ function bindEvents() {
         try { await onAssistantMessage(messageIndex, generationType); }
         catch (error) { setStatus(`AI 回复记忆处理失败：${error.message}`, false); }
     });
-    bindEvent('MESSAGE_EDITED', onSourceChanged);
-    bindEvent('MESSAGE_UPDATED', onSourceChanged);
-    bindEvent('MESSAGE_DELETED', onSourceChanged);
-    bindEvent('MESSAGE_SWIPED', onSourceChanged);
-    bindEvent('MESSAGE_SWIPE_DELETED', onSourceChanged);
+    bindEvent('MESSAGE_EDITED', (...args) => onSourceChanged('MESSAGE_EDITED', ...args));
+    bindEvent('MESSAGE_UPDATED', (...args) => onSourceChanged('MESSAGE_UPDATED', ...args));
+    bindEvent('MESSAGE_DELETED', (...args) => onSourceChanged('MESSAGE_DELETED', ...args));
+    bindEvent('MESSAGE_SWIPED', (...args) => onSourceChanged('MESSAGE_SWIPED', ...args));
+    bindEvent('MESSAGE_SWIPE_DELETED', (...args) => onSourceChanged('MESSAGE_SWIPE_DELETED', ...args));
 }
 
 export async function activate() {
