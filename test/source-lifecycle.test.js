@@ -165,11 +165,11 @@ test('retraction operations are invalidated when their target record was invalid
     const db = {
         chatId: 'chat-a',
         records: {
-            target: { recordId: 'target', proposition: '旧事实', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0 }] },
+            target: { recordId: 'target', proposition: '旧事实', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0, contentHash: 'old-hash' }] },
             tombstone: { recordId: 'tombstone', retracts: 'target', retracted: true, seq: 2, sourceRefs: [{ chatId: 'chat-a', messageIndex: 2, swipeId: 0 }] },
         },
         journal: [
-            { seq: 1, operation: { op: 'add_record', data: { recordId: 'target', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 1, swipeId: 0 } },
+            { seq: 1, operation: { op: 'add_record', data: { recordId: 'target', sourceRefs: [{ chatId: 'chat-a', messageIndex: 1, swipeId: 0, contentHash: 'old-hash' }] } }, source: { chatId: 'chat-a', messageIndex: 1, swipeId: 0, contentHash: 'old-hash' } },
             { seq: 2, operation: { op: 'retract_record', recordId: 'target' }, source: { chatId: 'chat-a', messageIndex: 2, swipeId: 0 } },
         ],
     };
