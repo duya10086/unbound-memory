@@ -6,7 +6,7 @@ import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prom
 import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
-import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn } from './source-lifecycle.js';
+import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent } from './source-lifecycle.js';
 import { commitPersistence, needsCommittedSnapshotRestore } from './persistence-transaction.js';
 
 const EXT_ID = 'unbound-memory';
@@ -533,6 +533,7 @@ async function onPromptReady(eventData) {
                     branchId: db.activeBranchId,
                     contextQuery,
                     topK: settings.topK,
+                    isSourceValid: record => isRecordSourceCurrent(record, ctx.chat, targetChatId),
                 });
                 const earliestDirtyIndex = getEarliestDirtyMessageIndex(db.pending);
                 // First discard records tied to a no-longer-selected swipe, then
@@ -555,7 +556,9 @@ async function onPromptReady(eventData) {
                 }
                 if (activeChatId === targetChatId && activeHandle === targetHandle) {
                     const liveState = filterRecordsAfterDirtyIndex(
-                        filterRecordsByCurrentSources(getLiveState(db, targetChatId, db.activeBranchId), ctx.chat, targetChatId),
+                        getLiveState(db, targetChatId, db.activeBranchId, {
+                            isSourceValid: record => isRecordSourceCurrent(record, ctx.chat, targetChatId),
+                        }),
                         earliestDirtyIndex,
                     );
                     const injection = buildMemoryInjection(records, db.pending, {
