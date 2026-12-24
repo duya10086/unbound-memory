@@ -183,3 +183,44 @@ test('retraction operations are invalidated when their target record was invalid
     assert.deepEqual(result.invalidRecordIds.sort(), ['target', 'tombstone']);
     assert.deepEqual(result.invalidJournalSequences, [1, 2]);
 });
+
+test('context dependencies invalidate stale downstream memories but allow regenerated turns', () => {
+    const db = {
+        chatId: 'chat-a',
+        records: {
+            stale: { recordId: 'stale', proposition: '旧上下文下生成的结论', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0, contentHash: 'old-assistant' }] },
+            regenerated: { recordId: 'regenerated', proposition: '新上下文下重新生成的结论', sourceRefs: [{ chatId: 'chat-a', messageIndex: 5, swipeId: 0, contentHash: 'new-assistant' }] },
+        },
+        journal: [
+            {
+                seq: 1,
+                operation: { op: 'add_record', data: { recordId: 'stale', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0, contentHash: 'old-assistant' }] } },
+                source: {
+                    chatId: 'chat-a', messageIndex: 4, swipeId: 0, contentHash: 'old-assistant',
+                    dependencies: [{ chatId: 'chat-a', messageIndex: 1, swipeId: null, contentHash: 'before-edit' }],
+                },
+            },
+            {
+                seq: 2,
+                operation: { op: 'add_record', data: { recordId: 'regenerated', sourceRefs: [{ chatId: 'chat-a', messageIndex: 5, swipeId: 0, contentHash: 'new-assistant' }] } },
+                source: {
+                    chatId: 'chat-a', messageIndex: 5, swipeId: 0, contentHash: 'new-assistant',
+                    dependencies: [{ chatId: 'chat-a', messageIndex: 1, swipeId: null, contentHash: 'after-edit' }],
+                },
+            },
+        ],
+    };
+    const chat = Array.from({ length: 6 }, (_, index) => ({ mes: 'message ' + index, swipe_id: 0 }));
+    const result = rebuildRecordProjection(db, {
+        chat,
+        chatId: 'chat-a',
+        contentHashes: new Map([
+            [1, 'after-edit'],
+            [4, 'old-assistant'],
+            [5, 'new-assistant'],
+        ]),
+    });
+    assert.deepEqual(Object.keys(result.records), ['regenerated']);
+    assert.deepEqual(result.invalidRecordIds, ['stale']);
+    assert.deepEqual(result.invalidJournalSequences, [1]);
+});
