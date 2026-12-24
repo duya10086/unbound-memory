@@ -576,15 +576,11 @@ function onAssistantMessage(messageIndex, generationType = 'normal') {
     });
 }
 
-async function onPromptReady(eventData) {
+async function processPromptReady(eventData) {
     if (!Array.isArray(eventData?.chat)) return;
     // Machine memory records are never passed back to the model as chat content.
     stripMemoryBlocksFromPrompt(eventData.chat);
     if (eventData?.dryRun === true) return;
-
-    // Prompt reads wait for every earlier memory mutation to settle so the
-    // model never sees a half-applied batch or a stale state projection.
-    await memoryTransactionQueue.flush();
 
     const initialChatId = activeChatId;
     const initialHandle = activeHandle;
@@ -679,6 +675,13 @@ async function onPromptReady(eventData) {
         extraModules,
     });
     updatePanel();
+}
+
+
+function onPromptReady(eventData) {
+    // Treat prompt assembly as a read transaction: it observes one stable
+    // memory projection and prevents writes from interleaving mid-injection.
+    return memoryTransactionQueue(() => processPromptReady(eventData));
 }
 
 
