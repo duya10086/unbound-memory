@@ -1574,12 +1574,21 @@ function unbindEvents() {
 
 function bindEvents() {
     bindEvent('CHAT_CHANGED', async () => {
-        try { await loadCurrentChat(true); lastStatus = '已切换并加载当前会话记忆'; updatePanel(); }
-        catch (error) { setStatus(error.message, false); }
+        try {
+            await memoryTransactionQueue(async () => {
+                await loadCurrentChat(true);
+                lastStatus = '已切换并加载当前会话记忆';
+                updatePanel();
+            });
+        } catch (error) { setStatus(error.message, false); }
     });
     bindEvent('CHAT_CREATED', async () => {
-        try { await loadCurrentChat(true); updatePanel(); }
-        catch (error) { setStatus(error.message, false); }
+        try {
+            await memoryTransactionQueue(async () => {
+                await loadCurrentChat(true);
+                updatePanel();
+            });
+        } catch (error) { setStatus(error.message, false); }
     });
     bindEvent('MESSAGE_SENT', async (messageIndex) => {
         try { await onUserMessage(messageIndex); }
