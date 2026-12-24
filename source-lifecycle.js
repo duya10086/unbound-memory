@@ -60,7 +60,7 @@ export function hasCapturedSourceTurn(db, { role = 'assistant', messageIndex, sw
         && turn.messageIndex === messageIndex
         && turn.swipeId === swipeId
         && turn.contentHash === contentHash
-        && String(turn.source ?? '').startsWith('chat_message_reference:'));
+        && String(turn.source ?? '').startsWith('chat_message_reference'));
 }
 
 /**
