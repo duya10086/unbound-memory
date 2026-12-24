@@ -305,7 +305,7 @@ function queuePersist(forceBase = false) {
 
 function addPending(reason, messageIndex = null, swipeId = null, detail = null) {
     if (!activeDb || !activeChatId) return;
-    activeDb.pending.push({
+    const item = {
         pendingId: randomId('pending'),
         reason,
         messageIndex,
@@ -314,9 +314,10 @@ function addPending(reason, messageIndex = null, swipeId = null, detail = null) 
         branchId: activeDb.activeBranchId,
         createdAt: isoNow(),
         status: 'needs_review',
-    });
+    };
+    activeDb.pending.push(item);
     lastStatus = `记忆待核对：${reason}`;
-    queuePersist().catch(error => setStatus(`待核对记录保存失败：${error.message}`, false));
+    return item;
 }
 
 function contentToText(content) {
@@ -663,28 +664,35 @@ async function onSourceChanged(eventType, ...args) {
         }
 
         const affectedIndex = Number.isInteger(index) ? index : 0;
-        addPending(
+        const pendingItem = addPending(
             `聊天记录发生${eventType}变化，记忆已按来源日志重建；请核对受影响的后续剧情`,
             affectedIndex,
             null,
             { eventType, eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) },
         );
-        const dirtyIndex = getEarliestDirtyMessageIndex(activeDb.pending);
-        const projection = await rebuildActiveMemoryProjection({ dirtyIndex });
-        const latestPending = [...activeDb.pending].reverse().find(item =>
-            item.status !== 'resolved' && item.messageIndex === affectedIndex);
-        if (latestPending) {
-            latestPending.detail = {
-                ...(latestPending.detail ?? {}),
-                replayed: true,
-                retainedRecordCount: projection.retainedRecordCount,
-                invalidatedRecordCount: projection.invalidatedRecordCount,
-                invalidatedJournalSequences: projection.invalidJournalSequences,
-            };
+        const beforeProjection = clone(activeDb);
+        try {
+            const dirtyIndex = getEarliestDirtyMessageIndex(activeDb.pending);
+            const projection = await rebuildActiveMemoryProjection({ dirtyIndex });
+            if (pendingItem) {
+                pendingItem.detail = {
+                    ...(pendingItem.detail ?? {}),
+                    replayed: true,
+                    retainedRecordCount: projection.retainedRecordCount,
+                    invalidatedRecordCount: projection.invalidatedRecordCount,
+                    invalidatedJournalSequences: projection.invalidJournalSequences,
+                };
+            }
+            lastStatus = `记忆来源重建完成：保留 ${projection.retainedRecordCount} 条，隔离 ${projection.invalidatedRecordCount} 条；原始操作日志未删除`;
+            await queuePersist();
+            updatePanel();
+        } catch (error) {
+            if (activeDb && activeChatId === chatIdAtStart) {
+                for (const key of Object.keys(activeDb)) delete activeDb[key];
+                Object.assign(activeDb, beforeProjection);
+            }
+            throw error;
         }
-        lastStatus = `记忆来源重建完成：保留 ${projection.retainedRecordCount} 条，隔离 ${projection.invalidatedRecordCount} 条；原始操作日志未删除`;
-        await queuePersist();
-        updatePanel();
     } catch (error) {
         setStatus(`处理聊天记录变更失败：${error.message}`, false);
     }
