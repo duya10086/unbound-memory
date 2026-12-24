@@ -7,7 +7,7 @@ import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
 import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent, rebuildRecordProjection, appendSourceRevision } from './source-lifecycle.js';
-import { commitPersistence, needsCommittedSnapshotRestore } from './persistence-transaction.js';
+import { commitPersistence, needsCommittedSnapshotRestore, writeCommitPointerSafely } from './persistence-transaction.js';
 import { createSerialQueue } from './core/serial-queue.js';
 
 const EXT_ID = 'unbound-memory';
@@ -70,12 +70,20 @@ const IDB_NAME = 'unbound-memory-st-1191';
 const IDB_STORE = 'kv';
 let idbPromise;
 function openMemoryDb() {
-    if (!idbPromise) idbPromise = new Promise((resolve, reject) => {
-        const request = indexedDB.open(IDB_NAME, 1);
-        request.onupgradeneeded = () => request.result.createObjectStore(IDB_STORE);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-    });
+    if (!idbPromise) {
+        const opening = new Promise((resolve, reject) => {
+            const request = indexedDB.open(IDB_NAME, 1);
+            request.onupgradeneeded = () => request.result.createObjectStore(IDB_STORE);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+            request.onblocked = () => reject(new Error('记忆数据库打开被其他连接阻塞'));
+        });
+        idbPromise = opening.catch(error => {
+            // A transient open failure must not poison every later storage retry.
+            idbPromise = null;
+            throw error;
+        });
+    }
     return idbPromise;
 }
 async function idbGet(key) {
@@ -128,10 +136,13 @@ function getLegacyHandle() {
         metadata: {
             get: async () => ctx.chatMetadata ?? {},
             setExtension: async ({ namespace, value }) => {
-                const metadata = ctx.chatMetadata ?? {};
-                metadata.extensions ??= {};
-                metadata.extensions[namespace] = value;
-                await ctx.saveMetadata();
+                const metadata = ctx.chatMetadata ?? (ctx.chatMetadata = {});
+                await writeCommitPointerSafely({
+                    metadata,
+                    namespace,
+                    value,
+                    save: () => ctx.saveMetadata(),
+                });
             },
         },
     };
@@ -199,7 +210,7 @@ async function loadCurrentChat(force = false) {
 
     const [meta, stored] = await Promise.all([
         handle.metadata.get(),
-        handle.store.getJson({ namespace: STORE_NS, key: DB_KEY }).catch(() => null),
+        handle.store.getJson({ namespace: STORE_NS, key: DB_KEY }),
     ]);
     if (serial !== loadSerial) return null;
 
