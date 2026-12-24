@@ -594,6 +594,14 @@ async function onSourceChanged(eventType, ...args) {
             if (Number.isInteger(payload?.swipeId) && payload.swipeId !== selectedSwipeId) return;
         }
 
+        // At the final message there are no downstream turns to invalidate.
+        // Source-version filtering is sufficient for selecting an existing swipe;
+        // a newly generated swipe is captured by the following MESSAGE_RECEIVED.
+        if (eventType === 'MESSAGE_SWIPED' && index === (ctx.chat?.length ?? 0) - 1) {
+            updatePanel();
+            return;
+        }
+
         addPending(
             `聊天记录发生${eventType}变化，相关记忆需要重新核对`,
             index,
