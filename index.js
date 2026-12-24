@@ -1247,29 +1247,28 @@ function renderPending() {
         resolve.textContent = '核对并恢复未受影响记忆';
         resolve.addEventListener('click', async () => {
             resolve.disabled = true;
-            const db = activeDb;
-            const before = clone(db);
             try {
-                const remaining = db.pending.filter(pendingItem => pendingItem !== item && pendingItem.status !== 'resolved');
-                const dirtyIndex = getEarliestDirtyMessageIndex(remaining);
-                const projection = await rebuildActiveMemoryProjection({ dirtyIndex });
-                item.status = 'resolved';
-                item.resolvedAt = isoNow();
-                item.resolution = '用户确认来源变更；按当前消息哈希与操作依赖重新构建';
-                item.detail = {
-                    ...(item.detail ?? {}),
-                    reviewedReplay: true,
-                    retainedRecordCount: projection.retainedRecordCount,
-                    invalidatedRecordCount: projection.invalidatedRecordCount,
-                };
-                await queuePersist();
-                setStatus(`核对完成：恢复有效来源记忆 ${projection.retainedRecordCount} 条，仍隔离 ${projection.invalidatedRecordCount} 条`);
-                updatePanel();
+                await enqueueMemoryTransaction(activeChatId, async (db, chatId) => {
+                    const currentItem = db.pending.find(candidate => candidate.pendingId === item.pendingId);
+                    if (!currentItem || currentItem.status === 'resolved') return;
+                    const remaining = db.pending.filter(candidate =>
+                        candidate.pendingId !== currentItem.pendingId && candidate.status !== 'resolved');
+                    const dirtyIndex = getEarliestDirtyMessageIndex(remaining);
+                    const projection = await rebuildActiveMemoryProjection({ dirtyIndex });
+                    currentItem.status = 'resolved';
+                    currentItem.resolvedAt = isoNow();
+                    currentItem.resolution = '用户确认来源变更；按当前消息哈希与操作依赖重新构建';
+                    currentItem.detail = {
+                        ...(currentItem.detail ?? {}),
+                        reviewedReplay: true,
+                        retainedRecordCount: projection.retainedRecordCount,
+                        invalidatedRecordCount: projection.invalidatedRecordCount,
+                    };
+                    await queuePersist();
+                    setStatus(`核对完成：恢复有效来源记忆 ${projection.retainedRecordCount} 条，仍隔离 ${projection.invalidatedRecordCount} 条`);
+                    updatePanel();
+                });
             } catch (error) {
-                if (activeDb === db) {
-                    for (const key of Object.keys(db)) delete db[key];
-                    Object.assign(db, before);
-                }
                 setStatus('记忆重建失败：' + error.message, false);
                 resolve.disabled = false;
             }
