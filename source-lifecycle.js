@@ -68,7 +68,7 @@ export function hasCapturedSourceTurn(db, { messageIndex, swipeId, contentHash }
  * every source at or after the edited/deleted turn; swipe checks additionally
  * catch alternate generations even when no edit event was emitted.
  */
-export function isSourceRefCurrent(source, chat, chatId, dirtyIndex = null) {
+export function isSourceRefCurrent(source, chat, chatId, dirtyIndex = null, contentHashes = null) {
     if (!source || typeof source !== 'object') return true;
     if (source.chatId != null && source.chatId !== chatId) return true;
     if (!Number.isInteger(source.messageIndex)) return true;
@@ -76,7 +76,10 @@ export function isSourceRefCurrent(source, chat, chatId, dirtyIndex = null) {
     const message = chat?.[source.messageIndex];
     if (!message) return false;
     const selectedSwipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
-    return source.swipeId == null || source.swipeId === selectedSwipeId;
+    if (source.swipeId != null && source.swipeId !== selectedSwipeId) return false;
+    const currentHash = contentHashes?.get?.(source.messageIndex);
+    if (source.contentHash && currentHash && source.contentHash !== currentHash) return false;
+    return true;
 }
 
 /**
@@ -90,6 +93,7 @@ export function rebuildRecordProjection(db, {
     chat = [],
     chatId = db?.chatId,
     dirtyIndex = null,
+    contentHashes = null,
 } = {}) {
     if (!db || db.chatId !== chatId) throw new Error('会话隔离校验失败：不能重建其他会话的记忆投影');
 
@@ -112,7 +116,7 @@ export function rebuildRecordProjection(db, {
     const records = {};
     const invalidRecordIds = new Set();
     const invalidJournalSequences = [];
-    const validSource = source => isSourceRefCurrent(source, chat, chatId, dirtyIndex);
+    const validSource = source => isSourceRefCurrent(source, chat, chatId, dirtyIndex, contentHashes);
     const validSources = value => (value?.sourceRefs ?? []).every(validSource);
 
     // Preserve records from pre-journal database formats, subject to the same
