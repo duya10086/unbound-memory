@@ -237,11 +237,12 @@ test('source revision history keeps legacy downstream operations invalid after r
         sourceRevisions: [{ messageIndex: 1, sequence: 2, eventType: 'MESSAGE_EDITED' }],
         records: {
             old: { recordId: 'old', proposition: '旧版本下游结论', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] },
+            old2: { recordId: 'old2', proposition: '另一条旧版本下游结论', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] },
             fresh: { recordId: 'fresh', proposition: '编辑后新生成结论', sourceRefs: [{ chatId: 'chat-a', messageIndex: 5, swipeId: 0 }] },
         },
         journal: [
             { seq: 1, operation: { op: 'add_record', data: { recordId: 'old', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 4, swipeId: 0 } },
-            { seq: 2, operation: { op: 'add_record', data: { recordId: 'old', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 4, swipeId: 0 } },
+            { seq: 2, operation: { op: 'add_record', data: { recordId: 'old2', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 4, swipeId: 0 } },
             { seq: 3, operation: { op: 'add_record', data: { recordId: 'fresh', sourceRefs: [{ chatId: 'chat-a', messageIndex: 5, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 5, swipeId: 0 } },
         ],
     };
