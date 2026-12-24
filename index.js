@@ -475,19 +475,20 @@ async function onPromptReady(eventData) {
             if (db && db.chatId === targetChatId && activeChatId === targetChatId && activeHandle === targetHandle) {
                 const lastUserIndex = eventData.chat.reduce((last, item, index) => item?.role === 'user' ? index : last, -1);
                 const query = lastUserIndex >= 0 ? contentToText(eventData.chat[lastUserIndex]?.content) : '';
-                // Brief user turns often omit names and context; include the immediately preceding
-                // assistant/user exchange so retrieval can resolve the active scene without
-                // scanning or indexing the entire conversation on every generation.
-                const retrievalQuery = eventData.chat
-                    .slice(Math.max(0, lastUserIndex - 3), lastUserIndex + 1)
+                // Keep the user's latest turn as the primary signal. Earlier nearby
+                // dialogue is a weaker scene-context signal, not an equal-weight query:
+                // otherwise long assistant prose can dominate a short user instruction.
+                const contextQuery = eventData.chat
+                    .slice(Math.max(0, lastUserIndex - 3), lastUserIndex)
                     .filter(item => item?.role === 'user' || item?.role === 'assistant')
                     .map(item => contentToText(item.content))
                     .filter(Boolean)
                     .join('\n')
                     .slice(-4000);
-                const retrievedRecords = retrieveWithEntityExpansion(db, targetChatId, retrievalQuery || query, {
+                const retrievedRecords = retrieveWithEntityExpansion(db, targetChatId, query, {
                     audience: 'author',
                     branchId: db.activeBranchId,
+                    contextQuery,
                     topK: settings.topK,
                 });
                 const unresolvedIndices = db.pending.filter(item => item.status !== 'resolved' && Number.isInteger(item.messageIndex)).map(item => item.messageIndex);
