@@ -11,7 +11,7 @@ import {
     getLiveState,
 } from '../memory-core.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from '../snapshot-chain.js';
-import { isRecordSourceCurrent } from '../source-lifecycle.js';
+import { isRecordSourceCurrent, filterRecordsAfterDirtyIndex } from '../source-lifecycle.js';
 
 function add(db, chatId, data, context = {}) {
     const result = applyOperations(db, chatId, [{ op: 'add_record', data }], context);
@@ -153,6 +153,36 @@ test('a retraction from an obsolete swipe cannot hide current records or live st
         isSourceValid: record => isRecordSourceCurrent(record, [...Array.from({ length: 5 }, () => ({ mes: 'prior' })), { mes: 'old', swipe_id: 0 }], 'chat-a', db),
     });
     assert.ok(!oldSwipeView.some(record => record.recordId === state.recordId));
+});
+
+
+test('a dirty retraction source cannot hide a still-valid earlier state record', () => {
+    const db = createDatabase('chat-a');
+    const state = add(db, 'chat-a', {
+        recordType: 'state',
+        logicalId: 'door-state',
+        proposition: '门仍然开着',
+        truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    }, {
+        source: { chatId: 'chat-a', messageIndex: 1, swipeId: 0, contentHash: 'state-hash' },
+    });
+    const result = applyOperations(db, 'chat-a', [{
+        op: 'retract_record',
+        recordId: state.recordId,
+    }], {
+        source: { chatId: 'chat-a', messageIndex: 3, swipeId: 0, contentHash: 'retract-hash' },
+    });
+    assert.equal(result[0].ok, true);
+    const chat = Array.from({ length: 4 }, (_, index) => ({ mes: 'message ' + index, swipe_id: 0 }));
+    const isValid = record =>
+        isRecordSourceCurrent(record, chat, 'chat-a', db)
+        && filterRecordsAfterDirtyIndex([record], 3).length > 0;
+
+    const retrieved = retrieve(db, 'chat-a', '', { audience: 'author', isSourceValid: isValid });
+    assert.ok(retrieved.some(record => record.recordId === state.recordId));
+    const live = getLiveState(db, 'chat-a', db.activeBranchId, { isSourceValid: isValid });
+    assert.ok(live.some(record => record.recordId === state.recordId));
 });
 
 test('rollback creates a new branch without deleting the previous timeline', () => {
