@@ -230,3 +230,23 @@ test('a newly captured source with an unavailable hash fails closed during recov
     const chat = [{ mes: 'user' }, { mes: 'edited', swipe_id: 0 }];
     assert.equal(isSourceRefCurrent(source, chat, 'chat-a', null, new Map([[1, 'current-hash']])), false);
 });
+
+test('source revision history keeps legacy downstream operations invalid after review while allowing new turns', () => {
+    const db = {
+        chatId: 'chat-a',
+        sourceRevisions: [{ messageIndex: 1, sequence: 2, eventType: 'MESSAGE_EDITED' }],
+        records: {
+            old: { recordId: 'old', proposition: '旧版本下游结论', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] },
+            fresh: { recordId: 'fresh', proposition: '编辑后新生成结论', sourceRefs: [{ chatId: 'chat-a', messageIndex: 5, swipeId: 0 }] },
+        },
+        journal: [
+            { seq: 1, operation: { op: 'add_record', data: { recordId: 'old', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 4, swipeId: 0 } },
+            { seq: 2, operation: { op: 'add_record', data: { recordId: 'old', sourceRefs: [{ chatId: 'chat-a', messageIndex: 4, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 4, swipeId: 0 } },
+            { seq: 3, operation: { op: 'add_record', data: { recordId: 'fresh', sourceRefs: [{ chatId: 'chat-a', messageIndex: 5, swipeId: 0 }] } }, source: { chatId: 'chat-a', messageIndex: 5, swipeId: 0 } },
+        ],
+    };
+    const chat = Array.from({ length: 6 }, (_, index) => ({ mes: 'message ' + index, swipe_id: 0 }));
+    const result = rebuildRecordProjection(db, { chat, chatId: 'chat-a' });
+    assert.deepEqual(Object.keys(result.records), ['fresh']);
+    assert.deepEqual(result.invalidJournalSequences, [1, 2]);
+});
