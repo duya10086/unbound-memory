@@ -167,11 +167,9 @@ function metadataLineage(meta) {
 async function readGlobalSnapshot(snapshotId) {
     const store = getGlobalStore();
     if (!store || !snapshotId) return null;
-    try {
-        return await store.getJson({ namespace: STORE_NS, key: snapshotId });
-    } catch {
-        return null;
-    }
+    // Distinguish a genuinely missing snapshot from an IndexedDB read failure.
+    // Treating a transient read error as absence can misdiagnose a recoverable
+    // storage outage as a broken snapshot chain.
 }
 
 async function reconstructGlobalSnapshot(snapshotId) {
@@ -182,6 +180,7 @@ async function reconstructGlobalSnapshot(snapshotId) {
         if (++hops > SNAPSHOT_CHECKPOINT_INTERVAL + 5) throw new Error('记忆继承快照链过长或缺少检查点');
         const node = await readGlobalSnapshot(cursor);
         if (!node) throw new Error(`继承快照不存在：${cursor}`);
+        if (node.snapshotId !== cursor) throw new Error('快照 ID 与存储键不匹配');
         chain.push(node);
         if (node.kind === 'base') break;
         if (node.kind !== 'delta' || !node.parentSnapshotId) throw new Error('继承快照链格式错误');
