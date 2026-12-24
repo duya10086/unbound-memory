@@ -335,18 +335,19 @@ const SOURCE_DEPENDENCY_WINDOW = 64;
 async function captureSourceDependencies(messageIndex, chatId) {
     const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
     const start = Math.max(0, messageIndex - SOURCE_DEPENDENCY_WINDOW);
-    const dependencies = [];
+    const indices = [];
     for (let index = start; index < messageIndex; index++) {
+        if (chat[index]) indices.push(index);
+    }
+    return Promise.all(indices.map(async index => {
         const message = chat[index];
-        if (!message) continue;
-        dependencies.push({
+        return {
             chatId,
             messageIndex: index,
             swipeId: Number.isInteger(message.swipe_id) ? message.swipe_id : null,
             contentHash: await sha256(message.mes ?? ''),
-        });
-    }
-    return dependencies;
+        };
+    }));
 }
 
 async function rebuildActiveMemoryProjection({ dirtyIndex = null } = {}) {
@@ -453,7 +454,6 @@ async function processAssistantMessage(messageIndex, generationType = 'normal', 
     const originalText = String(message.mes ?? '');
     const parsed = parseMemoryBlocks(originalText);
     const hash = await sha256(parsed.clean);
-    const sourceDependencies = await captureSourceDependencies(messageIndex, chatIdAtStart ?? activeChatId);
 
     // Strip before touching storage. A broken/missing memory database must never
     // cause machine protocol text to appear in the reader-facing message.
@@ -500,6 +500,11 @@ async function processAssistantMessage(messageIndex, generationType = 'normal', 
         const ref = sourceRef(messageIndex, swipeId, hash);
         const ops = attachSourceRefs(parsed.ops, ref);
         if (ops.length) {
+            const sourceDependencies = await captureSourceDependencies(messageIndex, activeChatId);
+            if (activeChatId !== chatIdAtStart) {
+                await saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, 'chat changed while capturing source dependencies', hash, chatIdAtStart);
+                return;
+            }
             const results = applyOperationsAtomic(db, activeChatId, ops, {
                 source: { chatId: activeChatId, messageIndex, swipeId, contentHash: hash, generationType, dependencies: sourceDependencies },
             });
