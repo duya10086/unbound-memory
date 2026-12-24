@@ -30,6 +30,7 @@ export function createDatabase(chatId, options = {}) {
         stateIndexBranchId: branchId,
         snapshots: [],
         pending: [],
+        sourceRevisions: [],
     };
 }
 
