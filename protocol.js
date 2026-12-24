@@ -43,7 +43,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         'goal、relation 和 clue 记录可能描述过去阶段；除非记录或后续事件明确说明，不要默认目标仍在进行、关系仍保持原状或线索仍未解决。',
     ];
 
-    const footer = options.autoCapture === false ? [] : [
+    let footer = options.autoCapture === false ? [] : [
         '',
         '【记忆更新协议】',
         '先正常完成小说正文。若本轮产生值得长期保存的新事件、人物经历/目标变化、关系变化、人物新获知的信息、物品转移、线索状态变化或重要状态变化，在正文最后追加一个机器数据块；没有值得保存的变化则不输出数据块。每轮最多 6 项，陈述尽量简洁，不复制长段正文。',
