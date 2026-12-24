@@ -6,7 +6,7 @@ import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prom
 import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
-import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent } from './source-lifecycle.js';
+import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent, rebuildRecordProjection } from './source-lifecycle.js';
 import { commitPersistence, needsCommittedSnapshotRestore } from './persistence-transaction.js';
 
 const EXT_ID = 'unbound-memory';
@@ -329,6 +329,39 @@ function sourceRef(messageIndex, swipeId, contentHash) {
     return { chatId: activeChatId, messageIndex, swipeId, contentHash };
 }
 
+async function rebuildActiveMemoryProjection({ dirtyIndex = null } = {}) {
+    const db = activeDb;
+    const chatId = activeChatId;
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    if (!db || !chatId || db.chatId !== chatId) throw new Error('当前会话记忆库不可用，无法重建来源投影');
+
+    const sourceIndices = new Set();
+    const collectSource = source => {
+        if (source?.chatId === chatId && Number.isInteger(source.messageIndex)) {
+            sourceIndices.add(source.messageIndex);
+        }
+    };
+    for (const entry of db.journal ?? []) {
+        collectSource(entry.source);
+        for (const source of entry.operation?.data?.sourceRefs ?? []) collectSource(source);
+    }
+    for (const record of Object.values(db.records ?? {})) {
+        for (const source of record.sourceRefs ?? []) collectSource(source);
+    }
+
+    const contentHashes = new Map();
+    for (const index of [...sourceIndices].sort((a, b) => a - b)) {
+        const message = chat[index];
+        if (message) contentHashes.set(index, await sha256(message.mes ?? ''));
+    }
+    if (activeDb !== db || activeChatId !== chatId) throw new Error('重建期间当前会话已切换');
+
+    const projection = rebuildRecordProjection(db, { chat, chatId, dirtyIndex, contentHashes });
+    db.records = projection.records;
+    rebuildStateIndex(db, chatId, db.activeBranchId);
+    return projection;
+}
+
 async function onUserMessage(messageIndex) {
     if (!settings.enabled || !settings.autoCapture) return;
     const chatIdAtStart = activeChatId;
@@ -629,12 +662,29 @@ async function onSourceChanged(eventType, ...args) {
             return;
         }
 
+        const affectedIndex = Number.isInteger(index) ? index : 0;
         addPending(
-            `聊天记录发生${eventType}变化，相关记忆需要重新核对`,
-            index,
+            `聊天记录发生${eventType}变化，记忆已按来源日志重建；请核对受影响的后续剧情`,
+            affectedIndex,
             null,
             { eventType, eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) },
         );
+        const dirtyIndex = getEarliestDirtyMessageIndex(activeDb.pending);
+        const projection = await rebuildActiveMemoryProjection({ dirtyIndex });
+        const latestPending = [...activeDb.pending].reverse().find(item =>
+            item.status !== 'resolved' && item.messageIndex === affectedIndex);
+        if (latestPending) {
+            latestPending.detail = {
+                ...(latestPending.detail ?? {}),
+                replayed: true,
+                retainedRecordCount: projection.retainedRecordCount,
+                invalidatedRecordCount: projection.invalidatedRecordCount,
+                invalidatedJournalSequences: projection.invalidJournalSequences,
+            };
+        }
+        lastStatus = `记忆来源重建完成：保留 ${projection.retainedRecordCount} 条，隔离 ${projection.invalidatedRecordCount} 条；原始操作日志未删除`;
+        await queuePersist();
+        updatePanel();
     } catch (error) {
         setStatus(`处理聊天记录变更失败：${error.message}`, false);
     }
