@@ -25,6 +25,8 @@
 - 资源中心：增加 worldbook 资源类型、正式/个人资源目录校验、下载、上传和 SillyTavern 原生导入。
 - 世界书导入使用 1.19.1 的 `/api/worldinfo/list` 和 `/api/worldinfo/import`；导入前检查现有名称，重名自动另存。
 - 新增模块生命周期与世界书导入回归测试。
+- Prompt Orchestrator：动态模块不能覆盖静态模块 ID，同 ID 动态模块只保留首个；预算计算精确包含模块头与分隔符；超预算模块不会提前占用冲突位，较小的兼容模块仍可入选。
+- 新增动态 ID 冲突、重复模块、精确预算边界和冲突回退测试；当前代码提交的 GitHub Actions 中 `npm test` 与 `npm run check` 均通过。
 - 自动化验证：修复世界书文件名清理正则后，GitHub Actions 的 `npm test` 与 `npm run check` 均已通过。
 - PR 尚未合并，正式 `main` 分支未被修改。
 
