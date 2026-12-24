@@ -1386,6 +1386,9 @@ async function applyOrphan(key, orphan) {
                 throw new Error('来源消息正文已变化；拒绝应用过期增量');
             }
             const dependencies = await captureSourceDependencies(orphan.messageIndex, chatId);
+            if (activeDb !== db || activeChatId !== chatId) {
+                throw new Error('恢复期间当前会话已切换；暂存增量仍保留');
+            }
             const ref = sourceRef(orphan.messageIndex, orphan.swipeId, orphan.contentHash);
             const ops = attachSourceRefs(orphan.parseableOps ?? [], ref).map((operation, index) => ({
                 ...operation,
