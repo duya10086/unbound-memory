@@ -4,18 +4,20 @@
  * A record is only eligible for injection while every source message still
  * exists and still points at the swipe version from which the record was made.
  */
+export function isRecordSourceCurrent(record, chat, chatId) {
+    for (const source of record?.sourceRefs ?? []) {
+        if (source?.chatId !== chatId || !Number.isInteger(source.messageIndex)) continue;
+        const message = chat?.[source.messageIndex];
+        if (!message) return false;
+        const selectedSwipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+        if (source.swipeId != null && source.swipeId !== selectedSwipeId) return false;
+    }
+    return true;
+}
+
 export function filterRecordsByCurrentSources(records, chat, chatId) {
     if (!Array.isArray(records)) return [];
-    return records.filter(record => {
-        for (const source of record?.sourceRefs ?? []) {
-            if (source?.chatId !== chatId || !Number.isInteger(source.messageIndex)) continue;
-            const message = chat?.[source.messageIndex];
-            if (!message) return false;
-            const selectedSwipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
-            if (source.swipeId != null && source.swipeId !== selectedSwipeId) return false;
-        }
-        return true;
-    });
+    return records.filter(record => isRecordSourceCurrent(record, chat, chatId));
 }
 
 export function filterRecordsAfterDirtyIndex(records, dirtyIndex) {
