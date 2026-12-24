@@ -170,6 +170,7 @@ async function readGlobalSnapshot(snapshotId) {
     // Distinguish a genuinely missing snapshot from an IndexedDB read failure.
     // Treating a transient read error as absence can misdiagnose a recoverable
     // storage outage as a broken snapshot chain.
+    return await store.getJson({ namespace: STORE_NS, key: snapshotId });
 }
 
 async function reconstructGlobalSnapshot(snapshotId) {
