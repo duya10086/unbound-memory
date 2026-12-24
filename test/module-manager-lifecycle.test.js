@@ -91,3 +91,23 @@ test('status callback failures do not break module listing', () => {
     manager.register({ id: 'service', getStatus: () => { throw new Error('status unavailable'); } });
     assert.match(manager.list()[0].status, /status-error: status unavailable/);
 });
+
+test('startAll does not retry a dependency that already failed in the same pass', async () => {
+    let dependencyAttempts = 0;
+    let dependentStarts = 0;
+    const manager = createModuleManager();
+    manager.register({
+        id: 'service',
+        start: async () => { dependencyAttempts += 1; throw new Error('service unavailable'); },
+    });
+    manager.register({
+        id: 'feature',
+        dependsOn: ['service'],
+        start: async () => { dependentStarts += 1; },
+    });
+
+    const results = await manager.startAll({});
+    assert.deepEqual(results.map(item => item.ok), [false, false]);
+    assert.equal(dependencyAttempts, 1);
+    assert.equal(dependentStarts, 0);
+});
