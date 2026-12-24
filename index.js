@@ -6,7 +6,7 @@ import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prom
 import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
-import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent, rebuildRecordProjection } from './source-lifecycle.js';
+import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent, rebuildRecordProjection, appendSourceRevision } from './source-lifecycle.js';
 import { commitPersistence, needsCommittedSnapshotRestore } from './persistence-transaction.js';
 
 const EXT_ID = 'unbound-memory';
@@ -694,14 +694,26 @@ async function onSourceChanged(eventType, ...args) {
         const revisionMessage = ctx.chat?.[affectedIndex];
         const revisionHash = revisionMessage ? await sha256(revisionMessage.mes ?? '') : null;
         if (activeDb !== dbAtStart || activeChatId !== dbAtStart.chatId) return;
-        const pendingItem = addPending(
+        const eventTypes = [...new Set([eventType])];
+        const existingPending = [...dbAtStart.pending].reverse().find(item =>
+            item.status !== 'resolved'
+            && item.messageIndex === affectedIndex
+            && item.detail?.sourceChange === true);
+        const pendingItem = existingPending ?? addPending(
             `聊天记录发生${eventType}变化，记忆已按来源日志重建；请核对受影响的后续剧情`,
             affectedIndex,
             null,
-            { eventType, eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) },
+            { sourceChange: true, eventTypes, eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) },
         );
-        dbAtStart.sourceRevisions ??= [];
-        dbAtStart.sourceRevisions.push({
+        if (existingPending) {
+            pendingItem.reason = `聊天记录发生${eventType}变化，记忆已按来源日志重建；请核对受影响的后续剧情`;
+            pendingItem.detail = {
+                ...pendingItem.detail,
+                eventTypes: [...new Set([...(pendingItem.detail.eventTypes ?? []), ...eventTypes])],
+                eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x),
+            };
+        }
+        appendSourceRevision(dbAtStart, {
             messageIndex: affectedIndex,
             swipeId: Number.isInteger(revisionMessage?.swipe_id) ? revisionMessage.swipe_id : null,
             contentHash: revisionHash,
