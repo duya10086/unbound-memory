@@ -7,6 +7,7 @@ import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
 import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn } from './source-lifecycle.js';
+import { commitPersistence, needsCommittedSnapshotRestore } from './persistence-transaction.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -44,6 +45,7 @@ let listeners = [];
 let promptListeners = [];
 let loadSerial = 0;
 let saveQueue = Promise.resolve();
+let memoryTransactionQueue = Promise.resolve();
 const snapshotStateByChat = new Map();
 const SNAPSHOT_CHECKPOINT_INTERVAL = 50;
 let lastStatus = '等待会话';
@@ -217,7 +219,7 @@ async function loadCurrentChat(force = false) {
         db.parentSession.snapshotLabel = '复制会话自动继承';
         inheritedCopy = true;
         lastStatus = '已从复制来源继承完整记忆，并建立独立副本';
-    } else if (lineage?.snapshotId && (!db || db.chatId !== chatId || (db.sequence ?? 0) !== (lineage.snapshotSequence ?? 0))) {
+    } else if (lineage?.snapshotId && (!db || db.chatId !== chatId || needsCommittedSnapshotRestore(db.sequence, lineage.snapshotSequence ?? 0))) {
         const restored = await reconstructGlobalSnapshot(lineage.snapshotId);
         if (serial !== loadSerial) return null;
         if (restored.chatId !== chatId) throw new Error('当前会话的记忆快照归属不匹配，已拒绝加载。');
@@ -254,23 +256,23 @@ async function persistDatabase(handle, chatId, db, commitInfo) {
         ? makeBaseSnapshot(db, snapshotId, isoNow())
         : makeDeltaSnapshot(db, { snapshotId, parentSnapshotId, parentSequence, parentDepth: commitInfo.parentDepth ?? 0, createdAt: isoNow() });
 
-    // Commit protocol: write immutable snapshot first, local projection second,
-    // and advance chat metadata last. Metadata is the authoritative commit pointer.
-    // A failure before the final step leaves only an unreachable snapshot or a
-    // local projection that will be rolled back to the previous committed snapshot.
-    await globalStore.setJson({ namespace: STORE_NS, key: snapshotId, value: snapshot });
-    await handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db });
-    await handle.metadata.setExtension({
-        namespace: EXT_ID,
-        value: {
-            ownerChatId: chatId,
-            snapshotId,
-            snapshotSequence: db.sequence,
-            snapshotDepth: snapshot.depth ?? 0,
-            branchId: db.activeBranchId,
-            schemaVersion: db.schemaVersion,
-            parentSession: db.parentSession ?? null,
-        },
+    // The metadata pointer is the final commit marker. Recovery always restores
+    // its referenced snapshot if the local database projection is ahead or behind.
+    await commitPersistence({
+        writeSnapshot: () => globalStore.setJson({ namespace: STORE_NS, key: snapshotId, value: snapshot }),
+        writeDatabase: () => handle.store.setJson({ namespace: STORE_NS, key: DB_KEY, value: db }),
+        writeCommitPointer: () => handle.metadata.setExtension({
+            namespace: EXT_ID,
+            value: {
+                ownerChatId: chatId,
+                snapshotId,
+                snapshotSequence: db.sequence,
+                snapshotDepth: snapshot.depth ?? 0,
+                branchId: db.activeBranchId,
+                schemaVersion: db.schemaVersion,
+                parentSession: db.parentSession ?? null,
+            },
+        }),
     });
     return { snapshotId, sequence: db.sequence, depth: snapshot.depth ?? 0 };
 }
@@ -388,7 +390,7 @@ async function saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, con
     }
 }
 
-async function onAssistantMessage(messageIndex, generationType = 'normal') {
+async function processAssistantMessage(messageIndex, generationType = 'normal') {
     const chatIdAtStart = activeChatId;
     const message = ctx.chat?.[messageIndex];
     if (!message) return;
@@ -473,6 +475,26 @@ async function onAssistantMessage(messageIndex, generationType = 'normal') {
 
     await queuePersist();
     updatePanel();
+}
+
+function onAssistantMessage(messageIndex, generationType = 'normal') {
+    const transaction = memoryTransactionQueue.catch(() => {}).then(async () => {
+        const db = await loadCurrentChat();
+        if (!db) return;
+        const before = clone(db);
+        try {
+            await processAssistantMessage(messageIndex, generationType);
+        } catch (error) {
+            if (activeDb === db && activeChatId === db.chatId) {
+                for (const key of Object.keys(db)) delete db[key];
+                Object.assign(db, before);
+                updatePanel();
+            }
+            throw error;
+        }
+    });
+    memoryTransactionQueue = transaction;
+    return transaction;
 }
 
 async function onPromptReady(eventData) {
