@@ -224,3 +224,9 @@ test('context dependencies invalidate stale downstream memories but allow regene
     assert.deepEqual(result.invalidRecordIds, ['stale']);
     assert.deepEqual(result.invalidJournalSequences, [1]);
 });
+
+test('a newly captured source with an unavailable hash fails closed during recovery', () => {
+    const source = { chatId: 'chat-a', messageIndex: 1, swipeId: 0, contentHash: null };
+    const chat = [{ mes: 'user' }, { mes: 'edited', swipe_id: 0 }];
+    assert.equal(isSourceRefCurrent(source, chat, 'chat-a', null, new Map([[1, 'current-hash']])), false);
+});
