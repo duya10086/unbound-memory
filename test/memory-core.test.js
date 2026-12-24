@@ -251,3 +251,74 @@ test('recent unrelated records do not enter keyword-based retrieval on recency a
     assert.ok(results.some(item => item.recordId === relevant.recordId));
     assert.ok(!results.some(item => item.recordId === unrelated.recordId));
 });
+
+
+test('entity expansion reserves durable goals and relationship history amid many ordinary events', async () => {
+    const db = createDatabase('chat-a');
+    const { retrieveWithEntityExpansion } = await import('../memory-core.js');
+
+    for (let index = 0; index < 36; index++) {
+        add(db, 'chat-a', {
+            recordType: 'event',
+            proposition: `林在码头处理了第 ${index} 件杂事`,
+            truthStatus: 'confirmed',
+            visibility: 'reader_known',
+            subjectId: '林',
+            objectId: '码头',
+        });
+    }
+    const goal = add(db, 'chat-a', {
+        recordType: 'goal',
+        proposition: '林长期想找到失散多年的姐姐',
+        truthStatus: 'confirmed',
+        visibility: 'reader_known',
+        subjectId: '林',
+    });
+    const relationA = add(db, 'chat-a', {
+        recordType: 'relation',
+        proposition: '林曾经救过陈',
+        truthStatus: 'confirmed',
+        visibility: 'reader_known',
+        subjectId: '林',
+        objectId: '陈',
+    });
+    const relationB = add(db, 'chat-a', {
+        recordType: 'relation',
+        proposition: '林后来因误会疏远陈',
+        truthStatus: 'confirmed',
+        visibility: 'reader_known',
+        subjectId: '林',
+        objectId: '陈',
+    });
+
+    const results = retrieveWithEntityExpansion(db, 'chat-a', '林在码头', {
+        audience: 'author',
+        topK: 12,
+    });
+    const ids = new Set(results.map(record => record.recordId));
+    assert.ok(ids.has(goal.recordId), 'a related long-term goal should retain a slot');
+    assert.ok(ids.has(relationA.recordId), 'earlier relationship history should remain available');
+    assert.ok(ids.has(relationB.recordId), 'later relationship history should remain available');
+    assert.ok(results.length <= 12);
+});
+
+test('durable memory reservations never pull records belonging only to unrelated entities', async () => {
+    const db = createDatabase('chat-a');
+    const { retrieveWithEntityExpansion } = await import('../memory-core.js');
+    add(db, 'chat-a', {
+        recordType: 'event', proposition: '林在码头遇见陈',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '陈',
+    });
+    const unrelatedGoal = add(db, 'chat-a', {
+        recordType: 'goal', proposition: '赵想成为城主',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '赵',
+    });
+
+    const results = retrieveWithEntityExpansion(db, 'chat-a', '码头', {
+        audience: 'author',
+        topK: 8,
+    });
+    assert.ok(!results.some(record => record.recordId === unrelatedGoal.recordId));
+});
