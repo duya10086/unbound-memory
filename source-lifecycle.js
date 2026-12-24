@@ -144,7 +144,7 @@ export function rebuildRecordProjection(db, {
             outputRecordId = outputRecord?.recordId ?? null;
         }
 
-        if (!operationSourceValid || dependencyInvalid) {
+        if (!operationSourceValid || dependencyInvalid || !validSources(outputRecord)) {
             invalidJournalSequences.push(entry.seq);
             if (outputRecordId) invalidRecordIds.add(outputRecordId);
             continue;
