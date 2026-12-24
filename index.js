@@ -676,76 +676,76 @@ function eventIndex(args) {
 }
 
 async function onSourceChanged(eventType, ...args) {
+    const expectedChatId = activeChatId;
     try {
-        const chatIdAtStart = activeChatId;
-        const index = eventIndex(args);
-        await loadCurrentChat();
-        if (!activeDb || (chatIdAtStart && activeChatId !== chatIdAtStart)) return;
+        await enqueueMemoryTransaction(expectedChatId, async (db, chatId) => {
+            const index = eventIndex(args);
 
-        // Deleting an unselected alternate swipe does not change the source
-        // currently represented in memory and therefore needs no quarantine.
-        if (eventType === 'MESSAGE_SWIPE_DELETED') {
-            const payload = args[0];
-            const message = Number.isInteger(payload?.messageId) ? ctx.chat?.[payload.messageId] : null;
-            const selectedSwipeId = Number.isInteger(message?.swipe_id) ? message.swipe_id : 0;
-            if (Number.isInteger(payload?.swipeId) && payload.swipeId !== selectedSwipeId) return;
-        }
+            // Deleting an unselected alternate swipe does not change the source
+            // currently represented in memory and therefore needs no quarantine.
+            if (eventType === 'MESSAGE_SWIPE_DELETED') {
+                const payload = args[0];
+                const message = Number.isInteger(payload?.messageId) ? ctx.chat?.[payload.messageId] : null;
+                const selectedSwipeId = Number.isInteger(message?.swipe_id) ? message.swipe_id : 0;
+                if (Number.isInteger(payload?.swipeId) && payload.swipeId !== selectedSwipeId) return;
+            }
 
-        // At the final message there are no downstream turns to invalidate.
-        // Source-version filtering is sufficient for selecting an existing swipe;
-        // a newly generated swipe is captured by the following MESSAGE_RECEIVED.
-        if (eventType === 'MESSAGE_SWIPED' && index === (ctx.chat?.length ?? 0) - 1) {
+            // At the final message there are no downstream turns to invalidate.
+            // Source-version filtering is sufficient for selecting an existing swipe;
+            // a newly generated swipe is captured by the following MESSAGE_RECEIVED.
+            if (eventType === 'MESSAGE_SWIPED' && index === (ctx.chat?.length ?? 0) - 1) {
+                updatePanel();
+                return;
+            }
+
+            const affectedIndex = Number.isInteger(index) ? index : 0;
+            const revisionMessage = ctx.chat?.[affectedIndex];
+            const revisionHash = revisionMessage ? await sha256(revisionMessage.mes ?? '') : null;
+            if (activeDb !== db || activeChatId !== chatId) return;
+
+            const eventTypes = [eventType];
+            const existingPending = [...db.pending].reverse().find(item =>
+                item.status !== 'resolved'
+                && item.messageIndex === affectedIndex
+                && item.detail?.sourceChange === true);
+            const pendingItem = existingPending ?? addPending(
+                `聊天记录发生${eventType}变化，记忆已按来源日志重建；请核对受影响的后续剧情`,
+                affectedIndex,
+                null,
+                { sourceChange: true, eventTypes, eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) },
+            );
+            if (existingPending) {
+                pendingItem.reason = `聊天记录发生${eventType}变化，记忆已按来源日志重建；请核对受影响的后续剧情`;
+                pendingItem.detail = {
+                    ...pendingItem.detail,
+                    eventTypes: [...new Set([...(pendingItem.detail.eventTypes ?? []), ...eventTypes])],
+                    eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x),
+                };
+            }
+            appendSourceRevision(db, {
+                messageIndex: affectedIndex,
+                swipeId: Number.isInteger(revisionMessage?.swipe_id) ? revisionMessage.swipe_id : null,
+                contentHash: revisionHash,
+                sequence: db.sequence,
+                eventType,
+                createdAt: isoNow(),
+            });
+            db.updatedAt = isoNow();
+            const dirtyIndex = getEarliestDirtyMessageIndex(db.pending);
+            const projection = await rebuildActiveMemoryProjection({ dirtyIndex });
+            if (pendingItem) {
+                pendingItem.detail = {
+                    ...(pendingItem.detail ?? {}),
+                    replayed: true,
+                    retainedRecordCount: projection.retainedRecordCount,
+                    invalidatedRecordCount: projection.invalidatedRecordCount,
+                    invalidatedJournalSequences: projection.invalidJournalSequences,
+                };
+            }
+            lastStatus = `记忆来源重建完成：保留 ${projection.retainedRecordCount} 条，隔离 ${projection.invalidatedRecordCount} 条；原始操作日志未删除`;
+            await queuePersist();
             updatePanel();
-            return;
-        }
-
-        const affectedIndex = Number.isInteger(index) ? index : 0;
-        const dbAtStart = activeDb;
-        const revisionMessage = ctx.chat?.[affectedIndex];
-        const revisionHash = revisionMessage ? await sha256(revisionMessage.mes ?? '') : null;
-        if (activeDb !== dbAtStart || activeChatId !== dbAtStart.chatId) return;
-        const eventTypes = [...new Set([eventType])];
-        const existingPending = [...dbAtStart.pending].reverse().find(item =>
-            item.status !== 'resolved'
-            && item.messageIndex === affectedIndex
-            && item.detail?.sourceChange === true);
-        const pendingItem = existingPending ?? addPending(
-            `聊天记录发生${eventType}变化，记忆已按来源日志重建；请核对受影响的后续剧情`,
-            affectedIndex,
-            null,
-            { sourceChange: true, eventTypes, eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x) },
-        );
-        if (existingPending) {
-            pendingItem.reason = `聊天记录发生${eventType}变化，记忆已按来源日志重建；请核对受影响的后续剧情`;
-            pendingItem.detail = {
-                ...pendingItem.detail,
-                eventTypes: [...new Set([...(pendingItem.detail.eventTypes ?? []), ...eventTypes])],
-                eventArgsShape: args.map(x => Array.isArray(x) ? `array(${x.length})` : typeof x),
-            };
-        }
-        appendSourceRevision(dbAtStart, {
-            messageIndex: affectedIndex,
-            swipeId: Number.isInteger(revisionMessage?.swipe_id) ? revisionMessage.swipe_id : null,
-            contentHash: revisionHash,
-            sequence: dbAtStart.sequence,
-            eventType,
-            createdAt: isoNow(),
-        });
-        dbAtStart.updatedAt = isoNow();
-        const dirtyIndex = getEarliestDirtyMessageIndex(dbAtStart.pending);
-        const projection = await rebuildActiveMemoryProjection({ dirtyIndex });
-        if (pendingItem) {
-            pendingItem.detail = {
-                ...(pendingItem.detail ?? {}),
-                replayed: true,
-                retainedRecordCount: projection.retainedRecordCount,
-                invalidatedRecordCount: projection.invalidatedRecordCount,
-                invalidatedJournalSequences: projection.invalidJournalSequences,
-            };
-        }
-        lastStatus = `记忆来源重建完成：保留 ${projection.retainedRecordCount} 条，隔离 ${projection.invalidatedRecordCount} 条；原始操作日志未删除`;
-        await queuePersist();
-        updatePanel();
+        }, { rollbackOnError: false });
     } catch (error) {
         setStatus(`处理聊天记录变更失败：${error.message}`, false);
     }
