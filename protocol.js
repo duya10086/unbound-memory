@@ -83,7 +83,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         .slice(0, 20);
     for (const state of states) if (state.recordId) seenIds.add(state.recordId);
     appendSection('【当前状态索引】', '优先参考当前状态；若与旧事件不同，先判断是否属于正常变化。', states, state =>
-        `- [${state.recordId}|类型:${state.recordType ?? 'state'}|${state.truthStatus}|${state.visibility ?? '未标注'}|认知:${state.knowledgeStatus ?? '未标注'}|置信度:${state.confidence ?? '未知'}|主体:${state.subjectId ?? '无'}] ${safeText(state.proposition, 360)}`
+        `- [${state.recordId}|类型:${state.recordType ?? 'state'}|${state.truthStatus}|${state.visibility ?? '未标注'}|认知:${state.knowledgeStatus ?? '未标注'}|置信度:${state.confidence ?? '未知'}|主体:${state.subjectId ?? '无'}|时间:${safeText(state.createdAt ?? '未知', 24)}|序号:${state.seq ?? '?'}] ${safeText(state.proposition, 360)}`
     );
 
     const uniqueRecords = (records ?? []).filter(record => {
@@ -91,8 +91,8 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         seenIds.add(record.recordId);
         return true;
     });
-    appendSection('【检索记录】', '', uniqueRecords, record =>
-        `- [ID:${record.recordId}|${record.recordType}|${record.truthStatus}|${record.visibility}|认知:${record.knowledgeStatus ?? '未标注'}|置信度:${record.confidence ?? '未知'}|主体:${record.subjectId ?? '无'}|控制:${record.actorControl ?? 'unknown'}] ${safeText(record.proposition)}`
+    appendSection('【检索记录】', '时间与序号用于区分历史阶段；较新的记录不自动证明旧经历或旧关系已经消失。', uniqueRecords, record =>
+        `- [ID:${record.recordId}|${record.recordType}|${record.truthStatus}|${record.visibility}|认知:${record.knowledgeStatus ?? '未标注'}|置信度:${record.confidence ?? '未知'}|主体:${record.subjectId ?? '无'}|控制:${record.actorControl ?? 'unknown'}|时间:${safeText(record.createdAt ?? '未知', 24)}|序号:${record.seq ?? '?'}] ${safeText(record.proposition)}`
     );
 
     const unresolved = (pending ?? []).filter(item => item.status !== 'resolved').slice(-5);
