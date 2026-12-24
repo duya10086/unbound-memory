@@ -306,6 +306,7 @@ export function retrieve(db, chatId, query, options = {}) {
     const povCharacterId = options.povCharacterId ?? null;
     const topK = Math.max(1, Math.min(options.topK ?? 12, 100));
     const terms = new Set(tokenize(query));
+    const contextTerms = new Set(tokenize(options.contextQuery ?? ''));
     const retracted = new Set(Object.values(db.records)
         .filter(r => r.retracted && visibleAtBranch(db, r, branchId))
         .map(r => r.retracts));
@@ -321,14 +322,19 @@ export function retrieve(db, chatId, query, options = {}) {
     }
     const ranked = [...latest.values()].map(record => {
         const haystack = tokenize([record.proposition, record.tags?.join(' '), record.subjectId, record.objectId].join(' '));
-        const overlap = haystack.reduce((n, term) => n + (terms.has(term) ? 1 : 0), 0);
+        const primaryOverlap = haystack.reduce((n, term) => n + (terms.has(term) ? 1 : 0), 0);
+        const contextOverlap = haystack.reduce((n, term) => n + (contextTerms.has(term) ? 1 : 0), 0);
         const exactSubject = options.entityIds?.includes(record.subjectId) || options.entityIds?.includes(record.objectId) ? 4 : 0;
         const typeBoost = options.recordTypes?.includes(record.recordType) ? 2 : 0;
         const recency = Math.max(0, 1 - (Date.now() - Date.parse(record.createdAt ?? now())) / (1000 * 60 * 60 * 24 * 30));
         const entityMatched = exactSubject > 0;
-        const matched = overlap > 0 || entityMatched || typeBoost > 0;
-        return { record, matched, entityMatched, score: overlap + exactSubject + typeBoost + recency * 0.25 };
-    }).filter(x => (terms.size === 0 || x.matched) && (!options.requireEntityMatch || x.entityMatched))
+        const matched = primaryOverlap > 0 || contextOverlap > 0 || entityMatched || typeBoost > 0;
+        const textMatched = primaryOverlap > 0 || contextOverlap > 0;
+        const score = primaryOverlap * 2 + contextOverlap * 0.6 + exactSubject + typeBoost + recency * 0.25;
+        return { record, matched, textMatched, entityMatched, score };
+    }).filter(x => ((terms.size === 0 && contextTerms.size === 0) || x.matched) &&
+        (!options.requireEntityMatch || x.entityMatched) &&
+        (!options.requireTextMatch || x.textMatched))
       .sort((a, b) => b.score - a.score)
       .slice(0, topK);
     return ranked.map(x => ({ ...x.record, retrievalScore: Number(x.score.toFixed(3)) }));
