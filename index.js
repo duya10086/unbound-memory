@@ -416,11 +416,12 @@ async function onUserMessage(messageIndex) {
         if (!message) return;
         const hash = await sha256(message.mes ?? '');
         if (activeChatId !== chatId) return;
-        const alreadyCaptured = db.ledger.some(turn =>
-            turn.role === 'user'
-            && turn.messageIndex === messageIndex
-            && turn.contentHash === hash
-            && turn.source === 'chat_message_reference');
+        const alreadyCaptured = hasCapturedSourceTurn(db, {
+            role: 'user',
+            messageIndex,
+            swipeId: null,
+            contentHash: hash,
+        });
         if (alreadyCaptured) return;
         appendTurn(db, chatId, {
             role: 'user', messageIndex, swipeId: null, contentHash: hash,
