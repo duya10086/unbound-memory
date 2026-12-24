@@ -66,6 +66,13 @@ test('assistant source turns can be identified to prevent duplicate commits', ()
     assert.equal(hasCapturedSourceTurn(db, { messageIndex: 4, swipeId: 1, contentHash: 'same' }), true);
     assert.equal(hasCapturedSourceTurn(db, { messageIndex: 4, swipeId: 0, contentHash: 'same' }), false);
     assert.equal(hasCapturedSourceTurn(db, { messageIndex: 4, swipeId: 1, contentHash: 'different' }), false);
+    db.ledger.push({
+        role: 'user', messageIndex: 2, swipeId: null, contentHash: 'user-hash',
+        source: 'chat_message_reference',
+    });
+    assert.equal(hasCapturedSourceTurn(db, {
+        role: 'user', messageIndex: 2, swipeId: null, contentHash: 'user-hash',
+    }), true);
 });
 
 test('journal replay rebuilds the record projection after an edited or deleted source', () => {
