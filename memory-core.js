@@ -305,6 +305,7 @@ export function retrieve(db, chatId, query, options = {}) {
     const audience = options.audience ?? 'author';
     const povCharacterId = options.povCharacterId ?? null;
     const topK = Math.max(1, Math.min(options.topK ?? 12, 100));
+    const requireTextMatchTypes = new Set(options.requireTextMatchTypes ?? []);
     const terms = new Set(tokenize(query));
     const contextTerms = new Set(tokenize(options.contextQuery ?? ''));
     const retracted = new Set(Object.values(db.records)
@@ -340,7 +341,8 @@ export function retrieve(db, chatId, query, options = {}) {
         return { record, matched, textMatched, entityMatched, score };
     }).filter(x => ((terms.size === 0 && contextTerms.size === 0) || x.matched) &&
         (!options.requireEntityMatch || x.entityMatched) &&
-        (!options.requireTextMatch || x.textMatched))
+        (!options.requireTextMatch || x.textMatched) &&
+        (!requireTextMatchTypes.has(x.record.recordType) || x.textMatched))
       .sort((a, b) => b.score - a.score)
       .slice(0, topK);
     return ranked.map(x => ({ ...x.record, retrievalScore: Number(x.score.toFixed(3)) }));
@@ -363,6 +365,7 @@ export function retrieveWithEntityExpansion(db, chatId, query, options = {}) {
     const expanded = retrieve(db, chatId, query, {
         ...options,
         entityIds,
+        requireTextMatchTypes: [...new Set([...(options.requireTextMatchTypes ?? []), 'clue'])],
         topK: Math.min(100, topK * 2),
     });
 
