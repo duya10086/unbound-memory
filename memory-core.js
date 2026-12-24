@@ -364,6 +364,10 @@ export function retrieveWithEntityExpansion(db, chatId, query, options = {}) {
     });
     const entityIds = [...new Set(seeds.flatMap(record => [record.subjectId, record.objectId])
         .filter(value => typeof value === 'string' && value.trim()))];
+    const entityPairs = seeds
+        .filter(record => typeof record.subjectId === 'string' && record.subjectId.trim() &&
+            typeof record.objectId === 'string' && record.objectId.trim())
+        .map(record => [record.subjectId, record.objectId]);
 
     if (!entityIds.length) return retrieve(db, chatId, query, { ...options, topK });
 
@@ -391,7 +395,7 @@ export function retrieveWithEntityExpansion(db, chatId, query, options = {}) {
             // provides a textual connection; goals and relationship history
             // remain a small amount of character background.
             ...(recordType === 'clue' ? { requireTextMatch: true } : {}),
-            topK: limit,
+            topK: recordType === 'relation' ? Math.min(100, topK * 8) : limit,
         })
     );
 
@@ -422,7 +426,16 @@ export function retrieveWithEntityExpansion(db, chatId, query, options = {}) {
             record.recordType === recordType &&
             (entityIds.includes(record.subjectId) || entityIds.includes(record.objectId))
         );
-        for (const record of matches.slice(0, limit)) add(record);
+        const pairMatches = recordType === 'relation' && entityPairs.length
+            ? matches.filter(record => entityPairs.some(([left, right]) =>
+                (record.subjectId === left && record.objectId === right) ||
+                (record.subjectId === right && record.objectId === left)))
+            : [];
+        // If the active scene establishes a specific pair, prefer that pair's
+        // relationship history and do not fill the reserved slots with another
+        // relationship belonging to only one of the same characters.
+        const preferred = pairMatches.length ? pairMatches : matches;
+        for (const record of preferred.slice(0, limit)) add(record);
     }
 
     for (const record of ranked) add(record);
