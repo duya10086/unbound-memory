@@ -138,7 +138,7 @@ export function rebuildRecordProjection(db, {
 
     for (const entry of entries) {
         const op = entry.operation ?? {};
-        const operationSourceValid = validSource(entry.source) && validSources(op.data);
+        const operationSourceValid = validSource(entry.source) && validSources(entry.source) && validSources(op.data);
         const dependencies = [
             ...(op.op === 'retract_record' ? [op.recordId] : []),
             ...(op.op === 'supersede_record' ? [op.data?.supersedes] : []),
