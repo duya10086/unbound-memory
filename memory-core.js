@@ -134,7 +134,17 @@ export function applyOperations(db, chatId, operations, context = {}) {
                     db.records[tombstoneId] = {
                         recordId: tombstoneId, logicalId: target.logicalId, recordType: target.recordType,
                         proposition: `撤销：${target.proposition}`, truthStatus: 'unknown', visibility: 'system_only',
-                        confidence: 1, sourceRefs: target.sourceRefs ?? [], branchId, chatId,
+                        confidence: 1,
+                        sourceRefs: [
+                            ...(target.sourceRefs ?? []),
+                            ...(Number.isInteger(context.source?.messageIndex) ? [{
+                                chatId: context.source.chatId ?? chatId,
+                                messageIndex: context.source.messageIndex,
+                                swipeId: context.source.swipeId ?? null,
+                                contentHash: context.source.contentHash ?? null,
+                            }] : []),
+                        ],
+                        branchId, chatId,
                         retracts: target.recordId, seq: journalResult.seq, createdAt: now(), retracted: true,
                     };
                 }
@@ -217,8 +227,20 @@ export function rebuildStateIndex(db, chatId, branchId = db.activeBranchId) {
     return clone(db.stateIndex);
 }
 
-export function getLiveState(db, chatId, branchId = db.activeBranchId) {
+export function getLiveState(db, chatId, branchId = db.activeBranchId, options = {}) {
     assertSession(db, chatId);
+    if (typeof options.isSourceValid === 'function') {
+        const validRecords = Object.values(db.records).filter(record =>
+            visibleAtBranch(db, record, branchId) && options.isSourceValid(record));
+        const retracted = new Set(validRecords.filter(record => record.retracted).map(record => record.retracts));
+        const latest = new Map();
+        for (const record of validRecords) {
+            if (record.recordType !== 'state' || record.retracted || retracted.has(record.recordId)) continue;
+            const previous = latest.get(record.logicalId);
+            if (!previous || (record.seq ?? 0) > (previous.seq ?? 0)) latest.set(record.logicalId, record);
+        }
+        return [...latest.values()].map(clone);
+    }
     if (db.stateIndexBranchId !== branchId) rebuildStateIndex(db, chatId, branchId);
     return Object.values(db.stateIndex ?? {}).map(clone);
 }
@@ -308,12 +330,13 @@ export function retrieve(db, chatId, query, options = {}) {
     const requireTextMatchTypes = new Set(options.requireTextMatchTypes ?? []);
     const terms = new Set(tokenize(query));
     const contextTerms = new Set(tokenize(options.contextQuery ?? ''));
+    const isSourceValid = typeof options.isSourceValid === 'function' ? options.isSourceValid : () => true;
     const retracted = new Set(Object.values(db.records)
-        .filter(r => r.retracted && visibleAtBranch(db, r, branchId))
+        .filter(r => r.retracted && visibleAtBranch(db, r, branchId) && isSourceValid(r))
         .map(r => r.retracts));
     const latest = new Map();
     for (const record of Object.values(db.records)) {
-        if (!visibleAtBranch(db, record, branchId)) continue;
+        if (!visibleAtBranch(db, record, branchId) || !isSourceValid(record)) continue;
         if (record.retracted || retracted.has(record.recordId)) continue;
         if (record.visibility === 'system_only') continue;
         if (audience !== 'author' && record.visibility === 'author_only') continue;
