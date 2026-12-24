@@ -1170,9 +1170,10 @@ function mountPanel() {
     root.querySelector('#ubm-import').addEventListener('change', importDatabase);
     root.querySelector('#ubm-snapshot').addEventListener('click', async () => {
         try {
-            await memoryTransactionQueue.flush();
-            await queuePersist(true);
-            setStatus('已创建可供复制会话继承的完整检查点');
+            await enqueueMemoryTransaction(activeChatId, async () => {
+                await queuePersist(true);
+                setStatus('已创建可供复制会话继承的完整检查点');
+            });
         } catch (error) { setStatus(error.message, false); }
     });
     updatePanel();
