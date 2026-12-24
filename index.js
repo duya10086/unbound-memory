@@ -1358,26 +1358,76 @@ async function renderOrphans() {
 
 async function applyOrphan(key, orphan) {
     try {
-        const db = await loadCurrentChat();
-        if (!db || db.chatId !== orphan.chatId || db.chatId !== activeChatId) throw new Error('暂存增量与当前会话不匹配');
-        const ref = sourceRef(orphan.messageIndex, orphan.swipeId, orphan.contentHash);
-        const ops = attachSourceRefs(orphan.parseableOps ?? [], ref);
-        const results = ops.length ? applyOperationsAtomic(db, activeChatId, ops, { source: { chatId: activeChatId, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, contentHash: orphan.contentHash } }) : [];
-        const failures = results.filter(x => !x.ok);
-        for (const block of (orphan.blocks ?? []).filter(x => !x.ok)) {
-            db.pending.push({ pendingId: randomId('pending'), reason: `暂存增量解析失败：${block.error}`, raw: block.raw, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, createdAt: isoNow(), status: 'needs_review' });
-        }
-        if (failures.length) db.pending.push({ pendingId: randomId('pending'), reason: '暂存增量应用失败', detail: failures, messageIndex: orphan.messageIndex, swipeId: orphan.swipeId, createdAt: isoNow(), status: 'needs_review' });
-        await queuePersist();
+        await enqueueMemoryTransaction(orphan.chatId, async (db, chatId) => {
+            if (db.chatId !== orphan.chatId || db.chatId !== activeChatId) {
+                throw new Error('暂存增量与当前会话不匹配');
+            }
+            const message = ctx.chat?.[orphan.messageIndex];
+            if (!message) throw new Error('暂存增量的来源消息已不存在');
+            const currentSwipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+            if (orphan.swipeId != null && orphan.swipeId !== currentSwipeId) {
+                throw new Error('来源消息已切换到其他 swipe；拒绝应用旧版本增量');
+            }
+            const currentHash = await sha256(message.mes ?? '');
+            if (orphan.contentHash && currentHash !== orphan.contentHash) {
+                throw new Error('来源消息正文已变化；拒绝应用过期增量');
+            }
+            const dependencies = await captureSourceDependencies(orphan.messageIndex, chatId);
+            const ref = sourceRef(orphan.messageIndex, orphan.swipeId, orphan.contentHash);
+            const ops = attachSourceRefs(orphan.parseableOps ?? [], ref).map((operation, index) => ({
+                ...operation,
+                opId: operation?.opId ?? `orphan:${key}:${index}`,
+            }));
+            const results = ops.length ? applyOperationsAtomic(db, chatId, ops, {
+                source: {
+                    chatId,
+                    messageIndex: orphan.messageIndex,
+                    swipeId: orphan.swipeId,
+                    contentHash: orphan.contentHash,
+                    dependencies,
+                    generationType: 'orphan-recovery',
+                },
+            }) : [];
+            const failures = results.filter(result => !result.ok);
+            for (const block of (orphan.blocks ?? []).filter(item => !item.ok)) {
+                db.pending.push({
+                    pendingId: randomId('pending'),
+                    reason: `暂存增量解析失败：${block.error}`,
+                    raw: block.raw,
+                    messageIndex: orphan.messageIndex,
+                    swipeId: orphan.swipeId,
+                    createdAt: isoNow(),
+                    status: 'needs_review',
+                });
+            }
+            if (failures.length) db.pending.push({
+                pendingId: randomId('pending'),
+                reason: '暂存增量应用失败',
+                detail: failures,
+                messageIndex: orphan.messageIndex,
+                swipeId: orphan.swipeId,
+                createdAt: isoNow(),
+                status: 'needs_review',
+            });
+            await queuePersist();
+            setStatus(`已恢复 ${results.length - failures.length} 条记忆增量`);
+            updatePanel();
+        });
+
         const store = getGlobalStore();
         await store.deleteJson({ namespace: STORE_NS, key });
-        const chatKey = (await sha256(activeChatId))?.slice(0, 24) ?? 'unknown';
+        const chatKey = (await sha256(orphan.chatId))?.slice(0, 24) ?? 'unknown';
         const indexKey = `orphan-index-${chatKey}`;
         const index = await store.getJson({ namespace: STORE_NS, key: indexKey }).catch(() => []);
-        await store.setJson({ namespace: STORE_NS, key: indexKey, value: (Array.isArray(index) ? index : []).filter(item => item !== key) });
-        setStatus(`已恢复 ${results.length - failures.length} 条记忆增量`);
+        await store.setJson({
+            namespace: STORE_NS,
+            key: indexKey,
+            value: (Array.isArray(index) ? index : []).filter(item => item !== key),
+        });
         updatePanel();
-    } catch (error) { setStatus(`恢复失败：${error.message}`, false); }
+    } catch (error) {
+        setStatus(`恢复失败：${error.message}`, false);
+    }
 }
 
 async function addManualRecord() {
