@@ -1214,7 +1214,15 @@ function renderRecords() {
     container.replaceChildren();
     if (!activeDb || !activeChatId) return;
     const query = panel.querySelector('#ubm-search')?.value ?? '';
-    const results = retrieve(activeDb, activeChatId, query, { audience: 'author', topK: 50 });
+    const dirtyIndex = getEarliestDirtyMessageIndex(activeDb.pending);
+    const isSourceValid = record =>
+        isRecordSourceCurrent(record, ctx.chat, activeChatId, activeDb)
+        && filterRecordsAfterDirtyIndex([record], dirtyIndex).length > 0;
+    const results = retrieve(activeDb, activeChatId, query, {
+        audience: 'author',
+        topK: 50,
+        isSourceValid,
+    });
     if (!results.length) addText(container, 'p', '没有匹配的记忆记录。', 'ubm-note');
     for (const record of results) {
         const card = document.createElement('article');
