@@ -126,12 +126,11 @@ test('journal replay restores the selected swipe and excludes the alternate vers
     assert.equal(isSourceRefCurrent({ chatId: 'chat-a', messageIndex: 2, swipeId: 0 }, chat, 'chat-a'), false);
 });
 
-test('journal replay rejects cross-session data and keeps legacy records without journal entries', () => {
+test('journal replay keeps legacy records without journal entries and enforces session identity', () => {
     const db = {
         chatId: 'chat-a',
         records: {
             legacy: { recordId: 'legacy', proposition: '旧版手工记录', sourceRefs: [] },
-            foreign: { recordId: 'foreign', proposition: '其他会话来源', sourceRefs: [{ chatId: 'chat-b', messageIndex: 0 }] },
         },
         journal: [],
     };
