@@ -120,6 +120,38 @@ test('retraction hides the target record in the active branch', () => {
     assert.ok(!retrieve(db, 'chat-a', '', { audience: 'author' }).some(item => item.recordId === record.recordId));
 });
 
+test('a retraction from an obsolete swipe cannot hide current records or live state', () => {
+    const db = createDatabase('chat-a');
+    const state = add(db, 'chat-a', {
+        recordType: 'state',
+        logicalId: 'door-state',
+        proposition: '门仍然开着',
+        truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    });
+    const result = applyOperations(db, 'chat-a', [{
+        op: 'retract_record',
+        recordId: state.recordId,
+    }], {
+        source: { chatId: 'chat-a', messageIndex: 5, swipeId: 0, contentHash: 'old-swipe-hash' },
+    });
+    assert.equal(result[0].ok, true);
+
+    const isCurrent = record => (record.sourceRefs ?? []).every(source =>
+        source.chatId !== 'chat-a' || source.messageIndex !== 5 || source.swipeId === 1);
+    const retrieved = retrieve(db, 'chat-a', '', { audience: 'author', isSourceValid: isCurrent });
+    assert.ok(retrieved.some(record => record.recordId === state.recordId));
+    const liveState = getLiveState(db, 'chat-a', db.activeBranchId, { isSourceValid: isCurrent });
+    assert.ok(liveState.some(record => record.recordId === state.recordId));
+
+    const oldSwipeView = retrieve(db, 'chat-a', '', {
+        audience: 'author',
+        isSourceValid: record => (record.sourceRefs ?? []).every(source =>
+            source.chatId !== 'chat-a' || source.messageIndex !== 5 || source.swipeId === 0),
+    });
+    assert.ok(!oldSwipeView.some(record => record.recordId === state.recordId));
+});
+
 test('rollback creates a new branch without deleting the previous timeline', () => {
     const db = createDatabase('chat-a');
     add(db, 'chat-a', {
