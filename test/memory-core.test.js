@@ -322,3 +322,33 @@ test('durable memory reservations never pull records belonging only to unrelated
     });
     assert.ok(!results.some(record => record.recordId === unrelatedGoal.recordId));
 });
+
+
+test('latest user turn outweighs older scene context while context resolves short follow-ups', () => {
+    const db = createDatabase('chat-a');
+    const warehouse = add(db, 'chat-a', {
+        recordType: 'event', proposition: '林在仓库找到了陈留下的账本',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '账本',
+    });
+    const coffee = add(db, 'chat-a', {
+        recordType: 'event', proposition: '林今天在家买了咖啡和面包',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '咖啡',
+    });
+
+    const primaryFirst = retrieve(db, 'chat-a', '仓库', {
+        audience: 'author',
+        contextQuery: '林今天在家买了咖啡和面包',
+        topK: 2,
+    });
+    assert.equal(primaryFirst[0].recordId, warehouse.recordId);
+
+    const shortFollowUp = retrieve(db, 'chat-a', '他答应了吗', {
+        audience: 'author',
+        contextQuery: '林在仓库找到了陈留下的账本',
+        topK: 2,
+    });
+    assert.ok(shortFollowUp.some(record => record.recordId === warehouse.recordId));
+    assert.ok(!shortFollowUp.some(record => record.recordId === coffee.recordId));
+});
