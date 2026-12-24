@@ -140,9 +140,9 @@ export function rebuildRecordProjection(db, {
         const op = entry.operation ?? {};
         const operationSourceIndices = [
             entry.source?.messageIndex,
-            ...(entry.source?.dependencies ?? []).map(source => source?.messageIndex),
-            ...(op.data?.sourceRefs ?? []).map(source => source?.messageIndex),
-            ...(op.data?.sourceDependencies ?? []).map(source => source?.messageIndex),
+            ...(Array.isArray(entry.source?.dependencies) ? entry.source.dependencies : []).map(source => source?.messageIndex),
+            ...(Array.isArray(op.data?.sourceRefs) ? op.data.sourceRefs : []).map(source => source?.messageIndex),
+            ...(Array.isArray(op.data?.sourceDependencies) ? op.data.sourceDependencies : []).map(source => source?.messageIndex),
         ].filter(Number.isInteger);
         const invalidatedByRevision = (db.sourceRevisions ?? []).some(revision =>
             Number.isInteger(revision?.messageIndex)
