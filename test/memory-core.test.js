@@ -11,6 +11,7 @@ import {
     getLiveState,
 } from '../memory-core.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from '../snapshot-chain.js';
+import { isRecordSourceCurrent } from '../source-lifecycle.js';
 
 function add(db, chatId, data, context = {}) {
     const result = applyOperations(db, chatId, [{ op: 'add_record', data }], context);
@@ -136,9 +137,12 @@ test('a retraction from an obsolete swipe cannot hide current records or live st
         source: { chatId: 'chat-a', messageIndex: 5, swipeId: 0, contentHash: 'old-swipe-hash' },
     });
     assert.equal(result[0].ok, true);
+    // Simulate an older tombstone that predates sourceRefs on retract operations.
+    const tombstone = Object.values(db.records).find(record => record.retracted && record.retracts === state.recordId);
+    tombstone.sourceRefs = [];
 
-    const isCurrent = record => (record.sourceRefs ?? []).every(source =>
-        source.chatId !== 'chat-a' || source.messageIndex !== 5 || source.swipeId === 1);
+    const chat = [{ mes: 'user' }, { mes: 'selected', swipe_id: 1 }];
+    const isCurrent = record => isRecordSourceCurrent(record, chat, 'chat-a', db);
     const retrieved = retrieve(db, 'chat-a', '', { audience: 'author', isSourceValid: isCurrent });
     assert.ok(retrieved.some(record => record.recordId === state.recordId));
     const liveState = getLiveState(db, 'chat-a', db.activeBranchId, { isSourceValid: isCurrent });
@@ -146,8 +150,7 @@ test('a retraction from an obsolete swipe cannot hide current records or live st
 
     const oldSwipeView = retrieve(db, 'chat-a', '', {
         audience: 'author',
-        isSourceValid: record => (record.sourceRefs ?? []).every(source =>
-            source.chatId !== 'chat-a' || source.messageIndex !== 5 || source.swipeId === 0),
+        isSourceValid: record => isRecordSourceCurrent(record, [{ mes: 'user' }, { mes: 'old', swipe_id: 0 }], 'chat-a', db),
     });
     assert.ok(!oldSwipeView.some(record => record.recordId === state.recordId));
 });
