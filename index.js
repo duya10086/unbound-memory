@@ -694,7 +694,6 @@ async function onSourceChanged(eventType, ...args) {
         const revisionMessage = ctx.chat?.[affectedIndex];
         const revisionHash = revisionMessage ? await sha256(revisionMessage.mes ?? '') : null;
         if (activeDb !== dbAtStart || activeChatId !== dbAtStart.chatId) return;
-        const beforeProjection = clone(dbAtStart);
         const pendingItem = addPending(
             `聊天记录发生${eventType}变化，记忆已按来源日志重建；请核对受影响的后续剧情`,
             affectedIndex,
@@ -711,28 +710,20 @@ async function onSourceChanged(eventType, ...args) {
             createdAt: isoNow(),
         });
         dbAtStart.updatedAt = isoNow();
-        try {
-            const dirtyIndex = getEarliestDirtyMessageIndex(dbAtStart.pending);
-            const projection = await rebuildActiveMemoryProjection({ dirtyIndex });
-            if (pendingItem) {
-                pendingItem.detail = {
-                    ...(pendingItem.detail ?? {}),
-                    replayed: true,
-                    retainedRecordCount: projection.retainedRecordCount,
-                    invalidatedRecordCount: projection.invalidatedRecordCount,
-                    invalidatedJournalSequences: projection.invalidJournalSequences,
-                };
-            }
-            lastStatus = `记忆来源重建完成：保留 ${projection.retainedRecordCount} 条，隔离 ${projection.invalidatedRecordCount} 条；原始操作日志未删除`;
-            await queuePersist();
-            updatePanel();
-        } catch (error) {
-            if (activeDb === dbAtStart) {
-                for (const key of Object.keys(dbAtStart)) delete dbAtStart[key];
-                Object.assign(dbAtStart, beforeProjection);
-            }
-            throw error;
+        const dirtyIndex = getEarliestDirtyMessageIndex(dbAtStart.pending);
+        const projection = await rebuildActiveMemoryProjection({ dirtyIndex });
+        if (pendingItem) {
+            pendingItem.detail = {
+                ...(pendingItem.detail ?? {}),
+                replayed: true,
+                retainedRecordCount: projection.retainedRecordCount,
+                invalidatedRecordCount: projection.invalidatedRecordCount,
+                invalidatedJournalSequences: projection.invalidJournalSequences,
+            };
         }
+        lastStatus = `记忆来源重建完成：保留 ${projection.retainedRecordCount} 条，隔离 ${projection.invalidatedRecordCount} 条；原始操作日志未删除`;
+        await queuePersist();
+        updatePanel();
     } catch (error) {
         setStatus(`处理聊天记录变更失败：${error.message}`, false);
     }
