@@ -356,7 +356,11 @@ export function retrieve(db, chatId, query, options = {}) {
 export function retrieveWithEntityExpansion(db, chatId, query, options = {}) {
     const topK = Math.max(1, Math.min(options.topK ?? 12, 100));
     const seedTopK = Math.min(topK, Math.max(4, Math.ceil(topK / 2)));
-    const seeds = retrieve(db, chatId, query, { ...options, topK: seedTopK });
+    const seeds = retrieve(db, chatId, query, {
+        ...options,
+        requireTextMatchTypes: [...new Set([...(options.requireTextMatchTypes ?? []), 'clue'])],
+        topK: seedTopK,
+    });
     const entityIds = [...new Set(seeds.flatMap(record => [record.subjectId, record.objectId])
         .filter(value => typeof value === 'string' && value.trim()))];
 
