@@ -137,28 +137,34 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
                 content: String(source.content ?? '')
             };
         });
-        const candidates = [...registry.values(), ...dynamicModules]
+        // Static modules own their IDs. Dynamic modules with a colliding ID are
+        // ignored, and only the first occurrence of any dynamic ID is considered.
+        const seenIds = new Set(registry.keys());
+        const uniqueDynamicModules = dynamicModules.filter(item => {
+            if (seenIds.has(item.id)) return false;
+            seenIds.add(item.id);
+            return true;
+        });
+        const candidates = [...registry.values(), ...uniqueDynamicModules]
             .filter(item => item.enabled && item.scopes.includes(scope) && item.content.trim())
             .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
-        const selected = [];
+        const prefix = '[UNBOUND PROMPT ORCHESTRATOR v1]\\n';
+        const numericBudget = Number(budgetChars);
+        const budget = Number.isFinite(numericBudget) ? Math.max(0, Math.floor(numericBudget)) : 0;
+        const sections = [];
         const selectedIds = new Set();
         for (const item of candidates) {
             if (existing.includes('[UNBOUND PROMPT MODULE: ' + item.id + ']')) continue;
             if (item.conflicts.some(id => selectedIds.has(id))) continue;
-            if (selected.some(other => other.conflicts.includes(item.id))) continue;
-            selected.push(item);
+            if (sections.some(section => section.conflicts.includes(item.id))) continue;
+            const section = '[UNBOUND PROMPT MODULE: ' + item.id + ']\\n' + item.content.trim();
+            const separatorLength = sections.length ? 2 : 0;
+            const usedChars = prefix.length + sections.reduce((total, selected) => total + selected.text.length, 0);
+            if (usedChars + separatorLength + section.length > budget) continue;
+            sections.push({ id: item.id, conflicts: item.conflicts, text: section });
             selectedIds.add(item.id);
         }
-        const prefix = '[UNBOUND PROMPT ORCHESTRATOR v1]\n';
-        let remaining = Math.max(0, (Number(budgetChars) || 0) - prefix.length);
-        const sections = [];
-        for (const item of selected) {
-            const section = '[UNBOUND PROMPT MODULE: ' + item.id + ']\n' + item.content.trim();
-            if (section.length > remaining) continue;
-            sections.push(section);
-            remaining -= section.length + 2;
-        }
-        return sections.length ? prefix + sections.join('\n\n') : '';
+        return sections.length ? prefix + sections.map(section => section.text).join('\\n\\n') : '';
     }
     function inject(chat, options = {}) {
         if (!Array.isArray(chat) || options.dryRun === true) return { injected: false, reason: 'invalid-or-dry-run' };
