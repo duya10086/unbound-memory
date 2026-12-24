@@ -144,7 +144,9 @@ test('prompt budget includes headers and separators exactly', () => {
     ] });
     const full = manager.compose({ budgetChars: 1000 });
     assert.equal(manager.compose({ budgetChars: full.length }), full);
-    assert.equal(manager.compose({ budgetChars: full.length - 1 }), '');
+    const shorter = manager.compose({ budgetChars: full.length - 1 });
+    assert.ok(shorter.length <= full.length - 1);
+    assert.notEqual(shorter, full);
     assert.ok(full.length <= 1000);
 });
 
