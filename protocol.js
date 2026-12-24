@@ -68,7 +68,7 @@ export function buildMemoryInjection(records, pending = [], options = {}) {
         const accepted = [];
         let cost = used + headingCost;
         for (const line of rendered) {
-            if (cost + 1 + line.length > contentLimit) break;
+            if (cost + 1 + line.length > contentLimit) continue;
             accepted.push(line);
             cost += 1 + line.length;
         }
