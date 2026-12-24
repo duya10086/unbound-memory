@@ -325,9 +325,10 @@ export function retrieve(db, chatId, query, options = {}) {
         const exactSubject = options.entityIds?.includes(record.subjectId) || options.entityIds?.includes(record.objectId) ? 4 : 0;
         const typeBoost = options.recordTypes?.includes(record.recordType) ? 2 : 0;
         const recency = Math.max(0, 1 - (Date.now() - Date.parse(record.createdAt ?? now())) / (1000 * 60 * 60 * 24 * 30));
-        const matched = overlap > 0 || exactSubject > 0 || typeBoost > 0;
-        return { record, matched, score: overlap + exactSubject + typeBoost + recency * 0.25 };
-    }).filter(x => terms.size === 0 || x.matched)
+        const entityMatched = exactSubject > 0;
+        const matched = overlap > 0 || entityMatched || typeBoost > 0;
+        return { record, matched, entityMatched, score: overlap + exactSubject + typeBoost + recency * 0.25 };
+    }).filter(x => (terms.size === 0 || x.matched) && (!options.requireEntityMatch || x.entityMatched))
       .sort((a, b) => b.score - a.score)
       .slice(0, topK);
     return ranked.map(x => ({ ...x.record, retrievalScore: Number(x.score.toFixed(3)) }));
@@ -352,16 +353,55 @@ export function retrieveWithEntityExpansion(db, chatId, query, options = {}) {
         entityIds,
         topK: Math.min(100, topK * 2),
     });
+
+    // Reserve a small number of durable records for entities found in direct
+    // contextual matches. This avoids letting a long run of ordinary events
+    // crowd every goal, relationship stage, or clue out of the final context.
+    // These are historical records, not proof that a goal or relationship is
+    // still active; the model must interpret their time and surrounding facts.
+    const durableLimits = { goal: 2, relation: 3, clue: 2 };
+    const durable = Object.entries(durableLimits).flatMap(([recordType, limit]) =>
+        retrieve(db, chatId, '', {
+            ...options,
+            entityIds,
+            recordTypes: [recordType],
+            requireEntityMatch: true,
+            topK: limit,
+        })
+    );
+
     const merged = new Map();
-    for (const record of [...seeds, ...expanded]) {
+    for (const record of [...seeds, ...durable, ...expanded]) {
         const previous = merged.get(record.recordId);
         if (!previous || (record.retrievalScore ?? 0) > (previous.retrievalScore ?? 0)) {
             merged.set(record.recordId, record);
         }
     }
-    return [...merged.values()]
-        .sort((a, b) => (b.retrievalScore ?? 0) - (a.retrievalScore ?? 0))
-        .slice(0, topK);
+
+    const ranked = [...merged.values()]
+        .sort((a, b) => (b.retrievalScore ?? 0) - (a.retrievalScore ?? 0));
+    const selected = new Map();
+    const add = record => {
+        if (record && !selected.has(record.recordId) && selected.size < topK) {
+            selected.set(record.recordId, record);
+        }
+    };
+
+    // Direct contextual hits remain protected before associative expansion.
+    for (const record of seeds.sort((a, b) => (b.retrievalScore ?? 0) - (a.retrievalScore ?? 0))) add(record);
+
+    // Keep durable records tied to the discovered entities, with bounded
+    // per-type space so no one category can monopolize the memory budget.
+    for (const [recordType, limit] of Object.entries(durableLimits)) {
+        const matches = ranked.filter(record =>
+            record.recordType === recordType &&
+            (entityIds.includes(record.subjectId) || entityIds.includes(record.objectId))
+        );
+        for (const record of matches.slice(0, limit)) add(record);
+    }
+
+    for (const record of ranked) add(record);
+    return [...selected.values()];
 }
 
 export function makeSnapshot(db, chatId, label = '手动快照') {
