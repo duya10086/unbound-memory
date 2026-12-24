@@ -172,3 +172,38 @@ test('an oversized retrieved memory does not block later short relevant records'
     assert.doesNotMatch(output, /长历史/);
     assert.ok(output.length <= 1200);
 });
+
+
+test('memory context exposes record chronology for historical interpretation', () => {
+    const output = buildMemoryInjection([
+        {
+            recordId: 'history-1', seq: 42, createdAt: '2024-01-02T03:04:05.000Z',
+            recordType: 'relation', truthStatus: 'confirmed', visibility: 'reader_known',
+            proposition: '林与陈曾经决裂',
+        },
+    ], [], {
+        autoCapture: false,
+        liveState: [{
+            recordId: 'state-1', seq: 57, createdAt: '2024-03-04T05:06:07.000Z',
+            recordType: 'state', truthStatus: 'confirmed', visibility: 'reader_known',
+            proposition: '林与陈目前已经恢复往来',
+        }],
+    });
+    assert.match(output, /时间:2024-01-02T03:04:05.000Z/);
+    assert.match(output, /序号:42/);
+    assert.match(output, /时间:2024-03-04T05:06:07.000Z/);
+    assert.match(output, /序号:57/);
+    assert.match(output, /时间与序号用于区分历史阶段/);
+});
+
+test('memory injection never exceeds a small configured budget', () => {
+    const output = buildMemoryInjection([
+        { recordId: 'r1', recordType: 'event', truthStatus: 'confirmed', visibility: 'reader_known', proposition: '旧事件' },
+    ], [], { autoCapture: true, maxChars: 1000 });
+    assert.ok(output.length <= 1000);
+    assert.match(output, /预算不足以容纳记忆更新协议/);
+    assert.doesNotMatch(output, /【记忆更新协议】/);
+
+    const tiny = buildMemoryInjection([], [], { autoCapture: false, maxChars: 32 });
+    assert.ok(tiny.length <= 32);
+});
