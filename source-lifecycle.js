@@ -77,8 +77,10 @@ export function isSourceRefCurrent(source, chat, chatId, dirtyIndex = null, cont
     if (!message) return false;
     const selectedSwipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
     if (source.swipeId != null && source.swipeId !== selectedSwipeId) return false;
-    const currentHash = contentHashes?.get?.(source.messageIndex);
-    if (source.contentHash && currentHash && source.contentHash !== currentHash) return false;
+    if (source.contentHash && contentHashes?.has?.(source.messageIndex)) {
+        const currentHash = contentHashes.get(source.messageIndex);
+        if (!currentHash || source.contentHash !== currentHash) return false;
+    }
     return true;
 }
 
