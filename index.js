@@ -1358,7 +1358,7 @@ async function renderOrphans() {
 
 async function applyOrphan(key, orphan) {
     try {
-        await enqueueMemoryTransaction(orphan.chatId, async (db, chatId) => {
+        const applied = await enqueueMemoryTransaction(orphan.chatId, async (db, chatId) => {
             if (db.chatId !== orphan.chatId || db.chatId !== activeChatId) {
                 throw new Error('暂存增量与当前会话不匹配');
             }
@@ -1412,7 +1412,9 @@ async function applyOrphan(key, orphan) {
             await queuePersist();
             setStatus(`已恢复 ${results.length - failures.length} 条记忆增量`);
             updatePanel();
+            return true;
         });
+        if (!applied) return;
 
         const store = getGlobalStore();
         await store.deleteJson({ namespace: STORE_NS, key });
