@@ -6,14 +6,17 @@ test('serial queue waits for each asynchronous write before starting the next', 
     const enqueue = createSerialQueue();
     const order = [];
     let release;
+    let markStarted;
     const gate = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { markStarted = resolve; });
     const first = enqueue(async () => {
         order.push('first-start');
+        markStarted();
         await gate;
         order.push('first-end');
     });
     const second = enqueue(async () => order.push('second'));
-    await Promise.resolve();
+    await started;
     assert.deepEqual(order, ['first-start']);
     release();
     await Promise.all([first, second]);
