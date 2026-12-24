@@ -54,9 +54,9 @@ export function getEarliestDirtyMessageIndex(pending) {
     return indices.length ? Math.min(...indices) : null;
 }
 
-export function hasCapturedSourceTurn(db, { messageIndex, swipeId, contentHash }) {
+export function hasCapturedSourceTurn(db, { role = 'assistant', messageIndex, swipeId, contentHash }) {
     return (db?.ledger ?? []).some(turn =>
-        turn.role === 'assistant'
+        turn.role === role
         && turn.messageIndex === messageIndex
         && turn.swipeId === swipeId
         && turn.contentHash === contentHash
