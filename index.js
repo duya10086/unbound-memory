@@ -1382,8 +1382,8 @@ async function applyOrphan(key, orphan) {
                 throw new Error('来源消息已切换到其他 swipe；拒绝应用旧版本增量');
             }
             const currentHash = await sha256(message.mes ?? '');
-            if (orphan.contentHash && currentHash !== orphan.contentHash) {
-                throw new Error('来源消息正文已变化；拒绝应用过期增量');
+            if (!orphan.contentHash || !currentHash || currentHash !== orphan.contentHash) {
+                throw new Error('来源消息正文哈希无法确认或已经变化；拒绝自动应用过期增量');
             }
             const dependencies = await captureSourceDependencies(orphan.messageIndex, chatId);
             if (activeDb !== db || activeChatId !== chatId) {
