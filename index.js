@@ -1434,69 +1434,73 @@ async function applyOrphan(key, orphan) {
 
 async function addManualRecord() {
     try {
-        if (!activeDb || !activeChatId) throw new Error('当前没有活动会话');
         const proposition = panel.querySelector('#ubm-proposition').value.trim();
         if (!proposition) throw new Error('记忆内容不能为空');
         const recordType = panel.querySelector('#ubm-type').value;
         const visibility = panel.querySelector('#ubm-visibility').value;
         const subjectId = panel.querySelector('#ubm-subject').value.trim();
         if (visibility === 'character_scoped' && !subjectId) throw new Error('人物专属认知必须填写人物 ID');
-        const result = applyOperationsAtomic(activeDb, activeChatId, [{
-            op: 'add_record',
-            data: {
-                recordType,
-                proposition,
-                truthStatus: panel.querySelector('#ubm-truth').value,
-                visibility,
-                subjectId: subjectId || null,
-                confidence: 1,
-                sourceRefs: [],
-                tags: ['manual'],
-            },
-        }]);
-        if (!result[0]?.ok) throw new Error(result[0]?.error ?? '保存失败');
-        panel.querySelector('#ubm-proposition').value = '';
-        await queuePersist();
-        setStatus('已添加记忆记录');
-        updatePanel();
+        await enqueueMemoryTransaction(activeChatId, async (db, chatId) => {
+            const result = applyOperationsAtomic(db, chatId, [{
+                op: 'add_record',
+                data: {
+                    recordType,
+                    proposition,
+                    truthStatus: panel.querySelector('#ubm-truth').value,
+                    visibility,
+                    subjectId: subjectId || null,
+                    confidence: 1,
+                    sourceRefs: [],
+                    tags: ['manual'],
+                },
+            }]);
+            if (!result[0]?.ok) throw new Error(result[0]?.error ?? '保存失败');
+            panel.querySelector('#ubm-proposition').value = '';
+            await queuePersist();
+            setStatus('已添加记忆记录');
+            updatePanel();
+        });
     } catch (error) { setStatus(error.message, false); }
 }
 
 async function createManualBranch() {
     try {
-        if (!activeDb) throw new Error('当前没有活动会话');
         const label = window.prompt('给新剧情分支起个名字：', '剧情分支');
         if (!label) return;
-        forkBranch(activeDb, activeChatId, randomId('branch'), label);
-        await queuePersist();
-        setStatus(`已创建分支：${label}`);
-        updatePanel();
+        await enqueueMemoryTransaction(activeChatId, async (db, chatId) => {
+            forkBranch(db, chatId, randomId('branch'), label);
+            await queuePersist();
+            setStatus(`已创建分支：${label}`);
+            updatePanel();
+        });
     } catch (error) { setStatus(error.message, false); }
 }
 
 async function rollbackManual() {
     try {
-        if (!activeDb) throw new Error('当前没有活动会话');
-        const raw = window.prompt(`输入要回滚到的记忆序号（0–${activeDb.sequence}）：`, String(activeDb.sequence));
-        if (raw === null) return;
-        const sequence = Number(raw);
-        rollbackTo(activeDb, activeChatId, sequence, `回滚到序号 ${sequence}`);
-        await queuePersist();
-        setStatus(`已创建回滚分支，旧记录仍保留`);
-        updatePanel();
+        await enqueueMemoryTransaction(activeChatId, async (db, chatId) => {
+            const raw = window.prompt(`输入要回滚到的记忆序号（0–${db.sequence}）：`, String(db.sequence));
+            if (raw === null) return;
+            const sequence = Number(raw);
+            rollbackTo(db, chatId, sequence, `回滚到序号 ${sequence}`);
+            await queuePersist();
+            setStatus('已创建回滚分支，旧记录仍保留');
+            updatePanel();
+        });
     } catch (error) { setStatus(error.message, false); }
 }
 
 async function switchBranch() {
     try {
-        if (!activeDb) throw new Error('当前没有活动会话');
         const branchId = panel.querySelector('#ubm-branch-select')?.value;
-        if (!branchId || !activeDb.branches[branchId]) throw new Error('目标分支不存在');
-        activeDb.activeBranchId = branchId;
-        rebuildStateIndex(activeDb, activeChatId, branchId);
-        await queuePersist();
-        setStatus(`已切换到分支：${activeDb.branches[branchId].label ?? branchId}`);
-        updatePanel();
+        await enqueueMemoryTransaction(activeChatId, async (db, chatId) => {
+            if (!branchId || !db.branches[branchId]) throw new Error('目标分支不存在');
+            db.activeBranchId = branchId;
+            rebuildStateIndex(db, chatId, branchId);
+            await queuePersist();
+            setStatus(`已切换到分支：${db.branches[branchId].label ?? branchId}`);
+            updatePanel();
+        });
     } catch (error) { setStatus(error.message, false); }
 }
 
