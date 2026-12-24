@@ -33,3 +33,26 @@ export function needsCommittedSnapshotRestore(storedSequence, committedSequence)
         || !Number.isInteger(committedSequence)
         || storedSequence !== committedSequence;
 }
+
+
+/**
+ * Update the in-memory host metadata only for the duration of a save attempt.
+ * If the host rejects persistence, restore the exact prior object contents so
+ * later reads in this runtime cannot mistake an uncommitted pointer for truth.
+ */
+export async function writeCommitPointerSafely({ metadata, namespace, value, save }) {
+    if (!metadata || typeof metadata !== 'object' || typeof save !== 'function') {
+        throw new TypeError('metadata pointer write requires metadata and save callback');
+    }
+    const before = structuredClone(metadata);
+    metadata.extensions ??= {};
+    metadata.extensions[namespace] = structuredClone(value);
+    try {
+        await save();
+        return { committed: true };
+    } catch (error) {
+        for (const key of Object.keys(metadata)) delete metadata[key];
+        Object.assign(metadata, before);
+        throw error;
+    }
+}
