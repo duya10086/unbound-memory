@@ -386,3 +386,31 @@ test('clues resurface when scene wording connects to them, not merely by charact
     });
     assert.ok(!unrelatedScene.some(record => record.recordType === 'clue'));
 });
+
+
+test('relationship history prefers the character pair present in the active scene', async () => {
+    const db = createDatabase('chat-a');
+    const { retrieveWithEntityExpansion } = await import('../memory-core.js');
+    add(db, 'chat-a', {
+        recordType: 'event', proposition: '林在饭馆遇见陈',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '陈',
+    });
+    const relevant = add(db, 'chat-a', {
+        recordType: 'relation', proposition: '林曾经救过陈',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '陈',
+    });
+    const unrelated = add(db, 'chat-a', {
+        recordType: 'relation', proposition: '林与赵因旧账长期不和',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+        subjectId: '林', objectId: '赵',
+    });
+
+    const results = retrieveWithEntityExpansion(db, 'chat-a', '饭馆', {
+        audience: 'author',
+        topK: 8,
+    });
+    assert.ok(results.some(record => record.recordId === relevant.recordId));
+    assert.ok(!results.some(record => record.recordId === unrelated.recordId));
+});
