@@ -95,7 +95,7 @@ export function createSillyTavernAdapter({
 
             const safeBase = String(name).replace(/\.json$/i, '')
                 .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
-                .trim() || 'Imported worldbook';
+                .trim().slice(0, 100) || 'Imported worldbook';
             const usedNames = new Set(existing.map(item => String(item?.file_id ?? item?.name ?? '').trim().toLocaleLowerCase()));
             let importedName = safeBase;
             if (usedNames.has(importedName.toLocaleLowerCase())) {
@@ -232,7 +232,7 @@ export function createSillyTavernAdapter({
 
             const safeBase = String(name).replace(/\.json$/i, '')
                 .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
-                .trim() || 'Imported preset';
+                .trim().slice(0, 100) || 'Imported preset';
             const stamp = new Date().toISOString().replace(/[:.]/g, '-');
             const existing = new Set(manager.getAllPresets().map(value => String(value).toLocaleLowerCase()));
             const baseName = safeBase + ' - 导入 ' + stamp;
