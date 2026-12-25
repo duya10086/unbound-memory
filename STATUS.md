@@ -296,3 +296,15 @@
 - GitHub Actions 工作流已从 `actions/checkout@v4` / `actions/setup-node@v4` 升级至 v7，消除旧 Node 20 action runtime 的弃用警告。
 - 测试环境仍明确使用 Node.js 22；关闭 setup-node 自动包管理器缓存，因为项目当前没有外部 npm 依赖，也没有锁文件需要缓存。
 - 这是 CI 基础设施维护，不改变插件运行时代码或 SillyTavern 兼容目标。升级后的工作流需以当前分支最新 Actions 结果为准。
+
+## 酒馆 1.19.1 上游源码复核与适配修正（2026-12-26）
+
+- 对照官方 `SillyTavern/SillyTavern@1.19.1` 源码核对了宿主上下文、生成事件、消息生命周期事件、预设管理器、角色卡接口、世界书接口和扩展更新接口。
+- 修复适配器运行时加载错误：此前错误地从 `public/script.js` 路径导入并期待其直接导出 `getRequestHeaders`；现改为加载 `public/scripts/st-context.js` 并调用官方 `getContext()`。
+- 同时修正上下文 API 字段名：SillyTavern 1.19.1 的当前 API 字段是 `mainApi`，不是 `main_api`。新增 URL 解析回归测试，并将预设测试夹具改为真实上下文结构。
+- 私有资源下载在 Base64 解码前检查 GitHub Contents API 与 Git Blob 的文件大小及编码长度，避免先解码超限数据；新增两个超限回归测试。
+- 个人资源文件 PUT 失败或网络结果不确定时，错误信息现在会保留随机资源 ID 与远端路径，提示先核对远端再重试，避免盲目重复上传。
+- 更新器的 GitHub 远端地址校验现在拒绝非标准端口、URL 用户凭据、查询参数、片段及异常路径，避免把非标准远端误判为官方仓库。
+- ZIP 备用更新包采用流式大小限制，最大 100 MB；资源下载/导入仍为 20 MB。
+- 最新完成的功能验证基线：`68c698fac78e014ab87b4380e0b9a541f815159c`；GitHub Actions run `51820458417`：`npm test` 224/224 通过，`npm run check` 通过。随后新增 ZIP 流式限额与下载限额测试，需以其最新 Actions 结果为最终基线。
+- 本轮上游源码核对和自动化验证不等于用户本机实机验收；实机验收仍由用户在准备好后执行。
