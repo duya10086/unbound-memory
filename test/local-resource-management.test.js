@@ -97,6 +97,7 @@ test('local resource UI exposes read-only preset and character export without de
     assert.match(ui, /adapter\.listWorldbooks\(\)/);
     assert.match(ui, /adapter\.exportWorldbook/);
     assert.match(ui, /adapter\.listCharacters\(\)/);
+    assert.match(ui, /await load\(\); await loadLocalResources\(\)/);
     assert.match(ui, /findResourceUpdate/);
     assert.match(ui, /导入新版副本/);
     assert.match(ui, /onResourceInstalled/);
