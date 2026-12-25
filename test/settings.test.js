@@ -11,6 +11,7 @@ const defaults = {
     promptBudgetChars: 10000,
     promptModuleStates: {},
     promptPacks: [],
+    installedResources: [],
     moduleStates: {},
 };
 
