@@ -27,14 +27,14 @@ export async function registerPersonalResource(repository, resource, {
     let lastError = null;
 
     for (let attempt = 0; attempt < Math.max(1, maxAttempts); attempt += 1) {
-        const catalogFile = await request(catalogUrl, 'GET', null, accessToken);
-        const catalog = validateCatalog(decodeContentsFile(catalogFile));
-        if (catalog.resources.some(item => item.id === resource.id)) {
-            throw new Error('资源 ID 已存在，未重复登记：' + resource.id);
-        }
-        catalog.resources.push(resource);
-        catalog.updatedAt = new Date().toISOString();
         try {
+            const catalogFile = await request(catalogUrl, 'GET', null, accessToken);
+            const catalog = validateCatalog(decodeContentsFile(catalogFile));
+            if (catalog.resources.some(item => item.id === resource.id)) {
+                throw new Error('资源 ID 已存在，未重复登记：' + resource.id);
+            }
+            catalog.resources.push(resource);
+            catalog.updatedAt = new Date().toISOString();
             await request(apiRoot + '/contents/catalog.json', 'PUT', {
                 message: 'Register personal resource: ' + resource.name + ' v' + resource.version,
                 content: btoa(unescape(encodeURIComponent(JSON.stringify(catalog, null, 2) + '\n'))),
@@ -44,10 +44,8 @@ export async function registerPersonalResource(repository, resource, {
             return { catalog, attempts: attempt + 1 };
         } catch (error) {
             lastError = error;
-            // A competing writer may have changed catalog.json after our GET.
-            // Re-read on the next pass and merge into the newest version.
-            const message = String(error?.message ?? error);
-            if (!/HTTP (?:409|422)|conflict|sha/i.test(message)) break;
+            if (String(error?.message ?? error).startsWith('资源 ID 已存在')) throw error;
+            // Re-read on the next pass; this handles both SHA conflicts and transient reads.
         }
     }
 
