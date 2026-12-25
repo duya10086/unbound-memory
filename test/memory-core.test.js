@@ -510,3 +510,57 @@ test('import validator rejects future sequence references and oversized collecti
     assert.throws(() => validateDatabaseForImport(db), /场记/);
     assert.throws(() => validateDatabaseForImport(createDatabase('source-chat'), { maxBranches: 0 }), /分支数量/);
 });
+
+
+import { replaceDatabaseWithImport } from '../memory-core.js';
+
+test('import replacement supports same-chat backups and preserves current database identity', async () => {
+    const current = createDatabase('same-chat');
+    add(current, 'same-chat', {
+        recordType: 'event', proposition: 'old', truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    const backup = createDatabase('same-chat');
+    add(backup, 'same-chat', {
+        recordType: 'event', proposition: 'restored', truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    const reference = current;
+    const result = await replaceDatabaseWithImport(current, backup, 'same-chat', async () => {});
+    assert.equal(current, reference);
+    assert.equal(result.inherited, false);
+    assert.ok(Object.values(current.records).some(record => record.proposition === 'restored'));
+    assert.ok(!Object.values(current.records).some(record => record.proposition === 'old'));
+});
+
+test('import replacement forks a different source session and rolls back on persistence failure', async () => {
+    const current = createDatabase('target-chat');
+    add(current, 'target-chat', {
+        recordType: 'event', proposition: 'preserve me', truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    const backup = createDatabase('source-chat');
+    add(backup, 'source-chat', {
+        recordType: 'event', proposition: 'import me', truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    const before = structuredClone(current);
+    await assert.rejects(
+        replaceDatabaseWithImport(current, backup, 'target-chat', async () => { throw new Error('quota exceeded'); }),
+        /quota exceeded/
+    );
+    assert.deepEqual(current, before);
+    const result = await replaceDatabaseWithImport(current, backup, 'target-chat', async () => {});
+    assert.equal(result.inherited, true);
+    assert.equal(current.chatId, 'target-chat');
+    assert.equal(current.parentSession.chatId, 'source-chat');
+    assert.ok(Object.values(current.records).some(record => record.proposition === 'import me'));
+});
+
+test('import validator accepts a populated journal and rejects invalid operation entries', () => {
+    const db = createDatabase('source-chat');
+    appendTurn(db, 'source-chat', { role: 'user', content: 'hello' });
+    add(db, 'source-chat', {
+        recordType: 'event', proposition: 'a valid event', truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    assert.doesNotThrow(() => validateDatabaseForImport(db));
+    const invalid = structuredClone(db);
+    invalid.journal[0].seq = invalid.sequence + 1;
+    assert.throws(() => validateDatabaseForImport(invalid), /操作日志/);
+});
