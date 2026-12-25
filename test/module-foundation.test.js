@@ -143,6 +143,20 @@ test('preset importer resolves name collisions without overwriting existing pres
     assert.equal(manager.saved.length, 1);
 });
 
+test('NovelAI imported preset uses the same converted shape in the in-memory list', async () => {
+    const manager = makePresetManager({ names: ['Default'] });
+    const source = { presetVersion: 3, parameters: { temperature: 0.7 } };
+    const converted = { temperature: 0.7, max_context: 8000 };
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'novel' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
+        getNovelSettingsModule: async () => ({ convertNovelPreset: value => value.presetVersion === 3 ? converted : value }),
+    });
+    await adapter.importPreset(makePresetFile(source), { name: 'Novel' });
+    assert.equal(manager.saved[0].preset, source);
+    assert.equal(manager.getPresetList().presets[0], converted);
+});
+
 test('preset importer rejects unsupported API types before saving', async () => {
     let called = false;
     const adapter = createSillyTavernAdapter({
