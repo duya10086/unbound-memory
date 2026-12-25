@@ -98,12 +98,17 @@ export function getEarliestDirtyMessageIndex(pending) {
 }
 
 export function hasCapturedSourceTurn(db, { role = 'assistant', messageIndex, swipeId, contentHash }) {
-    return (db?.ledger ?? []).some(turn =>
-        turn.role === role
-        && turn.messageIndex === messageIndex
-        && turn.swipeId === swipeId
-        && turn.contentHash === contentHash
-        && String(turn.source ?? '').startsWith('chat_message_reference'));
+    return (db?.ledger ?? []).some(turn => {
+        const resolvedSwipeId = resolveSourceSwipeId({
+            chatId: db?.chatId, messageIndex: turn.messageIndex,
+            swipeId: turn.swipeId, contentHash: turn.contentHash,
+        }, turn.seq, db?.sourceRevisions);
+        return turn.role === role
+            && turn.messageIndex === messageIndex
+            && resolvedSwipeId === swipeId
+            && turn.contentHash === contentHash
+            && String(turn.source ?? '').startsWith('chat_message_reference');
+    });
 }
 
 /**
@@ -161,8 +166,9 @@ export function rebuildRecordProjection(db, {
     const records = {};
     const invalidRecordIds = new Set();
     const invalidJournalSequences = [];
-    const validSource = source => isSourceRefCurrent(source, chat, chatId, dirtyIndex, contentHashes);
-    const validSources = value => {
+    const validSource = (source, sourceSequence) =>
+        isSourceRefCurrent(source, chat, chatId, dirtyIndex, contentHashes, sourceSequence, db.sourceRevisions);
+    const validSources = (value, sourceSequence) => {
         const sources = [
             ...(Array.isArray(value?.sourceRefs) ? value.sourceRefs : []),
             ...(Array.isArray(value?.dependencies) ? value.dependencies : []),
@@ -194,9 +200,9 @@ export function rebuildRecordProjection(db, {
             && entry.seq <= revision.sequence
             && operationSourceIndices.some(index => index >= revision.messageIndex));
         const operationSourceValid = !invalidatedByRevision
-            && validSource(entry.source)
-            && validSources(entry.source)
-            && validSources(op.data);
+            && validSource(entry.source, entry.seq)
+            && validSources(entry.source, entry.seq)
+            && validSources(op.data, entry.seq);
         const dependencies = [
             ...(op.op === 'retract_record' ? [op.recordId] : []),
             ...(op.op === 'supersede_record' ? [op.data?.supersedes] : []),
@@ -241,13 +247,26 @@ export function appendSourceRevision(db, revision) {
         throw new TypeError('source revision requires an integer messageIndex and sequence');
     }
     const revisions = Array.isArray(db.sourceRevisions) ? db.sourceRevisions : [];
-    const previous = revisions.find(item => item.messageIndex === revision.messageIndex);
+    const kind = revision.kind ?? 'source_change';
+    const sameKind = item => item.messageIndex === revision.messageIndex
+        && (item.kind ?? 'source_change') === kind;
+    if (kind === 'swipe_rebase') {
+        const duplicate = revisions.find(item => sameKind(item)
+            && item.sequence === revision.sequence
+            && item.fromSwipeId === revision.fromSwipeId
+            && item.toSwipeId === revision.toSwipeId);
+        if (duplicate) return duplicate;
+        db.sourceRevisions = [...revisions, { ...revision }]
+            .sort((a, b) => a.sequence - b.sequence || a.messageIndex - b.messageIndex);
+        return db.sourceRevisions.find(item => sameKind(item) && item.sequence === revision.sequence);
+    }
+    const previous = revisions.find(sameKind);
     if (previous && previous.sequence > revision.sequence) return previous;
     db.sourceRevisions = [
-        ...revisions.filter(item => item.messageIndex !== revision.messageIndex),
-        { ...revision },
-    ].sort((a, b) => a.messageIndex - b.messageIndex);
-    return db.sourceRevisions.find(item => item.messageIndex === revision.messageIndex);
+        ...revisions.filter(item => !sameKind(item)),
+        { ...revision, kind },
+    ].sort((a, b) => a.messageIndex - b.messageIndex || a.sequence - b.sequence);
+    return db.sourceRevisions.find(sameKind);
 }
 
 
