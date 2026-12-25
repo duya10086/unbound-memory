@@ -285,6 +285,14 @@ export function mountLibraryCenter(container, {
         localCharacterList.replaceChildren();
 
         const installedEntries = getInstalledResources();
+        const activeInstalledEntries = installedEntries.filter(record => {
+            if (record.type === 'preset') return localPresets.some(item =>
+                item.name.toLocaleLowerCase() === record.localName.toLocaleLowerCase()
+                && item.apiId === record.apiId);
+            if (record.type === 'character') return localCharacters.some(item =>
+                item.avatar.replace(/\.png$/i, '').toLocaleLowerCase() === record.localName.replace(/\.png$/i, '').toLocaleLowerCase());
+            return false;
+        });
         const filteredPresets = localPresets.filter(item => !query
             || [item.name, item.apiId, item.preset ? Object.keys(item.preset).join(' ') : ''].join(' ').toLocaleLowerCase().includes(query));
         if (!filteredPresets.length) {
@@ -299,8 +307,8 @@ export function mountLibraryCenter(container, {
             );
             const meta = element('div', 'ubt-resource-meta');
             meta.append(element('span', 'ubt-resource-format', localPresetApiId));
-            const installed = findInstalledResource(installedEntries, { type: 'preset', localName: item.name, apiId: localPresetApiId });
-            const update = findResourceUpdate(installed, installedEntries, resources);
+            const installed = findInstalledResource(activeInstalledEntries, { type: 'preset', localName: item.name, apiId: localPresetApiId });
+            const update = findResourceUpdate(installed, activeInstalledEntries, resources);
             if (installed) meta.append(element('span', 'ubt-resource-version', '已安装 v' + installed.version));
             if (update) meta.append(element('span', 'ubt-resource-origin', '有新版 v' + update.version + '（副本导入）'));
             const actions = element('div', 'ubt-resource-actions');
@@ -346,8 +354,8 @@ export function mountLibraryCenter(container, {
             const description = element('p', 'ubt-resource-description', character.description || character.avatar);
             const meta = element('div', 'ubt-resource-meta');
             meta.append(element('span', 'ubt-resource-format', character.avatar));
-            const installed = findInstalledResource(installedEntries, { type: 'character', localName: character.avatar });
-            const update = findResourceUpdate(installed, installedEntries, resources);
+            const installed = findInstalledResource(activeInstalledEntries, { type: 'character', localName: character.avatar });
+            const update = findResourceUpdate(installed, activeInstalledEntries, resources);
             if (installed) meta.append(element('span', 'ubt-resource-version', '已安装 v' + installed.version));
             if (update) meta.append(element('span', 'ubt-resource-origin', '有新版 v' + update.version + '（副本导入）'));
             const actions = element('div', 'ubt-resource-actions');
