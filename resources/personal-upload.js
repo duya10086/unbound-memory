@@ -1,8 +1,12 @@
-import { parseRepositoryInput, validateCatalog } from './github-library.js';
+import { parseRepositoryInput, validateCatalog, MAX_CATALOG_BYTES } from './github-library.js';
 
 function decodeContentsFile(file) {
     if (!file || file.type !== 'file' || typeof file.content !== 'string') {
         throw new Error('GitHub 返回的 catalog.json 内容无效。');
+    }
+    if ((Number.isFinite(file.size) && file.size > MAX_CATALOG_BYTES)
+        || file.content.length > Math.ceil(MAX_CATALOG_BYTES * 4 / 3) + 16_384) {
+        throw new Error('个人资源清单超过 5 MB 上限。');
     }
     const binary = atob(file.content.replace(/\s/g, ''));
     const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
