@@ -55,3 +55,11 @@ test('memory protocol is sanitized independently of Regex scripts', () => {
     assert.match(entry, /stripMemoryBlocksFromPrompt\(eventData\.chat\)/);
     assert.match(entry, /MESSAGE_RECEIVED/);
 });
+
+
+test('backup export is serialized with memory transactions and import rejects stale chat targets', () => {
+    assert.match(entry, /async function exportDatabase\(\)[\s\S]*?memoryTransactionQueue\(async \(\)/);
+    assert.match(entry, /throwOnChatMismatch = false/);
+    assert.match(entry, /throwOnChatMismatch: true/);
+    assert.match(entry, /当前聊天已切换，已取消针对旧会话的操作/);
+});
