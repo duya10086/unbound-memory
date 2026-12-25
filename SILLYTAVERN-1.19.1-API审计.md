@@ -110,3 +110,12 @@
 
 - 资源下载/导入仍限制 20 MB，私有 GitHub Contents API 与 Git Blob 响应在 Base64 解码前也会检查大小。
 - ZIP 备用更新流式限制 100 MB；超限会取消响应流，不会先完整读入浏览器内存。
+
+## 当前聊天上下文快照与元数据写入补充（2026-12-26）
+
+- 1.19.1 的 `getContext()` 每次返回新的对象字面量，其中 `chatMetadata` 是当时的 `chat_metadata` 对象引用，`mainApi` 是当时 API 字段值；这些属性不是动态 getter/setter。
+- 酒馆在加载/切换聊天时会重新赋值模块级 `chat_metadata`。长期持有旧 context 会读到旧聊天元数据；直接执行 `context.chatMetadata = next` 只会替换扩展自己手里的快照属性，不会更新酒馆模块级变量。
+- 现有实现通过 `getLiveContext()` 在操作时重新调用 `getContext()`；写入整份聊天元数据时调用官方 `updateChatMetadata(next, true)`，然后调用 `saveMetadata()`。回滚也通过 `updateChatMetadata(before, true)` 完成。
+- 记忆数据库 handle 绑定创建时的 chatId；读取/写入提交指针前都重新核对当前 chatId。异步保存失败时，只有仍处于原聊天才允许回滚，避免旧聊天的回滚覆盖新聊天元数据。
+- `MAIN_API_CHANGED({ apiId })` 是 1.19.1 正式事件。资源中心在该事件后自动刷新本地预设，并在模块停用时解除监听；并发刷新时会排队补一次最新状态读取。
+- 相关回归覆盖已纳入 CI；最新已完成基线见 `STATUS.md`。
