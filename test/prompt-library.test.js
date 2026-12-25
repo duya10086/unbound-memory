@@ -28,6 +28,7 @@ test('creator prompt packs preserve distinct author definitions without collapsi
     assert.notEqual(modules[0].id, modules[1].id);
     assert.ok(modules.some(item => item.content.includes('企业控制基础设施')));
     assert.ok(modules.some(item => item.content.includes('霓虹广告')));
+    assert.ok(modules.every(item => item.content.startsWith('以下是创作者对当前作品的明确设定')));
 });
 
 test('disabled packs and entries are excluded from prompt composition', () => {
