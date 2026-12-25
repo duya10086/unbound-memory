@@ -7,6 +7,7 @@ import { parsePresetText } from './presets/parser.js';
 import { parseCharacterJson, parseCharacterPng } from './characters/parser.js';
 import { readBoundedResourceBlob } from '../resources/download-limits.js';
 import { findInstalledResource, findResourceUpdate } from '../core/installed-resources.js';
+import { compareVersions } from '../core/semver.js';
 
 
 const DEFAULT_REPOSITORY = 'https://github.com/duya10086/u-assets-7f3c2';
@@ -14,7 +15,7 @@ const DEFAULT_UPLOAD_REPOSITORY = 'https://github.com/duya10086/unbound-uploads'
 const DEFAULT_BRANCH = 'main';
 
 export function isValidResourceVersion(value) {
-    return /^[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z.-]+)?$/.test(String(value ?? ''));
+    return compareVersions(value, value) === 0;
 }
 
 export function repositoryApiRoot(repository) {
