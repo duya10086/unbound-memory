@@ -25,6 +25,8 @@ test('adapter uses the legacy SillyTavern context and IndexedDB', () => {
     assert.match(entry, /live\.updateChatMetadata\(value, true\)/);
     assert.match(entry, /getLiveContext\(\)\?\.chatMetadata/);
     assert.doesNotMatch(entry, /ctx\.chatMetadata\s*=/);
+    assert.match(entry, /currentStableChatId\(\) !== chatId/);
+    assert.match(entry, /if \(currentStableChatId\(\) === chatId\) applyMetadata\(before\)/);
     assert.match(entry, /CHAT_COMPLETION_PROMPT_READY/);
     assert.match(entry, /createIndexedDBStore/);
     assert.match(storage, /indexedDBImpl\.open/);
