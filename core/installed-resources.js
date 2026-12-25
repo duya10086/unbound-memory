@@ -55,6 +55,7 @@ export function findResourceUpdate(installedRecord, installed, catalogResources)
     const alreadyImported = normalizeInstalledResources(installed).some(item =>
         item.resourceId === installedRecord.resourceId
         && item.type === installedRecord.type
+        && (!installedRecord.repository || item.repository === installedRecord.repository)
         && compareVersions(item.version, remote.version) >= 0);
     if (alreadyImported) return null;
     return remote;
