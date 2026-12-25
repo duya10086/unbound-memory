@@ -942,6 +942,8 @@ function bindPromptEvents() {
         eventSource.on(eventName, handler);
         promptListeners.push([eventName, handler]);
     };
+    bind(eventTypes?.CHAT_CHANGED, () => refreshPromptConfiguration());
+    bind(eventTypes?.CHAT_CREATED, () => refreshPromptConfiguration());
     bind(eventTypes?.CHAT_COMPLETION_PROMPT_READY, async eventData => {
         try { await onPromptReady(eventData); }
         catch (error) { setStatus('提示词编排失败：' + error.message, false); }
