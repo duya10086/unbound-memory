@@ -1254,7 +1254,10 @@ async function createCreatorPromptPack() {
         nextPacks.push(pack);
         settings.promptPacks = normalizePromptPacks(nextPacks);
         await persistPromptLibrary();
-        if (activeChatId) await saveCurrentChatPromptPackIds([...getCurrentChatPromptPackIds(), pack.id]);
+        if (activeChatId) {
+            await saveCurrentChatPromptPackIds([...getCurrentChatPromptPackIds(), pack.id]);
+            refreshPromptConfiguration();
+        }
         document.getElementById('ubt-prompt-pack-name').value = '';
         document.getElementById('ubt-prompt-pack-description').value = '';
         setStatus('已创建创作资料包：' + pack.name);
