@@ -159,3 +159,29 @@ test('a module skipped for budget does not block a smaller conflicting fallback'
     assert.ok(!prompt.includes('[UNBOUND PROMPT MODULE: large]'));
     assert.ok(prompt.includes('[UNBOUND PROMPT MODULE: fallback]'));
 });
+
+
+test('text completion injection is supported and idempotent', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'story-rule', name: '叙事规则', priority: 10, enabled: true, scopes: ['story'], content: '保持人物认知边界。' }
+    ] });
+    const first = manager.injectText('故事正文提示词');
+    assert.equal(first.injected, true);
+    assert.ok(first.prompt.startsWith('[UNBOUND PROMPT ORCHESTRATOR v1]'));
+    assert.ok(first.prompt.includes('故事正文提示词'));
+    const second = manager.injectText(first.prompt);
+    assert.equal(second.injected, false);
+    assert.equal(second.prompt, first.prompt);
+});
+
+test('text completion injection supports dynamic memory context in the same budget', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'story-rule', priority: 10, enabled: true, scopes: ['story'], content: '叙事规则' }
+    ] });
+    const result = manager.injectText('原始提示词', {
+        budgetChars: 2000,
+        extraModules: [{ id: 'memory-context', priority: 120, scopes: ['story'], content: '当前状态：人物正在寻找同伴。' }]
+    });
+    assert.equal(result.injected, true);
+    assert.ok(result.prompt.indexOf('[UNBOUND PROMPT MODULE: memory-context]') < result.prompt.indexOf('[UNBOUND PROMPT MODULE: story-rule]'));
+});
