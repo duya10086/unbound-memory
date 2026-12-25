@@ -207,18 +207,47 @@ export function createSillyTavernAdapter({
             if (!SUPPORTED_PRESET_API_IDS.has(selectedApi)) {
                 throw new Error(`当前 API 类型“${selectedApi || '未知'}”不支持通过酒馆预设接口保存；请切换到受支持的 API 类型后再导入。`);
             }
+
+            // Use SillyTavern's own manager so API-specific conversions and validation
+            // (e.g. NovelAI and Instruct templates) stay aligned with the host.
+            const manager = host.getPresetManager?.(selectedApi);
+            if (!manager || typeof manager.getAllPresets !== 'function'
+                || typeof manager.savePreset !== 'function' || typeof manager.getPresetList !== 'function'
+                || typeof manager.isKeyedApi !== 'function' || !manager.select?.[0]) {
+                throw new Error('无法取得当前 API 的酒馆原生预设管理器；请确认酒馆已完成初始化。');
+            }
+
+            const safeBase = String(name).replace(/\.json$/i, '')
+                .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+                .trim() || 'Imported preset';
             const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-            const safeBase = String(name).replace(/\.json$/i, '').trim() || 'Imported preset';
-            const importedName = `${safeBase} - 导入 ${stamp}`;
-            const response = await fetchImpl('/api/presets/save', {
-                method: 'POST',
-                headers: host.getRequestHeaders(),
-                body: JSON.stringify({ preset, name: importedName, apiId: selectedApi }),
-            });
-            assertResponse(response, '预设导入');
-            const result = await response.json();
-            if (!result?.name) throw new Error('酒馆未返回已保存的预设名称。');
-            return { name: result.name, apiId: selectedApi };
+            const existing = new Set(manager.getAllPresets().map(value => String(value).toLocaleLowerCase()));
+            const baseName = safeBase + ' - 导入 ' + stamp;
+            let importedName = baseName;
+            let suffix = 2;
+            while (existing.has(importedName.toLocaleLowerCase())) {
+                importedName = baseName + ' (' + suffix++ + ')';
+            }
+
+            // skipUpdate prevents the host manager from selecting the imported preset.
+            await manager.savePreset(importedName, preset, { skipUpdate: true });
+
+            // Add the saved preset to the in-memory manager without firing the
+            // select change event. This makes it available immediately while keeping
+            // the user's currently active preset untouched.
+            const { presets, preset_names: presetNames } = manager.getPresetList();
+            const value = presets.length;
+            presets.push(preset);
+            const optionValue = manager.isKeyedApi() ? importedName : String(value);
+            if (manager.isKeyedApi()) presetNames[value] = importedName;
+            else presetNames[importedName] = value;
+            const option = manager.select[0].ownerDocument.createElement('option');
+            option.value = optionValue;
+            option.textContent = importedName;
+            option.selected = false;
+            manager.select[0].append(option);
+
+            return { name: importedName, apiId: selectedApi };
         },
     };
 }
