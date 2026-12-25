@@ -4,7 +4,7 @@ function decodeContentsFile(file) {
     if (!file || file.type !== 'file' || typeof file.content !== 'string') {
         throw new Error('GitHub 返回的 catalog.json 内容无效。');
     }
-    const binary = atob(file.content.replace(/\\s/g, ''));
+    const binary = atob(file.content.replace(/\s/g, ''));
     const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
     return JSON.parse(new TextDecoder().decode(bytes));
 }
@@ -37,7 +37,7 @@ export async function registerPersonalResource(repository, resource, {
         try {
             await request(apiRoot + '/contents/catalog.json', 'PUT', {
                 message: 'Register personal resource: ' + resource.name + ' v' + resource.version,
-                content: btoa(unescape(encodeURIComponent(JSON.stringify(catalog, null, 2) + '\\n'))),
+                content: btoa(unescape(encodeURIComponent(JSON.stringify(catalog, null, 2) + '\n'))),
                 sha: catalogFile.sha,
                 branch,
             }, accessToken);
