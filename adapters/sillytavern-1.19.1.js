@@ -99,8 +99,9 @@ export function createSillyTavernAdapter({
             form.append('avatar', file, importedName + '.json');
             const response = await fetchImpl('/api/worldinfo/import', {
                 method: 'POST',
-                headers,
+                headers: host.getRequestHeaders({ omitContentType: true }),
                 body: form,
+                cache: 'no-cache',
             });
             assertResponse(response, '世界书导入');
             const result = await response.json();
