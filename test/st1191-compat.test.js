@@ -32,7 +32,9 @@ test('adapter uses the legacy SillyTavern context and IndexedDB', () => {
 
 test('update checker verifies official manifest and preflights the installed Git remote before update', () => {
     assert.match(entry, /UPDATE_MANIFEST_API/);
-    assert.match(entry, /UPDATE_ARCHIVE_URL/);
+    assert.match(entry, /UPDATE_ARCHIVE_API/);
+    assert.match(entry, /ubm-update-token/);
+    assert.match(entry, /downloadUpdateZip/);
     assert.match(entry, /fetchLatestManifest/);
     assert.match(entry, /expectedRemoteUrl: UPDATE_REPOSITORY/);
     assert.match(entry, /expectedBranch: 'main'/);
