@@ -1461,11 +1461,11 @@ function mountPanel() {
             <select id="ubt-prompt-entry-pack" aria-label="选择资料包"></select>
             <input id="ubt-prompt-entry-name" placeholder="条目名称，例如：阶级与资源分配" />
             <input id="ubt-prompt-entry-group" value="世界观" placeholder="分类，例如：世界观、技术、人物、叙事、文风" />
-            <input id="ubt-prompt-entry-priority" type="number" min="-1000" max="1000" value="180" aria-label="条目优先级" />
+            <input id="ubt-prompt-entry-priority" type="number" min="101" max="1000" value="180" aria-label="条目优先级" />
             <textarea id="ubt-prompt-entry-content" rows="7" placeholder="写下你对这个世界或创作方式的具体定义。这里的内容优先于 AI 对题材的通用印象。"></textarea>
             <div class="ubt-actions"><button id="ubt-prompt-entry-save" type="button">添加资料条目</button><button id="ubt-prompt-entry-cancel" type="button">清空编辑</button></div>
           </div>
-          <p class="ubm-note">优先级越高，越先进入提示词预算。创作者资料条目默认高于内置通用规则；内容超出预算时不会自动截断成残缺设定。资料包保存在酒馆扩展设置中，也可以 JSON 导入导出。</p>
+          <p class="ubm-note">优先级越高，越先进入提示词预算。创作者资料条目默认高于内置通用规则；多个启用的资料包会共同注入，当前作品只启用相关资料包即可避免不同作品设定混杂。内容超出预算时不会自动截断成残缺设定。资料包保存在酒馆扩展设置中，也可以 JSON 导入导出。</p>
         </section></section>
         <div class="ubt-section-caption"><span>记忆管理</span><span>MEMORY WORKSPACE</span></div>
         <section id="ubm-panel">
