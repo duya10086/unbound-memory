@@ -263,6 +263,7 @@ export function mountLibraryCenter(container, {
                 resourceId: resource.id,
                 type: resource.type,
                 resourceName: resource.name,
+                repository: sourceRepository,
                 localName,
                 apiId,
                 version: resource.version,
