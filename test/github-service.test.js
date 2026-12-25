@@ -42,7 +42,7 @@ test('GitHub service JSON-encodes object bodies and applies API headers', async 
 
 test('archive URL is generated only for a repository and branch', () => {
     const service = createGitHubService({ fetchImpl: async () => {} });
-    assert.equal(service.archiveUrl('owner/repo', 'main'), 'https://github.com/owner/repo/archive/refs/heads/main.zip');
+    assert.equal(service.archiveUrl('owner/repo', 'main'), 'https://api.github.com/repos/owner/repo/zipball/main');
     assert.throws(() => service.archiveUrl('https://evil.example/repo'), /仓库地址无效/);
 });
 
@@ -73,4 +73,18 @@ test('caller-supplied Authorization headers are stripped from raw content hosts'
     });
     assert.equal(captured.options.headers.Authorization, undefined);
     assert.equal(captured.options.headers.authorization, undefined);
+});
+
+
+test('archive URL remains on the authenticated API host accepted by the shared transport', async () => {
+    let requested;
+    const service = createGitHubService({
+        fetchImpl: async url => {
+            requested = url;
+            return { ok: true, status: 200, blob: async () => new Blob(['zip']) };
+        },
+    });
+    const url = service.archiveUrl('owner/repo', 'feature/update');
+    await service.fetch(url, { accessToken: 'read-only-token' });
+    assert.equal(requested, 'https://api.github.com/repos/owner/repo/zipball/feature%2Fupdate');
 });
