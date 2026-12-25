@@ -290,8 +290,8 @@ export function mountLibraryCenter(container, {
         const installedEntries = getInstalledResources();
         const activeInstalledEntries = installedEntries.filter(record => {
             if (record.type === 'preset') return localPresets.some(item =>
-                item.name.toLocaleLowerCase() === record.localName.toLocaleLowerCase()
-                && item.apiId === record.apiId);
+                item.name.toLocaleLowerCase() === record.localName.toLocaleLowerCase())
+                && localPresetApiId === record.apiId;
             if (record.type === 'character') return localCharacters.some(item =>
                 item.avatar.replace(/\.png$/i, '').toLocaleLowerCase() === record.localName.replace(/\.png$/i, '').toLocaleLowerCase());
             if (record.type === 'worldbook') return localWorldbooks.some(item =>
@@ -461,7 +461,7 @@ export function mountLibraryCenter(container, {
         if (localLoading) return;
         localLoading = true;
         localRefresh.disabled = true;
-        localStatus.textContent = '正在读取酒馆本地预设和角色卡……';
+        localStatus.textContent = '正在读取酒馆本地预设、角色卡和世界书……';
         try {
             const adapter = getPlatformAdapter('sillytavern-1.19.1');
             if (!adapter) throw new Error('SillyTavern 适配器尚未初始化。');
