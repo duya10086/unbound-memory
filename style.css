@@ -279,3 +279,9 @@
 .ubt-local-library .ubt-library-list { margin-bottom: .65rem; }
 .ubt-local-library .ubt-resource-description { overflow-wrap: anywhere; }
 @media (max-width: 560px) { .ubt-local-library-header { align-items: flex-start; flex-direction: column; } }
+
+
+.ubt-module-group { margin: .65rem 0; padding: .7rem; border: 1px solid var(--SmartThemeBorderColor, rgba(128,128,128,.2)); border-radius: 8px; }
+.ubt-module-group-heading { display: flex; flex-direction: column; gap: .15rem; margin-bottom: .4rem; }
+.ubt-module-group-heading strong { font-size: .92rem; }
+.ubt-module-group-heading small { opacity: .7; }
