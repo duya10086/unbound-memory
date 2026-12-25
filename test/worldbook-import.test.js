@@ -57,11 +57,11 @@ test('SillyTavern worldbook import uses native upload API and avoids overwriting
         },
     });
     const file = {
-        name: 'lore.json',
+        name: 'Lore.json',
         text: async () => JSON.stringify({ entries: { 0: { uid: 0, content: 'A test world.' } } }),
     };
 
-    const result = await adapter.importWorldbook(file, { name: 'Lore' });
+    const result = await adapter.importWorldbook(file);
     assert.match(result.name, /^Lore - 导入 /);
     assert.deepEqual(requests.map(item => item.url), ['/api/worldinfo/list', '/api/worldinfo/import']);
     assert.equal(requests[0].options.method, 'POST');
