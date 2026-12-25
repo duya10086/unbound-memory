@@ -175,8 +175,8 @@
 
 ## Latest verification (2026-12-25)
 
-- Branch head: `06c7bb9dc901aab788e4c99e25dc5af141c15bdb`.
-- GitHub Actions run `51760638986`: `npm test` 172/172 passed; `npm run check` passed.
+- Functional code head: `06c7bb9dc901aab788e4c99e25dc5af141c15bdb`; documentation-only follow-up head: `3f8d40b55b0a0a40684f11c73952eae1e3575b60`.
+- GitHub Actions run `51760713178` on the follow-up head: `npm test` 172/172 passed; `npm run check` passed.
 - Private-repository updater supports a page-memory-only read token for manifest and ZIP retrieval; no token is stored in extension settings.
 - PR #118 remains open and Draft; no changes were made to `main`.
 - Remaining external acceptance: install/update/import behavior must still be exercised in the user's SillyTavern 1.19.1 browser instance.
