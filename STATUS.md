@@ -168,3 +168,6 @@
 - Automatic updates require an exact official `homePage`, preflight the installed Git remote and `main` branch, and validate the returned commit hash. The server-side Git update itself has no extension-controlled rollback.
 - Browser download object URLs are revoked after a short delay rather than immediately after clicking the download link.
 - Final acceptance still requires a local SillyTavern 1.19.1 browser test; GitHub CI cannot replace that test.
+
+
+- The code repository is private, so the updater now accepts a page-memory-only Fine-grained PAT with Contents: Read-only permission for `unbound-memory`. Both manifest checks and ZIP fallback downloads use the shared GitHub transport; the token is not written to extension settings. Server-side Git pull continues to use the local Git credentials already configured for the checkout.
