@@ -171,7 +171,7 @@ test('private resource download checks the Git blob size before decoding fallbac
             fetchImpl: async url => {
                 urls.push(url);
                 if (urls.length === 1) {
-                    return { ok: true, json: async () => ({ type: 'file', size: 25 * 1024 * 1024, encoding: 'none', content: '', sha: 'blob-sha' }) };
+                    return { ok: true, json: async () => ({ type: 'file', size: 0, encoding: 'none', content: '', sha: 'blob-sha' }) };
                 }
                 return { ok: true, json: async () => ({ size: 25 * 1024 * 1024, encoding: 'base64', content: 'e30=' }) };
             },
