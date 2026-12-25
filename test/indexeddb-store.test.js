@@ -115,3 +115,13 @@ test('IndexedDB version changes close the old connection and allow a fresh open'
     assert.equal(fake.opens, 2);
     assert.equal(await store.get('key'), 'after');
 });
+
+
+test('closing while an IndexedDB open is pending rejects it and closes late success', async () => {
+    const fake = makeFakeIndexedDB();
+    const store = createIndexedDBStore({ indexedDBImpl: fake.indexedDBImpl });
+    const pending = store.get('key');
+    store.close();
+    await assert.rejects(pending, /closed before opening completed/);
+    assert.equal(fake.closed, 1);
+});
