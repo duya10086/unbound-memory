@@ -19,7 +19,13 @@ export function createGitHubService({ fetchImpl = globalThis.fetch } = {}) {
             ...(parsed.hostname === 'api.github.com' ? { 'X-GitHub-Api-Version': GITHUB_API_VERSION } : {}),
             ...suppliedHeaders,
         };
-        if (accessToken && parsed.hostname === 'api.github.com') headers.Authorization = 'Bearer ' + String(accessToken);
+        if (parsed.hostname === 'api.github.com') {
+            if (accessToken) headers.Authorization = 'Bearer ' + String(accessToken);
+        } else {
+            // Never forward caller-supplied credentials to raw content hosts.
+            delete headers.Authorization;
+            delete headers.authorization;
+        }
         let body = requestOptions.body;
         const isBinaryBody = (typeof Blob !== 'undefined' && body instanceof Blob) || (typeof FormData !== 'undefined' && body instanceof FormData);
         if (body != null && typeof body !== 'string' && !isBinaryBody) {
