@@ -112,3 +112,35 @@ test('installed resource tracking is persisted by the terminal settings owner', 
     assert.match(entry, /installedResources: \[\]/);
     assert.match(entry, /recordInstalledResource\(settings\.installedResources, entry\)/);
 });
+
+
+test('local worldbook listing and export use the native SillyTavern endpoints', async () => {
+    const calls = [];
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => runtime,
+        fetchImpl: async (url, options) => {
+            calls.push({ url, options });
+            if (url === '/api/worldinfo/list') {
+                return { ok: true, status: 200, json: async () => [{ file_id: 'World A', name: 'World A' }] };
+            }
+            return { ok: true, status: 200, json: async () => ({ name: 'World A', entries: { 1: { content: 'entry' } } }) };
+        },
+    });
+    assert.deepEqual(await adapter.listWorldbooks(), [{ fileId: 'World A', name: 'World A' }]);
+    const exported = await adapter.exportWorldbook('World A');
+    assert.equal(exported.filename, 'World A.json');
+    assert.match(await exported.blob.text(), /"entries"/);
+    assert.equal(calls[0].url, '/api/worldinfo/list');
+    assert.equal(calls[1].url, '/api/worldinfo/get');
+    assert.deepEqual(JSON.parse(calls[1].options.body), { name: 'World A' });
+});
+
+test('worldbook export rejects path-like names before calling the host', async () => {
+    let calls = 0;
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => runtime,
+        fetchImpl: async () => { calls += 1; return { ok: true, status: 200, json: async () => ({}) }; },
+    });
+    await assert.rejects(adapter.exportWorldbook('../secret'), /文件名无效/);
+    assert.equal(calls, 0);
+});
