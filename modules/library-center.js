@@ -107,11 +107,31 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     uploadFields.append(token, uploadType, uploadName, uploadDescription, uploadVersion, uploadFile, uploadButton, uploadNote);
     upload.append(uploadSummary, uploadFields);
 
+    const localSection = element('section', 'ubt-local-library');
+    const localHeader = element('div', 'ubt-local-library-header');
+    const localHeading = element('div', '', '');
+    localHeading.append(element('h4', '', '本地资源'));
+    localHeading.append(element('p', 'ubt-library-subtitle', '读取当前酒馆 API 的本地预设和角色卡；仅提供查看与导出，不会自动覆盖或删除。'));
+    const localRefresh = element('button', 'ubt-library-refresh', '刷新本地资源');
+    localRefresh.type = 'button';
+    localHeader.append(localHeading, localRefresh);
+    const localStatus = element('div', 'ubt-library-status', '等待读取本地资源……');
+    localStatus.setAttribute('aria-live', 'polite');
+    const localPresetHeading = element('h5', '', '本地预设');
+    const localPresetList = element('div', 'ubt-library-list');
+    const localCharacterHeading = element('h5', '', '本地角色卡');
+    const localCharacterList = element('div', 'ubt-library-list');
+    localSection.append(localHeader, localStatus, localPresetHeading, localPresetList, localCharacterHeading, localCharacterList);
+
     const footer = element('p', 'ubt-library-footnote', '正式资源从 u-assets-7f3c2 读取；个人资源从 unbound-uploads 读取和上传。两者完全分离，上传不会修改正式资源清单。插件脚本只提供文件下载，不会被资源中心自动执行。');
-    container.append(header, toolbar, status, list, upload, footer);
+    container.append(header, toolbar, status, list, upload, localSection, footer);
 
     let resources = [];
+    let localPresets = [];
+    let localCharacters = [];
+    let localPresetApiId = '';
     let loading = false;
+    let localLoading = false;
 
     function render() {
         const query = search.value.trim().toLocaleLowerCase();
@@ -215,6 +235,116 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
             card.append(top, description, meta, actions);
             list.append(card);
         }
+    }
+
+    function safeLocalFilename(value) {
+        return String(value ?? 'resource').replace(/[\\\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 120) || 'resource';
+    }
+
+    function renderLocalResources() {
+        const query = search.value.trim().toLocaleLowerCase();
+        localPresetList.replaceChildren();
+        localCharacterList.replaceChildren();
+
+        const filteredPresets = localPresets.filter(item => !query
+            || [item.name, item.apiId, item.preset ? Object.keys(item.preset).join(' ') : ''].join(' ').toLocaleLowerCase().includes(query));
+        if (!filteredPresets.length) {
+            localPresetList.append(element('div', 'ubt-library-empty', localPresets.length ? '没有符合条件的本地预设。' : '当前 API 没有可读取的本地预设。'));
+        }
+        for (const item of filteredPresets) {
+            const card = element('article', 'ubt-resource-card');
+            const top = element('div', 'ubt-resource-card-top');
+            top.append(
+                element('strong', 'ubt-resource-name', item.name),
+                element('span', 'ubt-resource-kind', item.selected ? '当前使用' : '本地预设'),
+            );
+            const meta = element('div', 'ubt-resource-meta');
+            meta.append(element('span', 'ubt-resource-format', localPresetApiId));
+            const actions = element('div', 'ubt-resource-actions');
+            const exportButton = element('button', 'ubt-resource-download', '导出 JSON');
+            exportButton.type = 'button';
+            exportButton.disabled = !item.available || !item.preset;
+            exportButton.addEventListener('click', () => {
+                if (!item.preset) return;
+                const blob = new Blob([JSON.stringify(item.preset, null, 2)], { type: 'application/json' });
+                triggerDownload(blob, safeLocalFilename(item.name) + '.json');
+                localStatus.textContent = '已导出预设：' + item.name;
+            });
+            actions.append(exportButton);
+            card.append(top, meta, actions);
+            localPresetList.append(card);
+        }
+
+        const filteredCharacters = localCharacters.filter(item => !query
+            || [item.name, item.avatar, item.description, ...item.tags].join(' ').toLocaleLowerCase().includes(query));
+        if (!filteredCharacters.length) {
+            localCharacterList.append(element('div', 'ubt-library-empty', localCharacters.length ? '没有符合条件的本地角色卡。' : '酒馆中没有可读取的本地角色卡。'));
+        }
+        for (const character of filteredCharacters) {
+            const card = element('article', 'ubt-resource-card');
+            const top = element('div', 'ubt-resource-card-top');
+            top.append(
+                element('strong', 'ubt-resource-name', character.name),
+                element('span', 'ubt-resource-kind', '本地角色卡'),
+            );
+            const description = element('p', 'ubt-resource-description', character.description || character.avatar);
+            const meta = element('div', 'ubt-resource-meta');
+            meta.append(element('span', 'ubt-resource-format', character.avatar));
+            const actions = element('div', 'ubt-resource-actions');
+            for (const format of ['json', 'png']) {
+                const exportButton = element('button', 'ubt-resource-download', '导出 ' + format.toUpperCase());
+                exportButton.type = 'button';
+                exportButton.addEventListener('click', async () => {
+                    exportButton.disabled = true;
+                    const previous = exportButton.textContent;
+                    exportButton.textContent = '导出中…';
+                    try {
+                        const adapter = getPlatformAdapter('sillytavern-1.19.1');
+                        const result = await adapter.exportCharacter(character.avatar, format);
+                        triggerDownload(result.blob, safeLocalFilename(result.filename));
+                        localStatus.textContent = '已导出角色卡：' + character.name + '（' + format.toUpperCase() + '）';
+                    } catch (error) {
+                        localStatus.textContent = '角色卡导出失败：' + error.message;
+                    } finally {
+                        exportButton.disabled = false;
+                        exportButton.textContent = previous;
+                    }
+                });
+                actions.append(exportButton);
+            }
+            card.append(top, description, meta, actions);
+            localCharacterList.append(card);
+        }
+    }
+
+    async function loadLocalResources() {
+        if (localLoading) return;
+        localLoading = true;
+        localRefresh.disabled = true;
+        localStatus.textContent = '正在读取酒馆本地预设和角色卡……';
+        const adapter = getPlatformAdapter('sillytavern-1.19.1');
+        const [presetResult, characterResult] = await Promise.allSettled([
+            adapter.listPresets(),
+            adapter.listCharacters(),
+        ]);
+        if (presetResult.status === 'fulfilled') {
+            localPresetApiId = presetResult.value.apiId;
+            localPresets = presetResult.value.presets;
+        } else {
+            localPresetApiId = '';
+            localPresets = [];
+        }
+        if (characterResult.status === 'fulfilled') localCharacters = characterResult.value;
+        else localCharacters = [];
+        const errors = [];
+        if (presetResult.status === 'rejected') errors.push('预设：' + presetResult.reason.message);
+        if (characterResult.status === 'rejected') errors.push('角色卡：' + characterResult.reason.message);
+        localStatus.textContent = errors.length
+            ? '本地资源部分不可用：' + errors.join('；')
+            : '当前 API：' + localPresetApiId + ' · 本地预设 ' + localPresets.length + ' 项 · 角色卡 ' + localCharacters.length + ' 张';
+        renderLocalResources();
+        localLoading = false;
+        localRefresh.disabled = false;
     }
 
     async function load() {
@@ -336,10 +466,12 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         finally { uploadButton.disabled = false; uploadButton.textContent = '上传到个人库'; }
     });
 
-    refresh.addEventListener('click', load);
-    search.addEventListener('input', render);
+    refresh.addEventListener('click', () => { void load(); void loadLocalResources(); });
+    localRefresh.addEventListener('click', loadLocalResources);
+    search.addEventListener('input', () => { render(); renderLocalResources(); });
     typeFilter.addEventListener('change', render);
     void load();
+    void loadLocalResources();
 
     return { refresh: load };
 }
