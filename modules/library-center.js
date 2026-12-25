@@ -519,9 +519,11 @@ export function mountLibraryCenter(container, {
                 status.textContent = '已连接正式资源库 ' + result.repository.fullName + ' · ' + result.catalog.resources.length + ' 项；输入个人库令牌并刷新可加载私有资源';
             }
             render();
+            renderLocalResources();
         } catch (error) {
             resources = [];
             list.replaceChildren();
+            renderLocalResources();
             status.textContent = '资源库连接失败：' + error.message;
         } finally {
             loading = false;
@@ -617,12 +619,11 @@ export function mountLibraryCenter(container, {
         finally { uploadButton.disabled = false; uploadButton.textContent = '上传到个人库'; }
     });
 
-    refresh.addEventListener('click', () => { void load(); void loadLocalResources(); });
+    refresh.addEventListener('click', async () => { await load(); await loadLocalResources(); });
     localRefresh.addEventListener('click', loadLocalResources);
     search.addEventListener('input', () => { render(); renderLocalResources(); });
     typeFilter.addEventListener('change', render);
-    void load();
-    void loadLocalResources();
+    void (async () => { await load(); await loadLocalResources(); })();
 
     return { refresh: load };
 }
