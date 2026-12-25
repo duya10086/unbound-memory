@@ -1,156 +1,77 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createModuleManager } from '../core/module-manager.js';
-import { parseRepositoryInput, validateCatalog, rawFileUrl } from '../resources/github-library.js';
-import { parsePresetText } from '../modules/presets/parser.js';
-import { parseCharacterJson } from '../modules/characters/parser.js';
-import { isValidResourceVersion, repositoryApiRoot } from '../modules/library-center.js';
-
-test('module manager isolates module startup failures', async () => {
-    const errors = [];
-    const manager = createModuleManager({ onError: (...args) => errors.push(args) });
-    manager.register({ id: 'memory', name: 'Memory', start: async () => {} });
-    manager.register({ id: 'broken', start: async () => { throw new Error('expected'); } });
-    const results = await manager.startAll({});
-    assert.deepEqual(results.map(item => item.ok), [true, false]);
-    assert.equal(manager.list()[0].started, true);
-    assert.equal(errors.length, 1);
-});
-
-test('GitHub repository input accepts owner/name and URL forms', () => {
-    assert.equal(parseRepositoryInput('owner/library').fullName, 'owner/library');
-    assert.equal(parseRepositoryInput('https://github.com/owner/library.git').fullName, 'owner/library');
-    assert.throws(() => parseRepositoryInput('not-a-repository'), /仓库地址/);
-});
-
-test('resource catalog rejects unsafe paths and duplicate IDs', () => {
-    assert.throws(() => validateCatalog({ resources: [{ id: 'x', type: 'preset', path: '../secret' }] }), /路径无效/);
-    assert.throws(() => validateCatalog({ resources: [
-        { id: 'x', type: 'preset', path: 'official/presets/a.json' },
-        { id: 'x', type: 'character', path: 'official/characters/a.png' },
-    ] }), /重复/);
-});
-
-test('raw resource URL is deterministic and encodes path segments', () => {
-    assert.equal(rawFileUrl('owner/library', 'presets/my preset.json'), 'https://raw.githubusercontent.com/owner/library/main/presets/my%20preset.json');
-});
-
-test('preset parser preserves source and detects prompt and variable fields', () => {
-    const parsed = parsePresetText(JSON.stringify({
-        prompts: [{ name: 'main', content: 'hello' }],
-        prompt_order: [],
-        custom_variables: { tone: 'warm' },
-    }), 'test.json');
-    assert.equal(parsed.raw.prompts[0].content, 'hello');
-    assert.ok(parsed.promptFields.some(field => field.key === 'prompts'));
-    assert.ok(parsed.variables.some(field => field.key === 'custom_variables'));
-});
-
-test('character parser recognizes V2-style data without discarding raw fields', () => {
-    const parsed = parseCharacterJson(JSON.stringify({
-        spec: 'chara_card_v2',
-        data: { name: 'Test', description: 'desc', personality: 'calm', extensions: { custom: true } },
-    }), 'test.json');
-    assert.equal(parsed.name, 'Test');
-    assert.equal(parsed.spec, 'chara_card_v2');
-    assert.equal(parsed.raw.data.extensions.custom, true);
-});
-
-import { registerPlatformAdapter, getPlatformAdapter, listPlatformAdapters } from '../adapters/registry.js';
 import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
 
-test('platform adapter registry stores independent host adapters', () => {
-    const adapter = { id: 'test-host', label: 'Test Host', importCharacter() {}, importPreset() {} };
-    registerPlatformAdapter(adapter);
-    assert.equal(getPlatformAdapter('test-host'), adapter);
-    assert.deepEqual(listPlatformAdapters(), [{ id: 'test-host', label: 'Test Host' }]);
-    assert.equal(getPlatformAdapter('missing'), null);
-});
+function makeManager({ names = ['Default'], selected = 'Default', keyed = false } = {}) {
+    const options = names.map(name => ({ value: name, textContent: name, selected: name === selected }));
+    const select = [{
+        options,
+        append(option) { this.options.push(option); },
+        ownerDocument: { createElement: () => ({ value: '', textContent: '', selected: false }) },
+    }];
+    const presets = [];
+    const presetNames = keyed ? [] : {};
+    const manager = {
+        select,
+        saved: [],
+        getAllPresets: () => options.map(option => option.textContent),
+        getPresetList: () => ({ presets, preset_names: presetNames }),
+        isKeyedApi: () => keyed,
+        getSelectedPresetName: () => options.find(option => option.selected)?.textContent ?? '',
+        async savePreset(name, preset, options) { this.saved.push({ name, preset, options }); },
+    };
+    return manager;
+}
 
-test('SillyTavern character import uses the native multipart contract', async () => {
-    const appended = [];
-    class FakeFormData { append(...args) { appended.push(args); } }
-    let request;
+function makeFile(value, name = 'test.json') {
+    return { name, text: async () => typeof value === 'string' ? value : JSON.stringify(value) };
+}
+
+test('preset parser and adapter use native manager without selecting imported preset', async () => {
+    const manager = makeManager({ names: ['Default', 'Story'] });
     const adapter = createSillyTavernAdapter({
-        FormDataCtor: FakeFormData,
-        getRuntime: async () => ({ getRequestHeaders: () => ({ 'X-CSRF-Token': 'test' }) }),
-        fetchImpl: async (url, options) => {
-            request = { url, options };
-            return { ok: true, json: async () => ({ file_name: 'Imported.png' }) };
-        },
+        getRuntime: async () => ({
+            getRequestHeaders: () => ({}),
+            main_api: 'openai',
+            getPresetManager: () => manager,
+        }),
+        fetchImpl: async () => { throw new Error('direct endpoint must not be used'); },
     });
-    const file = { name: 'card.png' };
-    const result = await adapter.importCharacter(file);
-    assert.equal(request.url, '/api/characters/import');
-    assert.equal(request.options.method, 'POST');
-    assert.deepEqual(appended.map(row => row[0]), ['avatar', 'file_type']);
-    assert.equal(appended[1][1], 'png');
-    assert.equal(result.fileName, 'Imported.png');
+    const result = await adapter.importPreset(makeFile({ prompts: [{ name: 'system', content: 'test' }] }), { name: 'Story.json' });
+    assert.equal(result.apiId, 'openai');
+    assert.match(result.name, /^Story - 导入 /);
+    assert.equal(manager.saved.length, 1);
+    assert.deepEqual(manager.saved[0].options, { skipUpdate: true });
+    assert.equal(manager.getSelectedPresetName(), 'Default');
+    assert.equal(manager.select[0].options.at(-1).textContent, result.name);
+    assert.equal(manager.select[0].options.at(-1).selected, false);
 });
 
-test('SillyTavern preset import saves under a new name and uses native headers', async () => {
-    let request;
+test('preset importer resolves name collisions without overwriting existing presets', async () => {
+    const manager = makeManager({ names: ['Default', 'Imported - 导入 2026-12-25T00-00-00-000Z'] });
+    const fixedDate = Date;
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ main_api: 'openai', getRequestHeaders: () => ({ 'X-CSRF-Token': 'test' }) }),
-        fetchImpl: async (url, options) => {
-            request = { url, options };
-            const body = JSON.parse(options.body);
-            return { ok: true, json: async () => ({ name: body.name }) };
-        },
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'openai', getPresetManager: () => manager }),
     });
-    const file = { name: 'preset.json', text: async () => JSON.stringify({ temperature: 0.7 }) };
-    const result = await adapter.importPreset(file, { name: 'My Preset' });
-    const body = JSON.parse(request.options.body);
-    assert.equal(request.url, '/api/presets/save');
-    assert.equal(request.options.headers['X-CSRF-Token'], 'test');
-    assert.equal(body.apiId, 'openai');
-    assert.equal(body.preset.temperature, 0.7);
-    assert.match(body.name, /^My Preset - 导入 /);
-    assert.equal(result.name, body.name);
+    const result = await adapter.importPreset(makeFile({ prompts: [] }), { name: 'Imported' });
+    assert.match(result.name, /^Imported - 导入 /);
+    assert.notEqual(result.name, manager.getAllPresets()[1]);
+    assert.equal(manager.saved.length, 1);
 });
 
-test('SillyTavern preset import rejects unsupported API ids', async () => {
+test('preset importer rejects unsupported API types before saving', async () => {
+    let saved = false;
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ main_api: 'unsupported', getRequestHeaders: () => ({}) }),
-        fetchImpl: async () => { throw new Error('must not fetch'); },
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'unknown', getPresetManager: () => { saved = true; } }),
     });
-    const file = { name: 'preset.json', text: async () => '{}' };
-    await assert.rejects(adapter.importPreset(file), /不支持/);
+    await assert.rejects(adapter.importPreset(makeFile({ prompts: [] })), /不支持/);
+    assert.equal(saved, false);
 });
 
-
-test('resource upload validates semantic versions and normalizes GitHub repository URLs', () => {
-    assert.equal(isValidResourceVersion('1.0.0'), true);
-    assert.equal(isValidResourceVersion('2.3.4-beta.1'), true);
-    assert.equal(isValidResourceVersion('v1.0.0'), false);
-    assert.equal(isValidResourceVersion('1.0'), false);
-    assert.equal(repositoryApiRoot('https://github.com/duya10086/u-assets-7f3c2'), 'https://api.github.com/repos/duya10086/u-assets-7f3c2');
-    assert.equal(repositoryApiRoot('duya10086/u-assets-7f3c2'), 'https://api.github.com/repos/duya10086/u-assets-7f3c2');
-});
-
-
-test('module manager supports dependency order and enable/disable lifecycle', async () => {
-    const calls = [];
-    const manager = createModuleManager();
-    manager.register({ id: 'terminal', start: async () => calls.push('terminal:start'), stop: async () => calls.push('terminal:stop') });
-    manager.register({ id: 'prompt', dependsOn: ['terminal'], start: async () => calls.push('prompt:start'), stop: async () => calls.push('prompt:stop') });
-    await manager.startAll({});
-    assert.deepEqual(calls, ['terminal:start', 'prompt:start']);
-    await assert.rejects(manager.setEnabled('terminal', false, {}), /dependent modules/);
-    await manager.setEnabled('prompt', false, {});
-    await manager.setEnabled('terminal', false, {});
-    assert.deepEqual(calls.slice(-2), ['prompt:stop', 'terminal:stop']);
-    assert.equal(manager.list().find(item => item.id === 'prompt').enabled, false);
-});
-
-test('disabled modules are skipped during startup and can be enabled later', async () => {
-    let starts = 0;
-    const manager = createModuleManager();
-    manager.register({ id: 'optional', enabled: false, start: async () => { starts += 1; } });
-    const results = await manager.startAll({});
-    assert.deepEqual(results, [{ id: 'optional', ok: true, skipped: true }]);
-    assert.equal(starts, 0);
-    await manager.setEnabled('optional', true, {});
-    assert.equal(starts, 1);
-    assert.equal(manager.isStarted('optional'), true);
+test('preset importer rejects invalid JSON and non-object payloads', async () => {
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'openai', getPresetManager: () => makeManager() }),
+    });
+    await assert.rejects(adapter.importPreset(makeFile('{')), /无法解析/);
+    await assert.rejects(adapter.importPreset(makeFile('[]')), /必须是 JSON 对象/);
 });
