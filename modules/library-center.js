@@ -3,6 +3,8 @@ import { registerPersonalResource } from '../resources/personal-upload.js';
 import { registerPlatformAdapter, getPlatformAdapter } from '../adapters/registry.js';
 import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
 import { githubService } from '../core/github-service.js';
+import { parsePresetText } from './presets/parser.js';
+import { parseCharacterJson, parseCharacterPng } from './characters/parser.js';
 
 
 const DEFAULT_REPOSITORY = 'https://github.com/duya10086/u-assets-7f3c2';
@@ -274,6 +276,11 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         if (type === 'character' && !['json', 'png'].includes(extension)) throw new Error('角色卡请上传 JSON 或 PNG 文件。');
         if (type === 'worldbook' && extension !== 'json') throw new Error('世界书请上传 JSON 文件。');
         if (type === 'script' && !['js', 'mjs', 'css', 'json'].includes(extension)) throw new Error('插件脚本请上传 JS、MJS、CSS 或 JSON 文件。');
+        if (type === 'preset') parsePresetText(await file.text(), file.name);
+        if (type === 'character') {
+            if (extension === 'json') parseCharacterJson(await file.text(), file.name);
+            else await parseCharacterPng(file);
+        }
         if (type === 'worldbook') {
             let parsed;
             try { parsed = JSON.parse(await file.text()); }
