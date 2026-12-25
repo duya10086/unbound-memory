@@ -46,6 +46,11 @@ test('preset parser preserves source and detects prompt and variable fields', ()
     assert.ok(parsed.variables.some(field => field.key === 'custom_variables'));
 });
 
+test('preset parser strips the JSON extension from the fallback display name', () => {
+    const parsed = parsePresetText(JSON.stringify({ temperature: 0.7 }), 'my-preset.json');
+    assert.equal(parsed.name, 'my-preset');
+});
+
 test('character parser recognizes V2-style data without discarding raw fields', () => {
     const parsed = parseCharacterJson(JSON.stringify({
         spec: 'chara_card_v2',
@@ -73,6 +78,7 @@ test('SillyTavern character import uses the native multipart contract', async ()
     let request;
     const adapter = createSillyTavernAdapter({
         FormDataCtor: FakeFormData,
+        getRuntime: async () => ({ getRequestHeaders: options => options?.omitContentType ? { 'X-CSRF-Token': 'test' } : { 'X-CSRF-Token': 'test' } }),
         fetchImpl: async (url, options) => {
             request = { url, options };
             return { ok: true, json: async () => ({ file_name: 'Imported.png' }) };
@@ -82,41 +88,98 @@ test('SillyTavern character import uses the native multipart contract', async ()
     const result = await adapter.importCharacter(file);
     assert.equal(request.url, '/api/characters/import');
     assert.equal(request.options.method, 'POST');
+    assert.equal(request.options.headers['X-CSRF-Token'], 'test');
+    assert.equal(request.options.cache, 'no-cache');
     assert.deepEqual(appended.map(row => row[0]), ['avatar', 'file_type']);
     assert.equal(appended[1][1], 'png');
     assert.equal(result.fileName, 'Imported.png');
 });
 
-test('SillyTavern preset import saves under a new name and uses native headers', async () => {
-    let request;
+function makePresetManager({ names = ['Default'], selected = 'Default', keyed = false } = {}) {
+    const options = names.map(name => ({ value: name, textContent: name, selected: name === selected }));
+    const select = [{
+        options,
+        append(option) { this.options.push(option); },
+        ownerDocument: { createElement: () => ({ value: '', textContent: '', selected: false }) },
+    }];
+    const presets = [];
+    const presetNames = keyed ? [] : {};
+    return {
+        select,
+        saved: [],
+        getAllPresets: () => options.map(option => option.textContent),
+        getPresetList: () => ({ presets, preset_names: presetNames }),
+        isKeyedApi: () => keyed,
+        getSelectedPresetName: () => options.find(option => option.selected)?.textContent ?? '',
+        async savePreset(name, preset, options) { this.saved.push({ name, preset, options }); },
+    };
+}
+
+function makePresetFile(value, name = 'test.json') {
+    return { name, text: async () => typeof value === 'string' ? value : JSON.stringify(value) };
+}
+
+test('preset importer uses native manager without selecting imported preset', async () => {
+    const manager = makePresetManager({ names: ['Default', 'Story'] });
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ main_api: 'openai', getRequestHeaders: () => ({ 'X-CSRF-Token': 'test' }) }),
-        fetchImpl: async (url, options) => {
-            request = { url, options };
-            const body = JSON.parse(options.body);
-            return { ok: true, json: async () => ({ name: body.name }) };
-        },
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'openai' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
+        fetchImpl: async () => { throw new Error('direct endpoint must not be used'); },
     });
-    const file = { name: 'preset.json', text: async () => JSON.stringify({ temperature: 0.7 }) };
-    const result = await adapter.importPreset(file, { name: 'My Preset' });
-    const body = JSON.parse(request.options.body);
-    assert.equal(request.url, '/api/presets/save');
-    assert.equal(request.options.headers['X-CSRF-Token'], 'test');
-    assert.equal(body.apiId, 'openai');
-    assert.equal(body.preset.temperature, 0.7);
-    assert.match(body.name, /^My Preset - 导入 /);
-    assert.equal(result.name, body.name);
+    const result = await adapter.importPreset(makePresetFile({ prompts: [{ name: 'system', content: 'test' }] }), { name: 'Story.json' });
+    assert.equal(result.apiId, 'openai');
+    assert.match(result.name, /^Story - 导入 /);
+    assert.equal(manager.saved.length, 1);
+    assert.deepEqual(manager.saved[0].options, { skipUpdate: true });
+    assert.equal(manager.getSelectedPresetName(), 'Default');
+    assert.equal(manager.select[0].options.at(-1).textContent, result.name);
+    assert.equal(manager.select[0].options.at(-1).selected, false);
 });
 
-test('SillyTavern preset import rejects unsupported API ids', async () => {
+test('preset importer resolves name collisions without overwriting existing presets', async () => {
+    const manager = makePresetManager({ names: ['Default', 'Imported - 导入 2026-12-25T00-00-00-000Z'] });
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ main_api: 'unsupported', getRequestHeaders: () => ({}) }),
-        fetchImpl: async () => { throw new Error('must not fetch'); },
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'openai' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
     });
-    const file = { name: 'preset.json', text: async () => '{}' };
-    await assert.rejects(adapter.importPreset(file), /不支持/);
+    const result = await adapter.importPreset(makePresetFile({ prompts: [] }), { name: 'Imported' });
+    assert.match(result.name, /^Imported - 导入 /);
+    assert.notEqual(result.name, manager.getAllPresets()[1]);
+    assert.equal(manager.saved.length, 1);
 });
 
+test('NovelAI imported preset uses the same converted shape in the in-memory list', async () => {
+    const manager = makePresetManager({ names: ['Default'] });
+    const source = { presetVersion: 3, parameters: { temperature: 0.7 } };
+    const converted = { temperature: 0.7, max_context: 8000 };
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'novel' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
+        getNovelSettingsModule: async () => ({ convertNovelPreset: value => value.presetVersion === 3 ? converted : value }),
+    });
+    await adapter.importPreset(makePresetFile(source), { name: 'Novel' });
+    assert.deepEqual(manager.saved[0].preset, source);
+    assert.deepEqual(manager.getPresetList().presets[0], converted);
+});
+
+test('preset importer rejects unsupported API types before saving', async () => {
+    let called = false;
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'unknown' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => { called = true; return null; } }),
+    });
+    await assert.rejects(adapter.importPreset(makePresetFile({ prompts: [] })), /不支持/);
+    assert.equal(called, false);
+});
+
+test('preset importer rejects invalid JSON and non-object payloads', async () => {
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'openai' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => makePresetManager() }),
+    });
+    await assert.rejects(adapter.importPreset(makePresetFile('{')), /无法解析/);
+    await assert.rejects(adapter.importPreset(makePresetFile('[]')), /必须是 JSON 对象/);
+});
 
 test('resource upload validates semantic versions and normalizes GitHub repository URLs', () => {
     assert.equal(isValidResourceVersion('1.0.0'), true);
@@ -152,4 +215,132 @@ test('disabled modules are skipped during startup and can be enabled later', asy
     await manager.setEnabled('optional', true, {});
     assert.equal(starts, 1);
     assert.equal(manager.isStarted('optional'), true);
+});
+
+
+import { readBoundedResourceBlob } from '../resources/download-limits.js';
+
+test('resource downloads reject oversized content-length before reading the body', async () => {
+    let read = false;
+    const response = {
+        headers: { get: name => name === 'content-length' ? String(21 * 1024 * 1024) : null },
+        blob: async () => { read = true; return new Blob(['x']); },
+    };
+    await assert.rejects(readBoundedResourceBlob(response), /20 MB 下载上限/);
+    assert.equal(read, false);
+});
+
+test('resource downloads also enforce the size limit when content-length is absent or inaccurate', async () => {
+    const tooLarge = new Blob([new Uint8Array(20 * 1024 * 1024 + 1)]);
+    await assert.rejects(readBoundedResourceBlob({
+        headers: { get: () => null },
+        blob: async () => tooLarge,
+    }), /20 MB 下载上限/);
+    await assert.rejects(readBoundedResourceBlob({
+        headers: { get: () => '1' },
+        blob: async () => tooLarge,
+    }), /20 MB 下载上限/);
+    const accepted = await readBoundedResourceBlob({
+        headers: { get: () => null },
+        blob: async () => new Blob(['small']),
+    });
+    assert.equal(await accepted.text(), 'small');
+});
+
+
+test('failed direct module startup rolls back dependencies started by that attempt', async () => {
+    const calls = [];
+    const manager = createModuleManager();
+    manager.register({
+        id: 'storage',
+        start: async () => calls.push('storage:start'),
+        stop: async () => calls.push('storage:stop'),
+    });
+    manager.register({
+        id: 'workspace',
+        enabled: false,
+        dependsOn: ['storage'],
+        start: async () => { calls.push('workspace:start'); throw new Error('workspace failed'); },
+    });
+    await assert.rejects(manager.setEnabled('workspace', true, {}), /workspace failed/);
+    assert.deepEqual(calls, ['storage:start', 'workspace:start', 'storage:stop']);
+    assert.equal(manager.isStarted('storage'), false);
+    assert.equal(manager.isEnabled('workspace'), false);
+});
+
+test('failed module startup does not stop dependencies that were already running', async () => {
+    const calls = [];
+    const manager = createModuleManager();
+    manager.register({
+        id: 'storage',
+        start: async () => calls.push('storage:start'),
+        stop: async () => calls.push('storage:stop'),
+    });
+    manager.register({
+        id: 'workspace',
+        enabled: false,
+        dependsOn: ['storage'],
+        start: async () => { throw new Error('workspace failed'); },
+    });
+    await manager.start('storage', {});
+    await assert.rejects(manager.setEnabled('workspace', true, {}), /workspace failed/);
+    assert.deepEqual(calls, ['storage:start']);
+    assert.equal(manager.isStarted('storage'), true);
+});
+
+
+test('streaming resource downloads stop reading as soon as the byte limit is exceeded', async () => {
+    let cancelled = false;
+    let reads = 0;
+    const response = {
+        headers: { get: () => null },
+        body: {
+            getReader: () => ({
+                async read() {
+                    reads += 1;
+                    return { done: false, value: new Uint8Array(12 * 1024 * 1024) };
+                },
+                async cancel() { cancelled = true; },
+                releaseLock() {},
+            }),
+        },
+        blob: async () => { throw new Error('stream path should be used'); },
+    };
+    await assert.rejects(readBoundedResourceBlob(response), /20 MB 下载上限/);
+    assert.equal(cancelled, true);
+    assert.equal(reads, 2);
+});
+
+
+test('resource catalogs enforce item and metadata size limits', () => {
+    assert.throws(() => validateCatalog({
+        resources: Array.from({ length: 10_001 }, (_, index) => ({
+            id: 'item-' + index, type: 'preset', path: 'presets/' + index + '.json',
+        })),
+    }), /10,000 项上限/);
+    assert.throws(() => validateCatalog({
+        resources: [{ id: 'oversized', type: 'preset', path: 'presets/a.json', preview: 'x'.repeat(4001) }],
+    }), /元数据长度无效/);
+});
+
+
+test('NovelAI preset converter failure happens before any host preset is saved', async () => {
+    const manager = makePresetManager({ names: ['Default'] });
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'novel' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
+        getNovelSettingsModule: async () => { throw new Error('converter unavailable'); },
+    });
+    await assert.rejects(adapter.importPreset(makePresetFile({ presetVersion: 3 }), { name: 'Novel' }), /converter unavailable/);
+    assert.equal(manager.saved.length, 0);
+});
+
+
+test('resource upload version validation follows the same SemVer rules as catalog/update checks', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const ui = fs.readFileSync(path.join(root, 'modules/library-center.js'), 'utf8');
+    assert.match(ui, /return compareVersions\(value, value\) === 0/);
 });

@@ -19,7 +19,13 @@ export function createGitHubService({ fetchImpl = globalThis.fetch } = {}) {
             ...(parsed.hostname === 'api.github.com' ? { 'X-GitHub-Api-Version': GITHUB_API_VERSION } : {}),
             ...suppliedHeaders,
         };
-        if (accessToken && parsed.hostname === 'api.github.com') headers.Authorization = 'Bearer ' + String(accessToken);
+        if (parsed.hostname === 'api.github.com') {
+            if (accessToken) headers.Authorization = 'Bearer ' + String(accessToken);
+        } else {
+            // Never forward caller-supplied credentials to raw content hosts.
+            delete headers.Authorization;
+            delete headers.authorization;
+        }
         let body = requestOptions.body;
         const isBinaryBody = (typeof Blob !== 'undefined' && body instanceof Blob) || (typeof FormData !== 'undefined' && body instanceof FormData);
         if (body != null && typeof body !== 'string' && !isBinaryBody) {
@@ -54,7 +60,7 @@ export function createGitHubService({ fetchImpl = globalThis.fetch } = {}) {
         const value = String(repository ?? '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/$/, '');
         const match = value.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
         if (!match) throw new Error('GitHub 仓库地址无效。');
-        return 'https://github.com/' + match[1] + '/' + match[2] + '/archive/refs/heads/' + encodeURIComponent(String(branch)) + '.zip';
+        return 'https://api.github.com/repos/' + encodeURIComponent(match[1]) + '/' + encodeURIComponent(match[2]) + '/zipball/' + encodeURIComponent(String(branch));
     }
 
     return Object.freeze({ fetch, json, archiveUrl });

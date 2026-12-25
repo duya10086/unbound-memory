@@ -31,7 +31,7 @@ export function parsePresetText(text, filename = 'preset.json') {
     ].filter(Boolean);
     return {
         filename: String(filename),
-        name: String(raw.name ?? raw.preset_name ?? filename.replace(/\\.json$/i, '')),
+        name: String(raw.name ?? raw.preset_name ?? filename.replace(/\.json$/i, '')),
         formatHints,
         promptFields,
         variables,

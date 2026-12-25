@@ -11,6 +11,7 @@ import {
     getLiveState,
 } from '../memory-core.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from '../snapshot-chain.js';
+import { isRecordSourceCurrent, filterRecordsAfterDirtyIndex } from '../source-lifecycle.js';
 
 function add(db, chatId, data, context = {}) {
     const result = applyOperations(db, chatId, [{ op: 'add_record', data }], context);
@@ -118,6 +119,70 @@ test('retraction hides the target record in the active branch', () => {
     const result = applyOperations(db, 'chat-a', [{ op: 'retract_record', recordId: record.recordId }]);
     assert.equal(result[0].ok, true);
     assert.ok(!retrieve(db, 'chat-a', '', { audience: 'author' }).some(item => item.recordId === record.recordId));
+});
+
+test('a retraction from an obsolete swipe cannot hide current records or live state', () => {
+    const db = createDatabase('chat-a');
+    const state = add(db, 'chat-a', {
+        recordType: 'state',
+        logicalId: 'door-state',
+        proposition: '门仍然开着',
+        truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    });
+    const result = applyOperations(db, 'chat-a', [{
+        op: 'retract_record',
+        recordId: state.recordId,
+    }], {
+        source: { chatId: 'chat-a', messageIndex: 5, swipeId: 0, contentHash: 'old-swipe-hash' },
+    });
+    assert.equal(result[0].ok, true);
+    // Simulate an older tombstone that predates sourceRefs on retract operations.
+    const tombstone = Object.values(db.records).find(record => record.retracted && record.retracts === state.recordId);
+    tombstone.sourceRefs = [];
+
+    const chat = [...Array.from({ length: 5 }, () => ({ mes: 'prior' })), { mes: 'selected', swipe_id: 1 }];
+    const isCurrent = record => isRecordSourceCurrent(record, chat, 'chat-a', db);
+    const retrieved = retrieve(db, 'chat-a', '', { audience: 'author', isSourceValid: isCurrent });
+    assert.ok(retrieved.some(record => record.recordId === state.recordId));
+    const liveState = getLiveState(db, 'chat-a', db.activeBranchId, { isSourceValid: isCurrent });
+    assert.ok(liveState.some(record => record.recordId === state.recordId));
+
+    const oldSwipeView = retrieve(db, 'chat-a', '', {
+        audience: 'author',
+        isSourceValid: record => isRecordSourceCurrent(record, [...Array.from({ length: 5 }, () => ({ mes: 'prior' })), { mes: 'old', swipe_id: 0 }], 'chat-a', db),
+    });
+    assert.ok(!oldSwipeView.some(record => record.recordId === state.recordId));
+});
+
+
+test('a dirty retraction source cannot hide a still-valid earlier state record', () => {
+    const db = createDatabase('chat-a');
+    const state = add(db, 'chat-a', {
+        recordType: 'state',
+        logicalId: 'door-state',
+        proposition: '门仍然开着',
+        truthStatus: 'confirmed',
+        visibility: 'reader_known',
+    }, {
+        source: { chatId: 'chat-a', messageIndex: 1, swipeId: 0, contentHash: 'state-hash' },
+    });
+    const result = applyOperations(db, 'chat-a', [{
+        op: 'retract_record',
+        recordId: state.recordId,
+    }], {
+        source: { chatId: 'chat-a', messageIndex: 3, swipeId: 0, contentHash: 'retract-hash' },
+    });
+    assert.equal(result[0].ok, true);
+    const chat = Array.from({ length: 4 }, (_, index) => ({ mes: 'message ' + index, swipe_id: 0 }));
+    const isValid = record =>
+        isRecordSourceCurrent(record, chat, 'chat-a', db)
+        && filterRecordsAfterDirtyIndex([record], 3).length > 0;
+
+    const retrieved = retrieve(db, 'chat-a', '', { audience: 'author', isSourceValid: isValid });
+    assert.ok(retrieved.some(record => record.recordId === state.recordId));
+    const live = getLiveState(db, 'chat-a', db.activeBranchId, { isSourceValid: isValid });
+    assert.ok(live.some(record => record.recordId === state.recordId));
 });
 
 test('rollback creates a new branch without deleting the previous timeline', () => {
@@ -413,4 +478,118 @@ test('relationship history prefers the character pair present in the active scen
     });
     assert.ok(results.some(record => record.recordId === relevant.recordId));
     assert.ok(!results.some(record => record.recordId === unrelated.recordId));
+});
+
+
+import { validateDatabaseForImport } from '../memory-core.js';
+
+test('import validator accepts a complete database and normalizes legacy optional arrays', () => {
+    const db = createDatabase('source-chat');
+    const checked = validateDatabaseForImport({ ...db, pending: undefined, snapshots: undefined, sourceRevisions: undefined });
+    assert.equal(checked.chatId, 'source-chat');
+    assert.deepEqual(checked.pending, []);
+    assert.deepEqual(checked.snapshots, []);
+    assert.deepEqual(checked.sourceRevisions, []);
+});
+
+test('import validator rejects missing branches, invalid branch cycles and inconsistent records', () => {
+    const db = createDatabase('source-chat');
+    assert.throws(() => validateDatabaseForImport({ ...db, branches: {} }), /分支数量/);
+    const cyclic = structuredClone(db);
+    cyclic.branches.main.parentId = 'main';
+    assert.throws(() => validateDatabaseForImport(cyclic), /循环/);
+    const invalid = structuredClone(db);
+    invalid.records.bad = { recordId: 'bad', recordType: 'unknown', proposition: 'x', branchId: 'main' };
+    assert.throws(() => validateDatabaseForImport(invalid), /无效记录/);
+});
+
+test('import validator rejects future sequence references and oversized collections', () => {
+    const db = createDatabase('source-chat');
+    db.sequence = 1;
+    db.ledger.push({ seq: 2, role: 'assistant', branchId: 'main' });
+    assert.throws(() => validateDatabaseForImport(db), /场记/);
+    assert.throws(() => validateDatabaseForImport(createDatabase('source-chat'), { maxBranches: 0 }), /分支数量/);
+});
+
+
+import { replaceDatabaseWithImport } from '../memory-core.js';
+
+test('import replacement supports same-chat backups and preserves current database identity', async () => {
+    const current = createDatabase('same-chat');
+    add(current, 'same-chat', {
+        recordType: 'event', proposition: 'old', truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    const backup = createDatabase('same-chat');
+    add(backup, 'same-chat', {
+        recordType: 'event', proposition: 'restored', truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    const reference = current;
+    const result = await replaceDatabaseWithImport(current, backup, 'same-chat', async () => {});
+    assert.equal(current, reference);
+    assert.equal(result.inherited, false);
+    assert.ok(Object.values(current.records).some(record => record.proposition === 'restored'));
+    assert.ok(!Object.values(current.records).some(record => record.proposition === 'old'));
+});
+
+test('import replacement forks a different source session and rolls back on persistence failure', async () => {
+    const current = createDatabase('target-chat');
+    add(current, 'target-chat', {
+        recordType: 'event', proposition: 'preserve me', truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    const backup = createDatabase('source-chat');
+    add(backup, 'source-chat', {
+        recordType: 'event', proposition: 'import me', truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    const before = structuredClone(current);
+    await assert.rejects(
+        replaceDatabaseWithImport(current, backup, 'target-chat', async () => { throw new Error('quota exceeded'); }),
+        /quota exceeded/
+    );
+    assert.deepEqual(current, before);
+    const result = await replaceDatabaseWithImport(current, backup, 'target-chat', async () => {});
+    assert.equal(result.inherited, true);
+    assert.equal(current.chatId, 'target-chat');
+    assert.equal(current.parentSession.chatId, 'source-chat');
+    assert.ok(Object.values(current.records).some(record => record.proposition === 'import me'));
+});
+
+test('import validator accepts a populated journal and rejects invalid operation entries', () => {
+    const db = createDatabase('source-chat');
+    appendTurn(db, 'source-chat', { role: 'user', content: 'hello' });
+    add(db, 'source-chat', {
+        recordType: 'event', proposition: 'a valid event', truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    assert.doesNotThrow(() => validateDatabaseForImport(db));
+    const invalid = structuredClone(db);
+    invalid.journal[0].seq = invalid.sequence + 1;
+    assert.throws(() => validateDatabaseForImport(invalid), /操作日志/);
+});
+
+
+test('import replacement rebuilds derived state indexes instead of trusting backup projections', async () => {
+    const current = createDatabase('same-chat');
+    const backup = createDatabase('same-chat');
+    add(backup, 'same-chat', {
+        recordType: 'state', logicalId: 'door', proposition: '门已关闭',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    backup.stateIndex = { forged: { proposition: 'stale projection' } };
+    await replaceDatabaseWithImport(current, backup, 'same-chat', async () => {});
+    assert.equal(current.stateIndex.door.proposition, '门已关闭');
+    assert.equal(current.stateIndex.forged, undefined);
+});
+
+test('import validator rejects invalid journal branches and character knowledge without an owner', () => {
+    const db = createDatabase('source-chat');
+    add(db, 'source-chat', {
+        recordType: 'knowledge', proposition: '某人知道秘密',
+        truthStatus: 'confirmed', visibility: 'character_scoped', subjectId: '林',
+    });
+    const badJournal = structuredClone(db);
+    badJournal.journal[0].branchId = 'missing';
+    assert.throws(() => validateDatabaseForImport(badJournal), /操作日志/);
+    const badKnowledge = structuredClone(db);
+    const record = Object.values(badKnowledge.records)[0];
+    delete record.subjectId;
+    assert.throws(() => validateDatabaseForImport(badKnowledge), /认知主体/);
 });

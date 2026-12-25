@@ -86,3 +86,31 @@ test('script resources are downloadable data and must live under scripts/', asyn
   assert.equal(await response.text(), 'export const value = 1;');
   assert.match(request.url, /contents\/scripts\/helper.js/);
 });
+
+
+test('catalog rejects malformed metadata and unsafe path segments', () => {
+  const valid = { id: 'safe-1', type: 'preset', path: 'presets/safe.json' };
+  assert.throws(() => validateCatalog({ schemaVersion: 0, resources: [valid] }), /schemaVersion/);
+  assert.throws(() => validateCatalog({ resources: [{ ...valid, path: 'presets//safe.json' }] }), /文件路径无效/);
+  assert.throws(() => validateCatalog({ resources: [{ ...valid, path: 'presets\\\\safe.json' }] }), /文件路径无效/);
+  assert.throws(() => validateCatalog({ resources: [{ ...valid, sha256: 'not-a-hash' }] }), /SHA-256/);
+  assert.throws(() => validateCatalog({ resources: [{ ...valid, name: '   ' }] }), /名称、描述或元数据长度无效/);
+  assert.throws(() => validateCatalog({ resources: [{ ...valid, tags: Array(41).fill('tag') }] }), /标签数量/);
+});
+
+test('catalog preserves valid optional integrity metadata', () => {
+  const hash = 'a'.repeat(64);
+  const result = validateCatalog({ schemaVersion: 1, resources: [{
+    id: 'checked-1', type: 'worldbook', path: 'worldbooks/lore.json',
+    name: 'Lore', sha256: hash, tags: ['setting', 'canon'],
+  }] });
+  assert.equal(result.resources[0].sha256, hash);
+  assert.deepEqual(result.resources[0].tags, ['setting', 'canon']);
+});
+
+
+test('resource catalogs reject non-SemVer version strings before update tracking', () => {
+    assert.throws(() => validateCatalog({
+        resources: [{ id: 'bad-version', type: 'preset', path: 'presets/a.json', version: 'latest' }],
+    }), /元数据长度无效/);
+});

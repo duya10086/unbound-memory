@@ -119,3 +119,69 @@ test('existing prompt module ids remain stable for saved user settings', () => {
         assert.equal(item.priority, saved[item.id].priority);
     }
 });
+
+
+test('dynamic modules cannot shadow static IDs or duplicate another dynamic module', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'foundation', priority: 1, enabled: true, scopes: ['story'], content: 'trusted static content' }
+    ] });
+    const prompt = manager.compose({ extraModules: [
+        { id: 'foundation', priority: 100, content: 'shadow content' },
+        { id: 'memory-context', priority: 90, content: 'first memory' },
+        { id: 'memory-context', priority: 80, content: 'duplicate memory' }
+    ] });
+    assert.ok(prompt.includes('trusted static content'));
+    assert.ok(!prompt.includes('shadow content'));
+    assert.ok(prompt.includes('first memory'));
+    assert.ok(!prompt.includes('duplicate memory'));
+    assert.equal((prompt.match(/UNBOUND PROMPT MODULE: memory-context/g) ?? []).length, 1);
+});
+
+test('prompt budget includes headers and separators exactly', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'a', priority: 2, content: 'A', enabled: true, scopes: ['story'] },
+        { id: 'b', priority: 1, content: 'B', enabled: true, scopes: ['story'] }
+    ] });
+    const full = manager.compose({ budgetChars: 1000 });
+    assert.equal(manager.compose({ budgetChars: full.length }), full);
+    const shorter = manager.compose({ budgetChars: full.length - 1 });
+    assert.ok(shorter.length <= full.length - 1);
+    assert.notEqual(shorter, full);
+    assert.ok(full.length <= 1000);
+});
+
+test('a module skipped for budget does not block a smaller conflicting fallback', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'large', priority: 10, content: 'x'.repeat(200), enabled: true, scopes: ['story'], conflicts: ['fallback'] },
+        { id: 'fallback', priority: 1, content: 'small fallback', enabled: true, scopes: ['story'] }
+    ] });
+    const prompt = manager.compose({ budgetChars: 120 });
+    assert.ok(!prompt.includes('[UNBOUND PROMPT MODULE: large]'));
+    assert.ok(prompt.includes('[UNBOUND PROMPT MODULE: fallback]'));
+});
+
+
+test('text completion injection is supported and idempotent', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'story-rule', name: '叙事规则', priority: 10, enabled: true, scopes: ['story'], content: '保持人物认知边界。' }
+    ] });
+    const first = manager.injectText('故事正文提示词');
+    assert.equal(first.injected, true);
+    assert.ok(first.prompt.startsWith('[UNBOUND PROMPT ORCHESTRATOR v1]'));
+    assert.ok(first.prompt.includes('故事正文提示词'));
+    const second = manager.injectText(first.prompt);
+    assert.equal(second.injected, false);
+    assert.equal(second.prompt, first.prompt);
+});
+
+test('text completion injection supports dynamic memory context in the same budget', () => {
+    const manager = createPromptOrchestrator({ modules: [
+        { id: 'story-rule', priority: 10, enabled: true, scopes: ['story'], content: '叙事规则' }
+    ] });
+    const result = manager.injectText('原始提示词', {
+        budgetChars: 2000,
+        extraModules: [{ id: 'memory-context', priority: 120, scopes: ['story'], content: '当前状态：人物正在寻找同伴。' }]
+    });
+    assert.equal(result.injected, true);
+    assert.ok(result.prompt.indexOf('[UNBOUND PROMPT MODULE: memory-context]') < result.prompt.indexOf('[UNBOUND PROMPT MODULE: story-rule]'));
+});
