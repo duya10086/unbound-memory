@@ -1,5 +1,7 @@
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+import { normalizeInstalledResources } from './installed-resources.js';
+
 function normalizeBooleanMap(value) {
     if (!isRecord(value)) return {};
     return Object.fromEntries(Object.entries(value)
@@ -25,5 +27,6 @@ export function normalizeExtensionSettings(saved, defaults) {
     result.promptModuleStates = normalizeBooleanMap(source.promptModuleStates);
     result.moduleStates = normalizeBooleanMap(source.moduleStates);
     result.promptPacks = Array.isArray(source.promptPacks) ? source.promptPacks : defaults.promptPacks;
+    result.installedResources = normalizeInstalledResources(source.installedResources);
     return result;
 }
