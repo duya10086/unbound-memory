@@ -90,36 +90,77 @@ test('SillyTavern character import uses the native multipart contract', async ()
     assert.equal(result.fileName, 'Imported.png');
 });
 
-test('SillyTavern preset import saves under a new name and uses native headers', async () => {
-    let request;
+function makePresetManager({ names = ['Default'], selected = 'Default', keyed = false } = {}) {
+    const options = names.map(name => ({ value: name, textContent: name, selected: name === selected }));
+    const select = [{
+        options,
+        append(option) { this.options.push(option); },
+        ownerDocument: { createElement: () => ({ value: '', textContent: '', selected: false }) },
+    }];
+    const presets = [];
+    const presetNames = keyed ? [] : {};
+    return {
+        select,
+        saved: [],
+        getAllPresets: () => options.map(option => option.textContent),
+        getPresetList: () => ({ presets, preset_names: presetNames }),
+        isKeyedApi: () => keyed,
+        getSelectedPresetName: () => options.find(option => option.selected)?.textContent ?? '',
+        async savePreset(name, preset, options) { this.saved.push({ name, preset, options }); },
+    };
+}
+
+function makePresetFile(value, name = 'test.json') {
+    return { name, text: async () => typeof value === 'string' ? value : JSON.stringify(value) };
+}
+
+test('preset importer uses native manager without selecting imported preset', async () => {
+    const manager = makePresetManager({ names: ['Default', 'Story'] });
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ main_api: 'openai', getRequestHeaders: () => ({ 'X-CSRF-Token': 'test' }) }),
-        fetchImpl: async (url, options) => {
-            request = { url, options };
-            const body = JSON.parse(options.body);
-            return { ok: true, json: async () => ({ name: body.name }) };
-        },
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'openai' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
+        fetchImpl: async () => { throw new Error('direct endpoint must not be used'); },
     });
-    const file = { name: 'preset.json', text: async () => JSON.stringify({ temperature: 0.7 }) };
-    const result = await adapter.importPreset(file, { name: 'My Preset' });
-    const body = JSON.parse(request.options.body);
-    assert.equal(request.url, '/api/presets/save');
-    assert.equal(request.options.headers['X-CSRF-Token'], 'test');
-    assert.equal(body.apiId, 'openai');
-    assert.equal(body.preset.temperature, 0.7);
-    assert.match(body.name, /^My Preset - 导入 /);
-    assert.equal(result.name, body.name);
+    const result = await adapter.importPreset(makePresetFile({ prompts: [{ name: 'system', content: 'test' }] }), { name: 'Story.json' });
+    assert.equal(result.apiId, 'openai');
+    assert.match(result.name, /^Story - 导入 /);
+    assert.equal(manager.saved.length, 1);
+    assert.deepEqual(manager.saved[0].options, { skipUpdate: true });
+    assert.equal(manager.getSelectedPresetName(), 'Default');
+    assert.equal(manager.select[0].options.at(-1).textContent, result.name);
+    assert.equal(manager.select[0].options.at(-1).selected, false);
 });
 
-test('SillyTavern preset import rejects unsupported API ids', async () => {
+test('preset importer resolves name collisions without overwriting existing presets', async () => {
+    const manager = makePresetManager({ names: ['Default', 'Imported - 导入 2026-12-25T00-00-00-000Z'] });
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ main_api: 'unsupported', getRequestHeaders: () => ({}) }),
-        fetchImpl: async () => { throw new Error('must not fetch'); },
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'openai' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
     });
-    const file = { name: 'preset.json', text: async () => '{}' };
-    await assert.rejects(adapter.importPreset(file), /不支持/);
+    const result = await adapter.importPreset(makePresetFile({ prompts: [] }), { name: 'Imported' });
+    assert.match(result.name, /^Imported - 导入 /);
+    assert.notEqual(result.name, manager.getAllPresets()[1]);
+    assert.equal(manager.saved.length, 1);
 });
 
+test('preset importer rejects unsupported API types before saving', async () => {
+    let called = false;
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'unknown' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => { called = true; return null; } }),
+    });
+    await assert.rejects(adapter.importPreset(makePresetFile({ prompts: [] })), /不支持/);
+    assert.equal(called, false);
+});
+
+test('preset importer rejects invalid JSON and non-object payloads', async () => {
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'openai' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => makePresetManager() }),
+    });
+    await assert.rejects(adapter.importPreset(makePresetFile('{')), /无法解析/);
+    await assert.rejects(adapter.importPreset(makePresetFile('[]')), /必须是 JSON 对象/);
+});
 
 test('resource upload validates semantic versions and normalizes GitHub repository URLs', () => {
     assert.equal(isValidResourceVersion('1.0.0'), true);
@@ -155,60 +196,4 @@ test('disabled modules are skipped during startup and can be enabled later', asy
     await manager.setEnabled('optional', true, {});
     assert.equal(starts, 1);
     assert.equal(manager.isStarted('optional'), true);
-});
-
-
-function makePresetManager({ names = ['Default'], selected = 'Default', keyed = false } = {}) {
-    const options = names.map(name => ({ value: name, textContent: name, selected: name === selected }));
-    const select = [{
-        options,
-        append(option) { this.options.push(option); },
-        ownerDocument: { createElement: () => ({ value: '', textContent: '', selected: false }) },
-    }];
-    const presets = [];
-    const presetNames = keyed ? [] : {};
-    return {
-        select,
-        saved: [],
-        getAllPresets: () => options.map(option => option.textContent),
-        getPresetList: () => ({ presets, preset_names: presetNames }),
-        isKeyedApi: () => keyed,
-        getSelectedPresetName: () => options.find(option => option.selected)?.textContent ?? '',
-        async savePreset(name, preset, options) { this.saved.push({ name, preset, options }); },
-    };
-}
-
-function makePresetFile(value, name = 'test.json') {
-    return { name, text: async () => typeof value === 'string' ? value : JSON.stringify(value) };
-}
-
-test('preset importer uses native manager without selecting imported preset', async () => {
-    const manager = makePresetManager({ names: ['Default', 'Story'] });
-    const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({
-            getRequestHeaders: () => ({}),
-            main_api: 'openai',
-            getPresetManager: () => manager,
-        }),
-        fetchImpl: async () => { throw new Error('direct endpoint must not be used'); },
-    });
-    const result = await adapter.importPreset(makePresetFile({ prompts: [{ name: 'system', content: 'test' }] }), { name: 'Story.json' });
-    assert.equal(result.apiId, 'openai');
-    assert.match(result.name, /^Story - 导入 /);
-    assert.equal(manager.saved.length, 1);
-    assert.deepEqual(manager.saved[0].options, { skipUpdate: true });
-    assert.equal(manager.getSelectedPresetName(), 'Default');
-    assert.equal(manager.select[0].options.at(-1).textContent, result.name);
-    assert.equal(manager.select[0].options.at(-1).selected, false);
-});
-
-test('preset importer resolves name collisions without overwriting existing presets', async () => {
-    const manager = makePresetManager({ names: ['Default', 'Imported - 导入 2026-12-25T00-00-00-000Z'] });
-    const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'openai', getPresetManager: () => manager }),
-    });
-    const result = await adapter.importPreset(makePresetFile({ prompts: [] }), { name: 'Imported' });
-    assert.match(result.name, /^Imported - 导入 /);
-    assert.notEqual(result.name, manager.getAllPresets()[1]);
-    assert.equal(manager.saved.length, 1);
 });
