@@ -322,10 +322,13 @@ async function persistDatabase(handle, chatId, db, commitInfo) {
 }
 
 
-function enqueueMemoryTransaction(expectedChatId, action, { rollbackOnError = true } = {}) {
+function enqueueMemoryTransaction(expectedChatId, action, { rollbackOnError = true, throwOnChatMismatch = false } = {}) {
     return memoryTransactionQueue(async () => {
         const requestedChatId = expectedChatId ?? activeChatId;
-        if (requestedChatId && activeChatId && activeChatId !== requestedChatId) return;
+        if (requestedChatId && activeChatId && activeChatId !== requestedChatId) {
+            if (throwOnChatMismatch) throw new Error('当前聊天已切换，已取消针对旧会话的操作。');
+            return;
+        }
         const db = await loadCurrentChat();
         if (!db) return;
         const chatId = requestedChatId ?? db.chatId;
@@ -2054,10 +2057,21 @@ function downloadJson(filename, value) {
     setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-function exportDatabase() {
-    if (!activeDb || !activeChatId) return setStatus('当前没有活动会话', false);
-    downloadJson(`unbound-memory-${activeChatId}.json`, activeDb);
-    setStatus('已导出当前会话记忆');
+async function exportDatabase() {
+    const targetChatId = activeChatId;
+    if (!activeDb || !targetChatId) return setStatus('当前没有活动会话', false);
+    try {
+        await memoryTransactionQueue(async () => {
+            if (!activeDb || activeChatId !== targetChatId || activeDb.chatId !== targetChatId) {
+                throw new Error('导出期间当前聊天已切换，已取消操作。');
+            }
+            const safeChatId = targetChatId.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+            downloadJson(`unbound-memory-${safeChatId}.json`, clone(activeDb));
+        });
+        setStatus('已导出当前会话记忆');
+    } catch (error) {
+        setStatus('导出失败：' + error.message, false);
+    }
 }
 
 async function importDatabase(event) {
@@ -2073,7 +2087,7 @@ async function importDatabase(event) {
             // An imported database has a different snapshot lineage. Force a new
             // base checkpoint so it never points at the destination's old chain.
             await replaceDatabaseWithImport(currentDb, imported, chatId, () => queuePersist(true));
-        });
+        }, { throwOnChatMismatch: true });
         setStatus(`已导入并保存 ${importedId === targetChatId ? '备份' : '会话继承'}；原记忆已由新检查点替代`);
         updatePanel();
     } catch (error) { setStatus(`导入失败，原记忆已保留：${error.message}`, false); }
