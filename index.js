@@ -1392,9 +1392,9 @@ function registerApplicationModules() {
         stop: async () => {
             unbindEvents();
             try {
-                if (activeDb && activeChatId) {
-                    await enqueueMemoryTransaction(activeChatId, async () => queuePersist(true));
-                }
+                await memoryTransactionQueue(async () => {
+                    if (activeDb && activeChatId) await queuePersist(true);
+                });
             } catch (error) {
                 bindEvents();
                 throw error;
