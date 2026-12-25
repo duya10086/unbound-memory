@@ -13,6 +13,7 @@ import { createSerialQueue } from './core/serial-queue.js';
 import { readChatPromptPackIds, withChatPromptPackIds } from './core/chat-prompt-selection.js';
 import { normalizeExtensionSettings } from './core/settings.js';
 import { compareVersions } from './core/semver.js';
+import { createIndexedDBStore } from './core/indexeddb-store.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -74,51 +75,10 @@ async function sha256(text) {
 // SillyTavern 1.19.1 adapter: IndexedDB stores per-chat databases and immutable snapshots.
 const IDB_NAME = 'unbound-memory-st-1191';
 const IDB_STORE = 'kv';
-let idbPromise;
-function openMemoryDb() {
-    if (!idbPromise) {
-        const opening = new Promise((resolve, reject) => {
-            const request = indexedDB.open(IDB_NAME, 1);
-            request.onupgradeneeded = () => request.result.createObjectStore(IDB_STORE);
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-            request.onblocked = () => reject(new Error('记忆数据库打开被其他连接阻塞'));
-        });
-        idbPromise = opening.catch(error => {
-            // A transient open failure must not poison every later storage retry.
-            idbPromise = null;
-            throw error;
-        });
-    }
-    return idbPromise;
-}
-async function idbGet(key) {
-    const db = await openMemoryDb();
-    return new Promise((resolve, reject) => {
-        const request = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key);
-        request.onsuccess = () => resolve(request.result ?? null);
-        request.onerror = () => reject(request.error);
-    });
-}
-async function idbSet(key, value) {
-    const db = await openMemoryDb();
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).put(value, key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-    });
-}
-async function idbDelete(key) {
-    const db = await openMemoryDb();
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).delete(key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-    });
-}
+const indexedStore = createIndexedDBStore({ databaseName: IDB_NAME, storeName: IDB_STORE });
+const idbGet = key => indexedStore.get(key);
+const idbSet = (key, value) => indexedStore.set(key, value);
+const idbDelete = key => indexedStore.delete(key);
 function getGlobalStore() {
     return {
         getJson: ({ namespace, key }) => idbGet(`${namespace}:${key}`),
@@ -2153,6 +2113,7 @@ export async function deactivate() {
     panel = null;
     promptOrchestrator = null;
     moduleManager = null;
+    indexedStore.close();
     updateAdapter = null;
     activeHandle = null;
     activeChatId = null;
