@@ -139,3 +139,13 @@
 
 - 酒馆角色卡导入适配加固（2026-12-25）：角色卡上传现在使用 SillyTavern runtime 的 `getRequestHeaders({ omitContentType: true })`，保留 CSRF/会话请求头，同时让浏览器自行生成 multipart boundary；新增成功请求和不支持格式提前拒绝测试。上游导入流程采用相同的请求头方式。
 - 世界书 multipart 导入同步修正：导入请求改用 `getRequestHeaders({ omitContentType: true })`，保留 CSRF/会话头并让浏览器生成 multipart boundary；列表读取仍使用普通请求头。新增对应断言。
+
+
+## 插件更新与预设导入安全加固（2026-12-25）
+
+- 预设导入改为直接调用 SillyTavern 自己的 `PresetManager.savePreset`，让 NovelAI/Instruct 等 API 专属转换继续由宿主负责。
+- 保存时使用 `skipUpdate`，避免酒馆原生 `updateList` 自动选中新导入预设；随后只向当前 API 的内存列表追加非选中项，不触发预设切换。
+- 导入名称会与当前 API 的现有预设名称比对，冲突时自动追加序号，不覆盖已有预设。
+- 插件更新前先调用 `/api/extensions/version` 核对远程仓库和分支；仅允许官方仓库的 `main` 分支进入 `/api/extensions/update`。更新结果的提交哈希与远程地址再次校验。
+- 自动更新仍由酒馆服务端执行 `git pull`；该接口没有为扩展提供可控的原子回滚能力。若拉取失败，界面提供 ZIP 备用包，但需用户手动备份和替换插件目录。
+- 新增预设不切换、重名保护、更新来源/分支预检、异常响应和 ZIP 失败路径测试。仍需在 SillyTavern 1.19.1 实机验收。
