@@ -21,6 +21,10 @@ test('manifest uses the SillyTavern extension entrypoint and has no incompatible
 
 test('adapter uses the legacy SillyTavern context and IndexedDB', () => {
     assert.match(entry, /SillyTavern\?\.getContext/);
+    assert.match(entry, /function getLiveContext\(\)/);
+    assert.match(entry, /live\.updateChatMetadata\(value, true\)/);
+    assert.match(entry, /getLiveContext\(\)\?\.chatMetadata/);
+    assert.doesNotMatch(entry, /ctx\.chatMetadata\s*=/);
     assert.match(entry, /CHAT_COMPLETION_PROMPT_READY/);
     assert.match(entry, /createIndexedDBStore/);
     assert.match(storage, /indexedDBImpl\.open/);
