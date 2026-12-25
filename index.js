@@ -1,4 +1,4 @@
-import { createDatabase, appendTurn, applyOperationsAtomic, forkBranch, forkSession, rollbackTo, retrieveWithEntityExpansion, getStats, getLiveState, rebuildStateIndex, validateDatabaseForImport } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperationsAtomic, forkBranch, forkSession, rollbackTo, retrieveWithEntityExpansion, getStats, getLiveState, rebuildStateIndex, validateDatabaseForImport, replaceDatabaseWithImport } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
@@ -2066,18 +2066,13 @@ async function importDatabase(event) {
     if (!file || !targetChatId) return;
     try {
         if (file.size > 20 * 1024 * 1024) throw new Error('记忆备份文件超过 20 MB 上限。');
-        const imported = validateDatabaseForImport(JSON.parse(await file.text()));
-        const importedId = imported.chatId;
+        const imported = JSON.parse(await file.text());
+        const importedId = imported?.chatId;
         await enqueueMemoryTransaction(targetChatId, async (currentDb, chatId) => {
             if (activeChatId !== targetChatId || chatId !== targetChatId) throw new Error('导入期间当前聊天已切换，已取消操作。');
-            const newDb = importedId === chatId
-                ? { ...clone(imported), chatId }
-                : forkSession(imported, importedId, chatId);
-            for (const key of Object.keys(currentDb)) delete currentDb[key];
-            Object.assign(currentDb, newDb);
             // An imported database has a different snapshot lineage. Force a new
             // base checkpoint so it never points at the destination's old chain.
-            await queuePersist(true);
+            await replaceDatabaseWithImport(currentDb, imported, chatId, () => queuePersist(true));
         });
         setStatus(`已导入并保存 ${importedId === targetChatId ? '备份' : '会话继承'}；原记忆已由新检查点替代`);
         updatePanel();
