@@ -67,3 +67,21 @@ test('settings normalization retains only valid installed resource records', asy
     assert.equal(result.installedResources.length, 1);
     assert.equal(result.installedResources[0].resourceId, 'resource-1');
 });
+
+
+test('settings normalization preserves prompt module enabled and priority state', () => {
+    const result = normalizeExtensionSettings({
+        promptModuleStates: {
+            'world-foundation': { enabled: false, priority: 123 },
+            'character-agency': { enabled: true, priority: -50.5 },
+            'legacy-module': false,
+            'invalid-state': { enabled: 'no', priority: Infinity },
+            'bad key': { enabled: false, priority: 20 },
+        },
+    }, defaults);
+    assert.deepEqual(result.promptModuleStates, {
+        'world-foundation': { enabled: false, priority: 123 },
+        'character-agency': { enabled: true, priority: -50.5 },
+        'legacy-module': { enabled: false },
+    });
+});
