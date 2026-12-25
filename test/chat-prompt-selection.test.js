@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CHAT_PROMPT_PACKS_KEY, readChatPromptPackIds, withChatPromptPackIds } from '../core/chat-prompt-selection.js';
+import { toPromptModules } from '../modules/prompt-library.js';
 
 test('chat prompt pack selections are isolated in each chat metadata object', () => {
     const firstChat = withChatPromptPackIds({}, ['cyberpunk-author'], ['cyberpunk-author', 'fantasy-author']);
@@ -32,4 +33,20 @@ test('chat prompt selection removes unknown and duplicate pack IDs', () => {
 test('chat prompt selection tolerates absent legacy metadata', () => {
     assert.deepEqual(readChatPromptPackIds({}, ['known']), []);
     assert.deepEqual(readChatPromptPackIds(null, ['known']), []);
+});
+
+
+test('disabling a creator pack preserves the chat selection for later re-enabling', () => {
+    const metadata = withChatPromptPackIds({}, ['pack-cyber'], ['pack-cyber']);
+    const disabledPack = {
+        id: 'pack-cyber',
+        name: 'Cyber',
+        enabled: false,
+        entries: [{ id: 'society', name: 'Society', content: 'Creator-defined society.' }],
+    };
+    assert.deepEqual(readChatPromptPackIds(metadata, ['pack-cyber']), ['pack-cyber']);
+    assert.deepEqual(toPromptModules([disabledPack]), []);
+    disabledPack.enabled = true;
+    assert.equal(toPromptModules([disabledPack]).length, 1);
+    assert.deepEqual(readChatPromptPackIds(metadata, ['pack-cyber']), ['pack-cyber']);
 });
