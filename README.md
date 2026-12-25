@@ -81,3 +81,7 @@ The updater supports private repositories without persisting credentials. Enter 
 
 
 ZIP 备用更新包不包含 Git 元数据。手动覆盖时请先备份原插件目录，并保留原有的 `.git` 文件夹（如果存在），否则后续酒馆 Git 更新将无法使用。
+
+
+- 资源下载和导入共用 20 MB 文件大小上限；优先检查响应的 Content-Length，并在读取后再次检查实际 Blob 大小，避免不可信清单引导下载超大文件。
+- 记忆备份导入先进行结构、分支关系、记录、日志和数量校验；支持导回当前会话，也支持从其他会话独立继承。导入失败会恢复原数据库，并且不会推进快照提交指针。
