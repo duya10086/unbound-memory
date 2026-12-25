@@ -50,3 +50,19 @@ test('settings normalization rejects non-record roots without throwing', () => {
     assert.deepEqual(normalizeExtensionSettings(null, defaults), defaults);
     assert.deepEqual(normalizeExtensionSettings([], defaults), defaults);
 });
+
+
+test('settings normalization retains only valid installed resource records', async () => {
+    const { normalizeInstalledResources } = await import('../core/installed-resources.js');
+    const installed = normalizeInstalledResources([{
+        resourceId: 'resource-1',
+        type: 'preset',
+        localName: 'Imported preset',
+        version: '1.0.0',
+        apiId: 'openai',
+        installedAt: '2026-12-25T00:00:00.000Z',
+    }, { resourceId: '', type: 'unknown', localName: '', version: 'bad' }]);
+    const result = normalizeExtensionSettings({ installedResources: installed }, defaults);
+    assert.equal(result.installedResources.length, 1);
+    assert.equal(result.installedResources[0].resourceId, 'resource-1');
+});
