@@ -8,7 +8,7 @@ import {
     isSourceRefCurrent,
     rebuildRecordProjection,
     appendSourceRevision,
-    isUnselectedSwipeDeletion,
+    isUnselectedSwipeDeletion,\n    canRebaseDeletedSwipe,\n    resolveSourceSwipeId,
 } from '../source-lifecycle.js';
 
 const record = (recordId, messageIndex, swipeId, chatId = 'chat-a') => ({
@@ -282,4 +282,67 @@ test('only a swipe strictly after the captured version is ignored on deletion', 
     assert.equal(isUnselectedSwipeDeletion(0, 1), false);
     assert.equal(isUnselectedSwipeDeletion(3, null), false);
     assert.equal(isUnselectedSwipeDeletion(null, 1), false);
+});
+
+
+test('deleting an earlier alternate swipe creates a hash-proven index rebase', () => {
+    const mapping = canRebaseDeletedSwipe({
+        chatId: 'chat-a', messageIndex: 3, deletedSwipeId: 0,
+        capturedSwipeId: 2, newSelectedSwipeId: 1,
+        capturedContentHash: 'same-hash', selectedContentHash: 'same-hash',
+    });
+    assert.deepEqual(mapping, {
+        kind: 'swipe_rebase', chatId: 'chat-a', messageIndex: 3,
+        fromSwipeId: 2, toSwipeId: 1, contentHash: 'same-hash',
+    });
+});
+
+test('swipe rebase rejects selected deletion, later deletion, missing hashes and mismatches', () => {
+    const base = {
+        chatId: 'chat-a', messageIndex: 3, deletedSwipeId: 0,
+        capturedSwipeId: 2, newSelectedSwipeId: 1,
+        capturedContentHash: 'same-hash', selectedContentHash: 'same-hash',
+    };
+    assert.equal(canRebaseDeletedSwipe({ ...base, deletedSwipeId: 2 }), null);
+    assert.equal(canRebaseDeletedSwipe({ ...base, deletedSwipeId: 3 }), null);
+    assert.equal(canRebaseDeletedSwipe({ ...base, selectedContentHash: 'different' }), null);
+    assert.equal(canRebaseDeletedSwipe({ ...base, capturedContentHash: null }), null);
+    assert.equal(canRebaseDeletedSwipe({ ...base, newSelectedSwipeId: 2 }), null);
+    assert.equal(canRebaseDeletedSwipe({ ...base, chatId: null }), null);
+    assert.equal(canRebaseDeletedSwipe({ ...base, messageIndex: null }), null);
+});
+
+test('multiple swipe deletions replay as an ordered index mapping', () => {
+    const revisions = [
+        { kind: 'swipe_rebase', chatId: 'chat-a', messageIndex: 3, sequence: 4, fromSwipeId: 3, toSwipeId: 2, contentHash: 'same' },
+        { kind: 'swipe_rebase', chatId: 'chat-a', messageIndex: 3, sequence: 8, fromSwipeId: 2, toSwipeId: 1, contentHash: 'same' },
+    ];
+    const source = { chatId: 'chat-a', messageIndex: 3, swipeId: 3, contentHash: 'same' };
+    assert.equal(resolveSourceSwipeId(source, 2, revisions), 1);
+    assert.equal(resolveSourceSwipeId(source, 5, revisions), 1);
+    assert.equal(resolveSourceSwipeId(source, 9, revisions), 3);
+    assert.equal(resolveSourceSwipeId({ ...source, contentHash: 'wrong' }, 2, revisions), 3);
+    assert.equal(resolveSourceSwipeId({ ...source, chatId: 'chat-b' }, 2, revisions), 3);
+    assert.equal(resolveSourceSwipeId({ ...source, messageIndex: 4 }, 2, revisions), 3);
+});
+
+test('journal replay applies swipe rebases without mutating immutable source references', () => {
+    const source = { chatId: 'chat-a', messageIndex: 2, swipeId: 2, contentHash: 'same' };
+    const db = {
+        chatId: 'chat-a', sequence: 3,
+        sourceRevisions: [{
+            kind: 'swipe_rebase', chatId: 'chat-a', messageIndex: 2,
+            sequence: 3, fromSwipeId: 2, toSwipeId: 1, contentHash: 'same',
+        }],
+        records: { kept: { recordId: 'kept', seq: 1, sourceRefs: [source] } },
+        journal: [{
+            seq: 1, operation: { op: 'add_record', data: { recordId: 'kept', sourceRefs: [source] } },
+            source,
+        }],
+    };
+    const chat = [{ mes: 'a' }, { mes: 'b' }, { mes: 'same selected text', swipe_id: 1 }];
+    const result = rebuildRecordProjection(db, { chat, chatId: 'chat-a' });
+    assert.deepEqual(Object.keys(result.records), ['kept']);
+    assert.equal(db.journal[0].source.swipeId, 2);
+    assert.equal(db.records.kept.sourceRefs[0].swipeId, 2);
 });
