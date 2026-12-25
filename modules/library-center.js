@@ -50,6 +50,7 @@ function safeFilename(resource) {
 }
 
 export function mountLibraryCenter(container, {
+    context = null,
     repository = DEFAULT_REPOSITORY,
     uploadsRepository = DEFAULT_UPLOAD_REPOSITORY,
     branch = DEFAULT_BRANCH,
@@ -638,7 +639,17 @@ export function mountLibraryCenter(container, {
     localRefresh.addEventListener('click', loadLocalResources);
     search.addEventListener('input', () => { render(); renderLocalResources(); });
     typeFilter.addEventListener('change', render);
+    const eventSource = context?.eventSource;
+    const eventTypes = context?.event_types ?? context?.eventTypes;
+    const mainApiChangedEvent = eventTypes?.MAIN_API_CHANGED;
+    const handleMainApiChanged = () => { void loadLocalResources(); };
+    if (mainApiChangedEvent && eventSource?.on) eventSource.on(mainApiChangedEvent, handleMainApiChanged);
     void (async () => { await load(); await loadLocalResources(); })();
 
-    return { refresh: load };
+    return {
+        refresh: load,
+        dispose() {
+            if (mainApiChangedEvent) eventSource?.removeListener?.(mainApiChangedEvent, handleMainApiChanged);
+        },
+    };
 }
