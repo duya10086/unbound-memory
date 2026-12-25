@@ -46,6 +46,11 @@ test('preset parser preserves source and detects prompt and variable fields', ()
     assert.ok(parsed.variables.some(field => field.key === 'custom_variables'));
 });
 
+test('preset parser strips the JSON extension from the fallback display name', () => {
+    const parsed = parsePresetText(JSON.stringify({ temperature: 0.7 }), 'my-preset.json');
+    assert.equal(parsed.name, 'my-preset');
+});
+
 test('character parser recognizes V2-style data without discarding raw fields', () => {
     const parsed = parseCharacterJson(JSON.stringify({
         spec: 'chara_card_v2',
