@@ -8,7 +8,9 @@ import {
     isSourceRefCurrent,
     rebuildRecordProjection,
     appendSourceRevision,
-    isUnselectedSwipeDeletion,\n    canRebaseDeletedSwipe,\n    resolveSourceSwipeId,
+    isUnselectedSwipeDeletion,
+    canRebaseDeletedSwipe,
+    resolveSourceSwipeId,
 } from '../source-lifecycle.js';
 
 const record = (recordId, messageIndex, swipeId, chatId = 'chat-a') => ({
