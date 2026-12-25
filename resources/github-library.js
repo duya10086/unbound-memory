@@ -1,5 +1,7 @@
 import { createGitHubService, githubService } from '../core/github-service.js';
 
+import { compareVersions } from '../core/semver.js';
+
 const GITHUB_API = 'https://api.github.com';
 export const MAX_CATALOG_BYTES = 5 * 1024 * 1024;
 
@@ -36,7 +38,7 @@ export function validateCatalog(value) {
         const updatedAt = item.updatedAt == null ? null : String(item.updatedAt);
         const preview = item.preview == null ? null : String(item.preview);
         if (!name || name.length > 160 || description.length > 2000
-            || version.length > 80 || format.length > 32
+            || version.length > 80 || compareVersions(version, version) !== 0 || format.length > 32
             || (baseVersion != null && baseVersion.length > 80)
             || (updatedAt != null && updatedAt.length > 80)
             || (preview != null && preview.length > 4000)) {
