@@ -224,7 +224,7 @@ export function mountLibraryCenter(container, {
         const blob = await readBoundedResourceBlob(response);
         if (resource.sha256) {
             const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-            const actual = [...new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('');
+            const actual = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
             if (actual.toLowerCase() !== resource.sha256.toLowerCase()) {
                 throw new Error('SHA-256 校验失败，已取消导入。');
             }
