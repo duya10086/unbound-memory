@@ -68,7 +68,7 @@ test('prompt pack limits and content bounds are enforced', () => {
 
 
 test('prompt library rejects excessive aggregate entries and content before persistence', () => {
-    const manyPacks = Array.from({ length: 11 }, (_, packIndex) => ({
+    const manyPacks = Array.from({ length: 10 }, (_, packIndex) => ({
         id: 'pack-' + packIndex,
         name: 'Pack ' + packIndex,
         entries: Array.from({ length: 200 }, (_, entryIndex) => ({
@@ -77,7 +77,7 @@ test('prompt library rejects excessive aggregate entries and content before pers
             content: 'x',
         })),
     }));
-    manyPacks[10].entries.push({ id: 'entry-overflow', name: 'Overflow', content: 'x' });
+    manyPacks.push({ id: 'pack-overflow', name: 'Overflow', entries: [{ id: 'entry-overflow', name: 'Overflow', content: 'x' }] });
     assert.throws(() => normalizePromptPacks(manyPacks), /条目总数超过上限/);
 
     const largePack = {
