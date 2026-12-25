@@ -1440,7 +1440,14 @@ function renderApplicationModules() {
     const container = document.getElementById('ubt-app-module-list');
     if (!container || !moduleManager) return;
     container.replaceChildren();
-    for (const module of moduleManager.list()) {
+    const modules = moduleManager.list();
+    const groups = [
+        { id: 'creation', title: '创作系统', description: '提示词编排与记忆基础设施', moduleIds: ['prompt-orchestrator', 'memory-engine'] },
+        { id: 'resources', title: '资源管理', description: '正式资源、个人上传、本地预设、角色卡与世界书', moduleIds: ['resource-center'] },
+    ];
+    const rendered = new Set();
+
+    function renderModuleRow(module, target) {
         const row = document.createElement('label');
         row.className = 'ubt-prompt-module';
         const checkbox = document.createElement('input');
@@ -1468,7 +1475,35 @@ function renderApplicationModules() {
         addText(copy, 'strong', module.name);
         addText(copy, 'small', module.description + ' · ' + module.status);
         row.append(checkbox, copy);
-        container.append(row);
+        target.append(row);
+    }
+
+    for (const group of groups) {
+        const section = document.createElement('section');
+        section.className = 'ubt-module-group';
+        const heading = document.createElement('div');
+        heading.className = 'ubt-module-group-heading';
+        addText(heading, 'strong', group.title);
+        addText(heading, 'small', group.description);
+        section.append(heading);
+        const groupModules = modules.filter(module => group.moduleIds.includes(module.id));
+        for (const module of groupModules) {
+            rendered.add(module.id);
+            renderModuleRow(module, section);
+        }
+        container.append(section);
+    }
+
+    const ungrouped = modules.filter(module => !rendered.has(module.id));
+    if (ungrouped.length) {
+        const section = document.createElement('section');
+        section.className = 'ubt-module-group';
+        const heading = document.createElement('div');
+        heading.className = 'ubt-module-group-heading';
+        addText(heading, 'strong', '其他模块');
+        section.append(heading);
+        for (const module of ungrouped) renderModuleRow(module, section);
+        container.append(section);
     }
     renderOverviewModuleStates();
 }
