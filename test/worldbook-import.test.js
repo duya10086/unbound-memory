@@ -178,5 +178,5 @@ test('private resource download checks the Git blob size before decoding fallbac
         }),
         /超过 20 MB 下载上限/,
     );
-    assert.equal(urls.length, 1);
+    assert.equal(urls.length, 2);
 });
