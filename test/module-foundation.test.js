@@ -334,3 +334,13 @@ test('NovelAI preset converter failure happens before any host preset is saved',
     await assert.rejects(adapter.importPreset(makePresetFile({ presetVersion: 3 }), { name: 'Novel' }), /converter unavailable/);
     assert.equal(manager.saved.length, 0);
 });
+
+
+test('resource upload version validation follows the same SemVer rules as catalog/update checks', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const ui = fs.readFileSync(path.join(root, 'modules/library-center.js'), 'utf8');
+    assert.match(ui, /return compareVersions\(value, value\) === 0/);
+});
