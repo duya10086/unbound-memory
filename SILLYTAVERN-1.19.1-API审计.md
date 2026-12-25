@@ -75,3 +75,38 @@
 - 终端模块按创作系统、资源管理两个业务域分组显示，模块启停仍由原模块生命周期管理器处理。
 - 本地预设、角色卡和世界书清单会与已登记来源的资源清单匹配；发现更高 SemVer 版本时提供副本导入。
 - 上传表单、资源目录和安装记录共用 SemVer 比较逻辑；无效版本号不会进入资源清单。
+
+## 上游源码复核补充（2026-12-26）
+
+本节对照官方仓库标签 `SillyTavern/SillyTavern@1.19.1` 的源码核实；它是源码契约审计，不代表目标用户浏览器实机验收。
+
+### 运行时上下文
+
+- 第三方扩展适配器位于 `public/scripts/extensions/third-party/<extension>/adapters/`；从该目录向上五层再进入 `scripts/st-context.js`，得到 `public/scripts/st-context.js`。
+- `st-context.js` 导出 `getContext()`；其返回对象包含 `getRequestHeaders`、`mainApi`、`getCurrentChatId`、`eventSource`、`event_types`、`chatMetadata` 等。
+- `public/script.js` 本身并不直接导出 `getRequestHeaders`。适配器现已改为导入 `st-context.js` 并调用 `getContext()`，且使用真实字段名 `mainApi`。此处曾存在路径与字段名错误，已修复并添加路径回归测试。
+
+### 生成与消息事件
+
+- Chat Completion 在 `public/scripts/openai.js` 中触发 `CHAT_COMPLETION_PROMPT_READY`，事件数据含可修改的 `chat` 与 `dryRun`。
+- Text Completion 在 `public/script.js` 的生成入口触发 `GENERATE_AFTER_COMBINE_PROMPTS`，事件数据含 `prompt` 与 `dryRun`。
+- 消息来源事件已核对：`MESSAGE_SENT(index)`、`MESSAGE_RECEIVED(index, generationType)`、`MESSAGE_EDITED(index)`、`MESSAGE_UPDATED(index)`、`MESSAGE_DELETED(length)`、`MESSAGE_SWIPED(index)`、`MESSAGE_SWIPE_DELETED({ messageId, swipeId, newSwipeId })`。
+- 会话事件：`CHAT_CHANGED(chatId)`、`CHAT_CREATED()`。以上事件名称均存在于 1.19.1 的 `public/scripts/events.js`。
+
+### 本地资源接口
+
+- 预设管理器由 `public/scripts/preset-manager.js` 导出 `getPresetManager(apiId)`；管理器公开 `getAllPresets()`、`getPresetList()`、`isKeyedApi()`、`getSelectedPresetName()` 和 `savePreset(name, settings, { skipUpdate })`。
+- `getPresetList()` 中普通 API 的 `preset_names` 为名称到索引的映射；TextGen 与 Advanced Formatting API 使用名称数组。适配器分别处理这两种结构。
+- 角色卡：`POST /api/characters/all` 返回列表；`POST /api/characters/export` 接收 `{ avatar_url, format }`；`POST /api/characters/import` 使用 multipart 字段 `avatar` 与 `file_type`，返回 `file_name`。
+- 世界书：`POST /api/worldinfo/list` 返回 `file_id` 与显示名称；`POST /api/worldinfo/get` 接收 `{ name }`；`POST /api/worldinfo/import` 使用 multipart 字段 `avatar` 并返回 `{ name }`。导入前先检查 `entries`，重名另存。
+
+### 更新接口
+
+- `POST /api/extensions/version` 返回 `currentBranchName`、`currentCommitHash`、`isUpToDate`、`remoteUrl`。
+- `POST /api/extensions/update` 返回 `shortCommitHash`、`extensionPath`、`isUpToDate`、`remoteUrl`。
+- 更新前必须核对本地 Git 仓库、官方远端与 `main` 分支；远端 URL 校验还会拒绝非标准端口、URL 凭据、查询参数和片段。
+
+### 下载大小限制
+
+- 资源下载/导入仍限制 20 MB，私有 GitHub Contents API 与 Git Blob 响应在 Base64 解码前也会检查大小。
+- ZIP 备用更新流式限制 100 MB；超限会取消响应流，不会先完整读入浏览器内存。
