@@ -1021,7 +1021,7 @@ async function fetchLatestManifest() {
     const manifest = JSON.parse(decodeBase64Utf8(file.content));
     if (typeof manifest.version !== 'string' || !manifest.version.trim()) throw new Error('远程 manifest.json 缺少有效版本号。');
     const homePage = String(manifest.homePage || '').replace(/\.git$/i, '').replace(/\/$/, '').toLowerCase();
-    if (homePage && homePage !== UPDATE_REPOSITORY.toLowerCase()) throw new Error('远程版本清单的仓库地址不匹配，已停止更新。');
+    if (homePage !== UPDATE_REPOSITORY.toLowerCase()) throw new Error('远程版本清单缺少官方仓库地址或地址不匹配，已停止更新。');
     return manifest;
 }
 
