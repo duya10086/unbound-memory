@@ -11,6 +11,7 @@ import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarlies
 import { commitPersistence, needsCommittedSnapshotRestore, writeCommitPointerSafely } from './persistence-transaction.js';
 import { createSerialQueue } from './core/serial-queue.js';
 import { readChatPromptPackIds, withChatPromptPackIds } from './core/chat-prompt-selection.js';
+import { normalizeExtensionSettings } from './core/settings.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -154,7 +155,7 @@ function getLegacyHandle() {
 
 async function loadSettings() {
     const saved = ctx?.extensionSettings?.[EXT_ID];
-    if (saved && typeof saved === 'object') settings = { ...DEFAULT_SETTINGS, ...saved };
+    settings = normalizeExtensionSettings(saved, DEFAULT_SETTINGS);
     try { settings.promptPacks = normalizePromptPacks(settings.promptPacks ?? []); }
     catch (error) {
         console.warn('[Unbound Memory] invalid creator prompt packs were ignored', error);
