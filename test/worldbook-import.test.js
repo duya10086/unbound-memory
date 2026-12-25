@@ -135,3 +135,48 @@ test('character import rejects unsupported formats without contacting the host',
     await assert.rejects(adapter.importCharacter({ name: 'card.txt' }), /只导入 JSON 或 PNG/);
     assert.equal(runtimeCalls, 0);
 });
+
+
+test('private resource download rejects oversized GitHub content before base64 decoding', async () => {
+    let calls = 0;
+    const adapter = await import('../resources/github-library.js');
+    await assert.rejects(
+        adapter.downloadLibraryResource('owner/private-library', {
+            type: 'worldbook',
+            path: 'worldbooks/large.json',
+        }, {
+            accessToken: 'test-token',
+            fetchImpl: async () => {
+                calls += 1;
+                return {
+                    ok: true,
+                    json: async () => ({ type: 'file', size: 20 * 1024 * 1024 + 1, encoding: 'base64', content: 'e30=' }),
+                };
+            },
+        }),
+        /超过 20 MB 下载上限/,
+    );
+    assert.equal(calls, 1);
+});
+
+test('private resource download checks the Git blob size before decoding fallback content', async () => {
+    const urls = [];
+    const adapter = await import('../resources/github-library.js');
+    await assert.rejects(
+        adapter.downloadLibraryResource('owner/private-library', {
+            type: 'worldbook',
+            path: 'worldbooks/large.json',
+        }, {
+            accessToken: 'test-token',
+            fetchImpl: async url => {
+                urls.push(url);
+                if (urls.length === 1) {
+                    return { ok: true, json: async () => ({ type: 'file', size: 25 * 1024 * 1024, encoding: 'none', content: '', sha: 'blob-sha' }) };
+                }
+                return { ok: true, json: async () => ({ size: 25 * 1024 * 1024, encoding: 'base64', content: 'e30=' }) };
+            },
+        }),
+        /超过 20 MB 下载上限/,
+    );
+    assert.equal(urls.length, 1);
+});
