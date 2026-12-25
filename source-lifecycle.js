@@ -4,6 +4,49 @@
  * A record is only eligible for injection while every source message still
  * exists and still points at the swipe version from which the record was made.
  */
+export function resolveSourceSwipeId(source, sourceSequence, sourceRevisions = []) {
+    if (!source || !Number.isInteger(source.swipeId) || !Number.isInteger(source.messageIndex)
+        || !Number.isInteger(sourceSequence) || !source.contentHash) return source?.swipeId ?? null;
+    let swipeId = source.swipeId;
+    const revisions = [...(Array.isArray(sourceRevisions) ? sourceRevisions : [])]
+        .filter(item => item?.kind === 'swipe_rebase'
+            && item.chatId === source.chatId
+            && item.messageIndex === source.messageIndex
+            && Number.isInteger(item.sequence)
+            && sourceSequence <= item.sequence)
+        .sort((a, b) => a.sequence - b.sequence);
+    for (const revision of revisions) {
+        if (revision.fromSwipeId !== swipeId
+            || revision.contentHash !== source.contentHash
+            || !Number.isInteger(revision.toSwipeId)) continue;
+        swipeId = revision.toSwipeId;
+    }
+    return swipeId;
+}
+
+export function canRebaseDeletedSwipe({
+    chatId, messageIndex, deletedSwipeId, capturedSwipeId, newSelectedSwipeId,
+    capturedContentHash, selectedContentHash,
+}) {
+    if (typeof chatId !== 'string' || !chatId
+        || !Number.isInteger(messageIndex)
+        || !Number.isInteger(deletedSwipeId)
+        || !Number.isInteger(capturedSwipeId)
+        || !Number.isInteger(newSelectedSwipeId)
+        || deletedSwipeId >= capturedSwipeId
+        || newSelectedSwipeId !== capturedSwipeId - 1
+        || !capturedContentHash || !selectedContentHash
+        || capturedContentHash !== selectedContentHash) return null;
+    return {
+        kind: 'swipe_rebase',
+        chatId,
+        messageIndex,
+        fromSwipeId: capturedSwipeId,
+        toSwipeId: capturedSwipeId - 1,
+        contentHash: capturedContentHash,
+    };
+}
+
 export function isRecordSourceCurrent(record, chat, chatId, db = null) {
     const sources = [...(record?.sourceRefs ?? [])];
 
@@ -30,7 +73,7 @@ export function isRecordSourceCurrent(record, chat, chatId, db = null) {
         const message = chat?.[source.messageIndex];
         if (!message) return false;
         const selectedSwipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
-        if (source.swipeId != null && source.swipeId !== selectedSwipeId) return false;
+        const resolvedSwipeId = resolveSourceSwipeId(source, record?.seq, db?.sourceRevisions);\n        if (source.swipeId != null && resolvedSwipeId !== selectedSwipeId) return false;
     }
     return true;
 }
@@ -68,7 +111,7 @@ export function hasCapturedSourceTurn(db, { role = 'assistant', messageIndex, sw
  * every source at or after the edited/deleted turn; swipe checks additionally
  * catch alternate generations even when no edit event was emitted.
  */
-export function isSourceRefCurrent(source, chat, chatId, dirtyIndex = null, contentHashes = null) {
+export function isSourceRefCurrent(source, chat, chatId, dirtyIndex = null, contentHashes = null, sourceSequence = null, sourceRevisions = []) {
     if (!source || typeof source !== 'object') return true;
     if (source.chatId != null && source.chatId !== chatId) return true;
     if (!Number.isInteger(source.messageIndex)) return true;
@@ -76,7 +119,7 @@ export function isSourceRefCurrent(source, chat, chatId, dirtyIndex = null, cont
     const message = chat?.[source.messageIndex];
     if (!message) return false;
     const selectedSwipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
-    if (source.swipeId != null && source.swipeId !== selectedSwipeId) return false;
+    const resolvedSwipeId = resolveSourceSwipeId(source, sourceSequence, sourceRevisions);\n    if (source.swipeId != null && resolvedSwipeId !== selectedSwipeId) return false;
     if (Object.prototype.hasOwnProperty.call(source, 'contentHash') && contentHashes?.has?.(source.messageIndex)) {
         const currentHash = contentHashes.get(source.messageIndex);
         if (!source.contentHash || !currentHash || source.contentHash !== currentHash) return false;
@@ -125,14 +168,14 @@ export function rebuildRecordProjection(db, {
             ...(Array.isArray(value?.dependencies) ? value.dependencies : []),
             ...(Array.isArray(value?.sourceDependencies) ? value.sourceDependencies : []),
         ];
-        return sources.every(validSource);
+        return sources.every(source => validSource(source, sourceSequence));
     };
 
     // Preserve records from pre-journal database formats, subject to the same
     // source checks. New journal-owned records are rebuilt below.
     for (const [recordId, record] of Object.entries(db.records ?? {})) {
         if (producedIds.has(recordId)) continue;
-        if (validSources(record)) records[recordId] = record;
+        if (validSources(record, record.seq)) records[recordId] = record;
         else invalidRecordIds.add(recordId);
     }
 
@@ -172,7 +215,7 @@ export function rebuildRecordProjection(db, {
             outputRecordId = outputRecord?.recordId ?? null;
         }
 
-        if (!operationSourceValid || dependencyInvalid || !validSources(outputRecord)) {
+        if (!operationSourceValid || dependencyInvalid || !validSources(outputRecord, entry.seq)) {
             invalidJournalSequences.push(entry.seq);
             if (outputRecordId) invalidRecordIds.add(outputRecordId);
             continue;
