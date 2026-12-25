@@ -229,3 +229,13 @@
 
 
 - 最终文档快照 HEAD：`f4c05701231e947ccb1fe54ba2711b857deba8c7`；GitHub Actions run `51789005512` 在该提交上再次验证 `npm test` 200/200、`npm run check` 通过。
+
+
+## 本地资源管理第一阶段（2026-12-25）
+
+- 资源中心新增“本地资源”区，使用酒馆原生 preset manager 读取当前 API 的预设列表和当前选中项。
+- 预设导出使用当前 manager 的内存 preset 数据，支持 keyed 与非 keyed API；不会切换预设，也不会修改酒馆状态。
+- 通过 `POST /api/characters/all` 读取本地角色卡清单；通过 `POST /api/characters/export` 导出 JSON/PNG。
+- 角色卡导出文件名校验，所有请求沿用酒馆运行时 CSRF/会话请求头。
+- 当前本地资源管理是只读清单 + 导出；不提供删除、重命名、覆盖和自动更新。远端资源仍通过原有“下载/导入为新副本”流程，避免覆盖本地修改。
+- 最新代码验证基线：`12427720831e03aa4998e60298bd7d8c2aa8e539`；GitHub Actions run `51789681183`：206/206 测试通过，`npm run check` 通过。
