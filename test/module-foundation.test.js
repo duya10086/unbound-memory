@@ -122,7 +122,7 @@ function makePresetFile(value, name = 'test.json') {
 test('preset importer uses native manager without selecting imported preset', async () => {
     const manager = makePresetManager({ names: ['Default', 'Story'] });
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'openai' }),
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'openai' }),
         getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
         fetchImpl: async () => { throw new Error('direct endpoint must not be used'); },
     });
@@ -139,7 +139,7 @@ test('preset importer uses native manager without selecting imported preset', as
 test('preset importer resolves name collisions without overwriting existing presets', async () => {
     const manager = makePresetManager({ names: ['Default', 'Imported - 导入 2026-12-25T00-00-00-000Z'] });
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'openai' }),
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'openai' }),
         getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
     });
     const result = await adapter.importPreset(makePresetFile({ prompts: [] }), { name: 'Imported' });
@@ -153,7 +153,7 @@ test('NovelAI imported preset uses the same converted shape in the in-memory lis
     const source = { presetVersion: 3, parameters: { temperature: 0.7 } };
     const converted = { temperature: 0.7, max_context: 8000 };
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'novel' }),
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'novel' }),
         getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
         getNovelSettingsModule: async () => ({ convertNovelPreset: value => value.presetVersion === 3 ? converted : value }),
     });
@@ -165,7 +165,7 @@ test('NovelAI imported preset uses the same converted shape in the in-memory lis
 test('preset importer rejects unsupported API types before saving', async () => {
     let called = false;
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'unknown' }),
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'unknown' }),
         getPresetManagerModule: async () => ({ getPresetManager: () => { called = true; return null; } }),
     });
     await assert.rejects(adapter.importPreset(makePresetFile({ prompts: [] })), /不支持/);
@@ -174,7 +174,7 @@ test('preset importer rejects unsupported API types before saving', async () => 
 
 test('preset importer rejects invalid JSON and non-object payloads', async () => {
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'openai' }),
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'openai' }),
         getPresetManagerModule: async () => ({ getPresetManager: () => makePresetManager() }),
     });
     await assert.rejects(adapter.importPreset(makePresetFile('{')), /无法解析/);
@@ -327,7 +327,7 @@ test('resource catalogs enforce item and metadata size limits', () => {
 test('NovelAI preset converter failure happens before any host preset is saved', async () => {
     const manager = makePresetManager({ names: ['Default'] });
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'novel' }),
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), mainApi: 'novel' }),
         getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
         getNovelSettingsModule: async () => { throw new Error('converter unavailable'); },
     });
