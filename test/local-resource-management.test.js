@@ -110,7 +110,6 @@ test('local resource UI exposes read-only preset and character export without de
     assert.match(ui, /MAIN_API_CHANGED/);
     assert.match(ui, /localReloadRequested/);
     assert.match(ui, /removeListener\?\./);
-    assert.match(ui, /resourceCenterHandle\?\.dispose/);
     assert.match(ui, /个人资源文件上传失败或结果未能确认/);
     assert.match(ui, /failure\.resourceId = id/);
     assert.match(ui, /failure\.resourcePath = path/);
@@ -173,4 +172,5 @@ test('terminal groups platform modules by creation and resource-management respo
     assert.match(entry, /title: '资源管理'/);
     assert.match(entry, /'prompt-orchestrator', 'memory-engine'/);
     assert.match(entry, /'resource-center'/);
+    assert.match(entry, /resourceCenterHandle\?\.dispose/);
 });
