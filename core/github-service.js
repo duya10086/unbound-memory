@@ -60,7 +60,7 @@ export function createGitHubService({ fetchImpl = globalThis.fetch } = {}) {
         const value = String(repository ?? '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/$/, '');
         const match = value.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
         if (!match) throw new Error('GitHub 仓库地址无效。');
-        return 'https://github.com/' + match[1] + '/' + match[2] + '/archive/refs/heads/' + encodeURIComponent(String(branch)) + '.zip';
+        return 'https://api.github.com/repos/' + encodeURIComponent(match[1]) + '/' + encodeURIComponent(match[2]) + '/zipball/' + encodeURIComponent(String(branch));
     }
 
     return Object.freeze({ fetch, json, archiveUrl });
