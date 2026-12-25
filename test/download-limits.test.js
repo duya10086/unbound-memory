@@ -5,10 +5,10 @@ import { readBoundedResourceBlob } from '../resources/download-limits.js';
 test('bounded download rejects declared oversized content before reading its body', async () => {
     let blobCalls = 0;
     const response = {
-        headers: { get: name => name === 'content-length' ? '1025' : null },
+        headers: { get: name => name === 'content-length' ? String(1024 * 1024 + 1) : null },
         blob: async () => { blobCalls += 1; return new Blob(['too large']); },
     };
-    await assert.rejects(readBoundedResourceBlob(response, 1024, '更新 ZIP'), /更新 ZIP 超过 0 MB 下载上限/);
+    await assert.rejects(readBoundedResourceBlob(response, 1024 * 1024, '更新 ZIP'), /更新 ZIP超过 1 MB 下载上限/);
     assert.equal(blobCalls, 0);
 });
 
@@ -23,8 +23,8 @@ test('bounded download cancels a stream when actual bytes exceed the limit', asy
                 read: async () => {
                     reads += 1;
                     return reads === 1
-                        ? { done: false, value: new Uint8Array(700) }
-                        : { done: false, value: new Uint8Array(400) };
+                        ? { done: false, value: new Uint8Array(700 * 1024) }
+                        : { done: false, value: new Uint8Array(400 * 1024) };
                 },
                 cancel: async () => { cancelled = true; },
                 releaseLock: () => { released = true; },
@@ -32,7 +32,7 @@ test('bounded download cancels a stream when actual bytes exceed the limit', asy
         },
         blob: async () => new Blob(),
     };
-    await assert.rejects(readBoundedResourceBlob(response, 1024, '更新 ZIP'), /更新 ZIP 超过 0 MB 下载上限/);
+    await assert.rejects(readBoundedResourceBlob(response, 1024 * 1024, '更新 ZIP'), /更新 ZIP超过 1 MB 下载上限/);
     assert.equal(cancelled, true);
     assert.equal(released, true);
     assert.equal(reads, 2);
@@ -41,9 +41,9 @@ test('bounded download cancels a stream when actual bytes exceed the limit', asy
 test('bounded download checks Blob fallback size when streaming is unavailable', async () => {
     const response = {
         headers: { get: () => null },
-        blob: async () => new Blob([new Uint8Array(1025)]),
+        blob: async () => new Blob([new Uint8Array(1024 * 1024 + 1)]),
     };
-    await assert.rejects(readBoundedResourceBlob(response, 1024), /资源文件超过 0 MB 下载上限/);
+    await assert.rejects(readBoundedResourceBlob(response, 1024 * 1024), /资源文件超过 1 MB 下载上限/);
 });
 
 test('bounded download returns a complete stream within the configured limit', async () => {
