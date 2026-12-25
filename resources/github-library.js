@@ -13,14 +13,22 @@ export function validateCatalog(value) {
     if (!value || typeof value !== 'object' || !Array.isArray(value.resources)) {
         throw new Error('资源清单格式无效：catalog.json 必须包含 resources 数组。');
     }
+    const schemaVersion = Number(value.schemaVersion ?? 1);
+    if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) {
+        throw new Error('资源清单 schemaVersion 必须是正整数。');
+    }
     const seen = new Set();
     const resources = value.resources.map((item, index) => {
-        if (!item || typeof item !== 'object') throw new Error(`第 ${index + 1} 个资源条目无效。`);
+        if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`第 ${index + 1} 个资源条目无效。`);
         const id = String(item.id ?? '').trim();
         const type = String(item.type ?? '').trim();
         const path = String(item.path ?? '').trim();
+        const name = String(item.name ?? id).trim();
+        const description = String(item.description ?? '');
+        const sha256 = item.sha256 == null ? null : String(item.sha256).trim();
         if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id)) throw new Error(`第 ${index + 1} 个资源 ID 无效。`);
         if (!['character', 'preset', 'script', 'worldbook'].includes(type)) throw new Error(`资源 ${id} 的 type 必须是 character、preset、worldbook 或 script。`);
+        if (!name || name.length > 160 || description.length > 2000) throw new Error(`资源 ${id} 的名称或描述长度无效。`);
         const expectedFolders = type === 'preset'
             ? ['official/presets/', 'user-modifications/presets/', 'presets/']
             : type === 'character'
@@ -28,24 +36,30 @@ export function validateCatalog(value) {
                 : type === 'worldbook'
                     ? ['official/worldbooks/', 'user-modifications/worldbooks/', 'worldbooks/']
                     : ['scripts/'];
-        if (!path || path.startsWith('/') || path.split('/').includes('..') || !expectedFolders.some(prefix => path.startsWith(prefix))) {
+        const pathParts = path.split('/');
+        if (!path || path.length > 500 || path.includes('\\\\') || /[\\u0000-\\u001f]/.test(path)
+            || path.startsWith('/') || pathParts.some(part => !part || part === '.' || part === '..')
+            || !expectedFolders.some(prefix => path.startsWith(prefix))) {
             throw new Error(`资源 ${id} 的文件路径无效或与资源类型不匹配。`);
         }
+        if (sha256 !== null && !/^[a-f0-9]{64}$/i.test(sha256)) throw new Error(`资源 ${id} 的 SHA-256 格式无效。`);
         if (seen.has(id)) throw new Error(`资源 ID 重复：${id}`);
         seen.add(id);
+        const tags = Array.isArray(item.tags) ? item.tags.map(String) : [];
+        if (tags.length > 40 || tags.some(tag => tag.length > 80)) throw new Error(`资源 ${id} 的标签数量或长度超出限制。`);
         return {
-            id, type, name: String(item.name ?? id),
-            description: String(item.description ?? ''),
+            id, type, name,
+            description,
             version: String(item.version ?? '1.0.0'),
             path, format: String(item.format ?? ''),
             baseVersion: item.baseVersion == null ? null : String(item.baseVersion),
             updatedAt: item.updatedAt == null ? null : String(item.updatedAt),
-            sha256: item.sha256 == null ? null : String(item.sha256),
-            tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
+            sha256,
+            tags,
             preview: item.preview == null ? null : String(item.preview),
         };
     });
-    return { schemaVersion: Number(value.schemaVersion ?? 1), resources };
+    return { schemaVersion, resources };
 }
 
 export function catalogUrl(repository, branch = 'main') {
