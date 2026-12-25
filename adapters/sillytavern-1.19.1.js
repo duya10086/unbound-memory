@@ -108,16 +108,68 @@ export function createSillyTavernAdapter({
             if (!result?.name) throw new Error('酒馆未返回已导入的世界书名称。');
             return { name: result.name };
         },
-        async updateExtension(extensionName, { global = false } = {}) {
+        async updateExtension(extensionName, {
+            global = false,
+            expectedRemoteUrl = null,
+            expectedBranch = 'main',
+        } = {}) {
             const safeName = String(extensionName ?? '').trim();
             if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(safeName)) {
                 throw new Error('扩展名称无效。');
             }
             const host = await runtime();
+            const headers = host.getRequestHeaders();
+            const body = JSON.stringify({ extensionName: safeName, global: Boolean(global) });
+            const normalizeRemote = value => {
+                let remote = String(value ?? '').trim();
+                if (!remote) return null;
+                const scp = remote.match(/^git@github\.com:([^/]+\/[^/]+)$/i);
+                if (scp) remote = 'https://github.com/' + scp[1];
+                if (remote.startsWith('ssh://git@github.com/')) remote = 'https://github.com/' + remote.slice('ssh://git@github.com/'.length);
+                try {
+                    const url = new URL(remote);
+                    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'github.com') return null;
+                    const path = url.pathname.replace(/\.git$/i, '').replace(/\/$/, '').toLowerCase();
+                    return path ? 'https://github.com' + path : null;
+                } catch {
+                    return null;
+                }
+            };
+            const assertExpectedRemote = result => {
+                if (!expectedRemoteUrl) return;
+                const actual = normalizeRemote(result?.remoteUrl);
+                const expected = normalizeRemote(expectedRemoteUrl);
+                if (!actual || !expected || actual !== expected) {
+                    throw new Error('已停止更新：本地扩展 Git 远程仓库与官方仓库不一致。');
+                }
+            };
+
+            // Preflight the installed checkout before allowing the server to run git pull.
+            const versionResponse = await fetchImpl('/api/extensions/version', {
+                method: 'POST',
+                headers,
+                body,
+                cache: 'no-cache',
+            });
+            if (!versionResponse.ok) {
+                let detail = '';
+                try { detail = await versionResponse.text(); } catch {}
+                throw new Error('酒馆服务器无法核对插件来源：HTTP ' + versionResponse.status + (detail ? '：' + detail : ''));
+            }
+            const installed = await versionResponse.json();
+            if (!installed || !installed.currentCommitHash || !installed.currentBranchName) {
+                throw new Error('当前插件目录不是可更新的 Git 仓库；请使用 ZIP 备用包手动更新。');
+            }
+            assertExpectedRemote(installed);
+            if (expectedBranch && installed.currentBranchName !== expectedBranch) {
+                throw new Error('当前插件位于分支 ' + installed.currentBranchName + '，不是预期的 ' + expectedBranch + '；为避免更新错误分支，已停止自动更新。');
+            }
+
             const response = await fetchImpl('/api/extensions/update', {
                 method: 'POST',
-                headers: host.getRequestHeaders(),
-                body: JSON.stringify({ extensionName: safeName, global: Boolean(global) }),
+                headers,
+                body,
+                cache: 'no-cache',
             });
             if (!response.ok) {
                 let detail = '';
@@ -125,14 +177,17 @@ export function createSillyTavernAdapter({
                 throw new Error('酒馆服务器更新失败：HTTP ' + response.status + (detail ? '：' + detail : ''));
             }
             const result = await response.json();
-            if (!result || typeof result.shortCommitHash !== 'string') {
-                throw new Error('酒馆服务器未返回有效的插件更新结果。');
+            if (!result || typeof result.shortCommitHash !== 'string' || !/^[a-f0-9]{7,40}$/i.test(result.shortCommitHash)) {
+                throw new Error('酒馆服务器未返回有效的插件提交版本。');
             }
+            assertExpectedRemote(result);
             return {
                 shortCommitHash: result.shortCommitHash,
                 isUpToDate: Boolean(result.isUpToDate),
                 remoteUrl: result.remoteUrl ?? null,
                 extensionPath: result.extensionPath ?? null,
+                branch: installed.currentBranchName,
+                previousCommitHash: installed.currentCommitHash,
             };
         },
         async importPreset(file, { name = file?.name ?? 'Imported preset', apiId } = {}) {
