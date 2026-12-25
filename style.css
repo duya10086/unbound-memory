@@ -269,3 +269,13 @@
   .ubt-prompt-pack-entry { flex-wrap: wrap; }
   .ubt-prompt-pack-entry-name { flex-basis: calc(100% - 30px); }
 }
+
+
+/* Local preset and character inventory */
+.ubt-local-library { margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--SmartThemeBorderColor, rgba(128,128,128,.25)); }
+.ubt-local-library-header { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
+.ubt-local-library-header h4 { margin: 0; font-size: 1rem; }
+.ubt-local-library h5 { margin: .9rem 0 .5rem; font-size: .9rem; opacity: .85; }
+.ubt-local-library .ubt-library-list { margin-bottom: .65rem; }
+.ubt-local-library .ubt-resource-description { overflow-wrap: anywhere; }
+@media (max-width: 560px) { .ubt-local-library-header { align-items: flex-start; flex-direction: column; } }
