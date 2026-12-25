@@ -8,6 +8,9 @@ export const PROMPT_PACK_SCHEMA_VERSION = 1;
 export const MAX_PROMPT_PACKS = 100;
 export const MAX_PROMPT_ENTRIES_PER_PACK = 200;
 export const MAX_PROMPT_ENTRY_CHARS = 24000;
+export const MAX_PROMPT_ENTRIES_TOTAL = 2000;
+export const MAX_PROMPT_PACK_TOTAL_CHARS = 4_000_000;
+export const MAX_PROMPT_IMPORT_CHARS = 5_000_000;
 
 const clone = value => structuredClone(value);
 const slug = value => String(value ?? '')
@@ -31,7 +34,9 @@ export function normalizePromptPacks(input) {
     if (!Array.isArray(input)) throw new TypeError('创作资料包必须是数组。');
     if (input.length > MAX_PROMPT_PACKS) throw new RangeError('创作资料包数量超过上限。');
     const packIds = new Set();
-    return input.map((source, index) => {
+    let totalEntries = 0;
+    let totalChars = 0;
+    const packs = input.map((source, index) => {
         if (!source || typeof source !== 'object' || Array.isArray(source)) throw new TypeError('第 ' + (index + 1) + ' 个资料包格式无效。');
         const name = String(source.name ?? '').trim().slice(0, 100);
         if (!name) throw new TypeError('资料包名称不能为空。');
@@ -41,6 +46,8 @@ export function normalizePromptPacks(input) {
         packIds.add(id);
         const entries = Array.isArray(source.entries) ? source.entries : [];
         if (entries.length > MAX_PROMPT_ENTRIES_PER_PACK) throw new RangeError('资料包「' + name + '」的条目数量超过上限。');
+        totalEntries += entries.length;
+        if (totalEntries > MAX_PROMPT_ENTRIES_TOTAL) throw new RangeError('创作资料条目总数超过上限。');
         const entryIds = new Set();
         const normalizedEntries = entries.map((entry, entryIndex) => {
             if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new TypeError('资料包「' + name + '」的第 ' + (entryIndex + 1) + ' 个条目格式无效。');
@@ -53,6 +60,8 @@ export function normalizePromptPacks(input) {
             entryIds.add(entryId);
             if (!text.trim()) throw new TypeError('资料条目「' + entryName + '」内容不能为空。');
             if (text.length > MAX_PROMPT_ENTRY_CHARS) throw new RangeError('资料条目「' + entryName + '」超过字符上限。');
+            totalChars += text.length;
+            if (totalChars > MAX_PROMPT_PACK_TOTAL_CHARS) throw new RangeError('创作资料内容总量超过 4,000,000 字符上限。');
             const priority = Number(entry.priority ?? 150);
             if (!Number.isFinite(priority) || priority < -1000 || priority > 1000) throw new RangeError('资料条目优先级必须在 -1000 到 1000 之间。');
             return {
@@ -75,6 +84,7 @@ export function normalizePromptPacks(input) {
             entries: normalizedEntries,
         };
     });
+    return packs;
 }
 
 export function createPromptPack(name, existing = []) {
@@ -132,8 +142,10 @@ export function exportPromptPacks(input) {
 }
 
 export function parsePromptPackImport(text) {
+    const source = String(text ?? '');
+    if (source.length > MAX_PROMPT_IMPORT_CHARS) throw new RangeError('导入文件超过 5,000,000 字符上限。');
     let parsed;
-    try { parsed = JSON.parse(String(text ?? '')); }
+    try { parsed = JSON.parse(source); }
     catch (error) { throw new Error('资料包 JSON 无法解析：' + error.message); }
     if (!parsed || parsed.format !== 'unbound-prompt-packs' || parsed.schemaVersion !== PROMPT_PACK_SCHEMA_VERSION) {
         throw new Error('不支持的创作资料包格式或版本。');
