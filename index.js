@@ -6,7 +6,7 @@ import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prom
 import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
-import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent, rebuildRecordProjection, appendSourceRevision, isUnselectedSwipeDeletion, canRebaseDeletedSwipe } from './source-lifecycle.js';
+import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent, rebuildRecordProjection, appendSourceRevision, isUnselectedSwipeDeletion, canRebaseDeletedSwipe, resolveSourceSwipeId } from './source-lifecycle.js';
 import { commitPersistence, needsCommittedSnapshotRestore, writeCommitPointerSafely } from './persistence-transaction.js';
 import { createSerialQueue } from './core/serial-queue.js';
 
@@ -713,8 +713,15 @@ async function onSourceChanged(eventType, ...args) {
             // currently represented in memory and therefore needs no quarantine.
             if (eventType === 'MESSAGE_SWIPE_DELETED') {
                 const payload = args[0];
-                const capturedSwipeId = [...(db.ledger ?? [])].reverse().find(entry =>
-                    entry.messageIndex === payload?.messageId && Number.isInteger(entry.swipeId))?.swipeId;
+                const capturedTurn = [...(db.ledger ?? [])].reverse().find(entry =>
+                    entry.messageIndex === payload?.messageId
+                    && Number.isInteger(entry.swipeId)
+                    && entry.contentHash
+                    && String(entry.source ?? '').startsWith('chat_message_reference'));
+                const capturedSwipeId = capturedTurn ? resolveSourceSwipeId({
+                    chatId, messageIndex: capturedTurn.messageIndex,
+                    swipeId: capturedTurn.swipeId, contentHash: capturedTurn.contentHash,
+                }, capturedTurn.seq, db.sourceRevisions) : null;
                 // ST has already updated message.swipe_id before emitting this event.
                 // Compare against the version memory actually captured, not the new
                 // selected index; deleting the last selected swipe otherwise looks
@@ -726,11 +733,6 @@ async function onSourceChanged(eventType, ...args) {
                 // and the selected text hash prove that the captured content survived.
                 if (Number.isInteger(capturedSwipeId) && Number.isInteger(payload?.swipeId)
                     && payload.swipeId < capturedSwipeId) {
-                    const capturedTurn = [...(db.ledger ?? [])].reverse().find(entry =>
-                        entry.messageIndex === payload.messageId
-                        && entry.swipeId === capturedSwipeId
-                        && entry.contentHash
-                        && String(entry.source ?? '').startsWith('chat_message_reference'));
                     const selectedMessage = ctx.chat?.[payload.messageId];
                     const selectedHash = selectedMessage ? await sha256(selectedMessage.mes ?? '') : null;
                     if (activeDb !== db || activeChatId !== chatId) return;
