@@ -36,6 +36,7 @@ const DEFAULT_SETTINGS = {
     promptPacks: [],
     promptBudgetChars: 10000,
     moduleStates: {},
+    installedResources: [],
 };
 
 let host;
