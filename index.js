@@ -6,7 +6,7 @@ import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prom
 import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
-import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent, rebuildRecordProjection, appendSourceRevision } from './source-lifecycle.js';
+import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent, rebuildRecordProjection, appendSourceRevision, isUnselectedSwipeDeletion } from './source-lifecycle.js';
 import { commitPersistence, needsCommittedSnapshotRestore, writeCommitPointerSafely } from './persistence-transaction.js';
 import { createSerialQueue } from './core/serial-queue.js';
 
@@ -713,9 +713,13 @@ async function onSourceChanged(eventType, ...args) {
             // currently represented in memory and therefore needs no quarantine.
             if (eventType === 'MESSAGE_SWIPE_DELETED') {
                 const payload = args[0];
-                const message = Number.isInteger(payload?.messageId) ? ctx.chat?.[payload.messageId] : null;
-                const selectedSwipeId = Number.isInteger(message?.swipe_id) ? message.swipe_id : 0;
-                if (Number.isInteger(payload?.swipeId) && payload.swipeId !== selectedSwipeId) return;
+                const capturedSwipeId = [...(db.ledger ?? [])].reverse().find(entry =>
+                    entry.messageIndex === payload?.messageId && Number.isInteger(entry.swipeId))?.swipeId;
+                // ST has already updated message.swipe_id before emitting this event.
+                // Compare against the version memory actually captured, not the new
+                // selected index; deleting the last selected swipe otherwise looks
+                // like deletion of an unselected alternate.
+                if (isUnselectedSwipeDeletion(payload?.swipeId, capturedSwipeId)) return;
             }
 
             // At the final message there are no downstream turns to invalidate.
