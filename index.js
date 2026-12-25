@@ -122,8 +122,12 @@ function getLegacyHandle() {
             setJson: ({ namespace, key, value }) => idbSet(`${namespace}:${chatId}:${key}`, value),
         },
         metadata: {
-            get: async () => getLiveContext()?.chatMetadata ?? {},
+            get: async () => {
+                if (currentStableChatId() !== chatId) throw new Error('当前聊天已切换，已取消读取旧会话元数据。');
+                return getLiveContext()?.chatMetadata ?? {};
+            },
             setExtension: async ({ namespace, value }) => {
+                if (currentStableChatId() !== chatId) throw new Error('当前聊天已切换，已取消写入旧会话提交指针。');
                 const context = getLiveContext();
                 const metadata = context?.chatMetadata;
                 if (!metadata || typeof metadata !== 'object') throw new Error('当前聊天元数据不可用，已拒绝写入记忆提交指针。');
@@ -131,7 +135,12 @@ function getLegacyHandle() {
                     metadata,
                     namespace,
                     value,
-                    save: () => getLiveContext()?.saveMetadata?.(),
+                    save: () => {
+                        if (currentStableChatId() !== chatId) throw new Error('保存记忆提交指针前聊天已切换。');
+                        const live = getLiveContext();
+                        if (typeof live?.saveMetadata !== 'function') throw new Error('SillyTavern 当前上下文不支持保存聊天元数据。');
+                        return live.saveMetadata();
+                    },
                 });
             },
         },
@@ -186,11 +195,14 @@ async function saveCurrentChatPromptPackIds(ids) {
         for (const key of Object.keys(target)) if (!(key in value)) delete target[key];
         Object.assign(target, value);
     };
+    if (currentStableChatId() !== chatId) throw new Error('保存资料包绑定前聊天已切换，操作已取消。');
     applyMetadata(next);
     try {
-        await getLiveContext()?.saveMetadata?.();
+        const live = getLiveContext();
+        if (typeof live?.saveMetadata !== 'function') throw new Error('SillyTavern 当前上下文不支持保存聊天元数据。');
+        await live.saveMetadata();
     } catch (error) {
-        applyMetadata(before);
+        if (currentStableChatId() === chatId) applyMetadata(before);
         throw error;
     }
 }
