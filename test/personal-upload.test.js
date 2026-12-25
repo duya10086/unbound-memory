@@ -29,7 +29,7 @@ test('personal resource registration retries a concurrent catalog update and pre
     if (method === 'GET') return contentsFile(catalog, 'sha-' + writes);
     writes += 1;
     if (writes === 1) {
-      catalog = { schemaVersion: 1, resources: [
+      catalog = { ...catalog, resources: [
         ...catalog.resources,
         { id: 'other-writer', type: 'worldbook', path: 'worldbooks/other.json' },
       ] };
