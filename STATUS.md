@@ -226,3 +226,6 @@
 - 新增 fake IndexedDB 测试覆盖 CRUD、连接复用、阻塞后重试、迟到成功关闭、读取错误、版本变更重开和停用时取消 pending open。
 - 当前代码 HEAD：`38bc036a2adacd4770fa286e7bda2ba20de48bc5`；GitHub Actions run `51788920528`：200/200 测试通过，`npm run check` 通过。
 - 这些是可控 IndexedDB 测试替身验证；浏览器真实 IndexedDB 配额耗尽、浏览器崩溃恢复和酒馆实机仍需单独验收。
+
+
+- 最终文档快照 HEAD：`f4c05701231e947ccb1fe54ba2711b857deba8c7`；GitHub Actions run `51789005512` 在该提交上再次验证 `npm test` 200/200、`npm run check` 通过。
