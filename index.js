@@ -1248,11 +1248,13 @@ async function createCreatorPromptPack() {
     try {
         const name = document.getElementById('ubt-prompt-pack-name').value;
         const description = document.getElementById('ubt-prompt-pack-description').value;
-        const pack = createPromptPack(name, settings.promptPacks);
+        const nextPacks = normalizePromptPacks(settings.promptPacks ?? []);
+        const pack = createPromptPack(name, nextPacks);
         pack.description = String(description ?? '').trim();
-        settings.promptPacks.push(pack);
-        if (activeChatId) await saveCurrentChatPromptPackIds([...getCurrentChatPromptPackIds(), pack.id]);
+        nextPacks.push(pack);
+        settings.promptPacks = normalizePromptPacks(nextPacks);
         await persistPromptLibrary();
+        if (activeChatId) await saveCurrentChatPromptPackIds([...getCurrentChatPromptPackIds(), pack.id]);
         document.getElementById('ubt-prompt-pack-name').value = '';
         document.getElementById('ubt-prompt-pack-description').value = '';
         setStatus('已创建创作资料包：' + pack.name);
@@ -1262,7 +1264,8 @@ async function createCreatorPromptPack() {
 async function saveCreatorPromptEntry() {
     try {
         const packId = document.getElementById('ubt-prompt-entry-pack').value;
-        const pack = settings.promptPacks.find(item => item.id === packId);
+        const nextPacks = normalizePromptPacks(settings.promptPacks ?? []);
+        const pack = nextPacks.find(item => item.id === packId);
         if (!pack) throw new Error('请先创建并选择一个资料包。');
         const input = {
             name: document.getElementById('ubt-prompt-entry-name').value,
@@ -1271,7 +1274,7 @@ async function saveCreatorPromptEntry() {
             content: document.getElementById('ubt-prompt-entry-content').value,
         };
         if (editingPromptEntry) {
-            const oldPack = settings.promptPacks.find(item => item.id === editingPromptEntry.packId);
+            const oldPack = nextPacks.find(item => item.id === editingPromptEntry.packId);
             const entry = oldPack?.entries.find(item => item.id === editingPromptEntry.entryId);
             if (!entry) throw new Error('正在编辑的资料条目已不存在，请重新选择。');
             if (oldPack.id !== pack.id && pack.entries.some(item => item.id === entry.id)) throw new Error('目标资料包中已有相同条目 ID。');
@@ -1282,6 +1285,8 @@ async function saveCreatorPromptEntry() {
             const updated = addPromptPackEntry(pack, input);
             pack.entries = updated.entries;
         }
+        // Validate the complete candidate collection before replacing live settings.
+        settings.promptPacks = normalizePromptPacks(nextPacks);
         resetPromptEntryEditor();
         await persistPromptLibrary();
         setStatus('创作资料条目已保存');
