@@ -144,6 +144,7 @@ export function mountLibraryCenter(container, {
     let localPresetApiId = '';
     let loading = false;
     let localLoading = false;
+    let localReloadRequested = false;
 
     function render() {
         const query = search.value.trim().toLocaleLowerCase();
@@ -461,8 +462,13 @@ export function mountLibraryCenter(container, {
     }
 
     async function loadLocalResources() {
-        if (localLoading) return;
+        if (localLoading) {
+            // Coalesce API changes during an in-flight read into one fresh read.
+            localReloadRequested = true;
+            return;
+        }
         localLoading = true;
+        localReloadRequested = false;
         localRefresh.disabled = true;
         localStatus.textContent = '正在读取酒馆本地预设、角色卡和世界书……';
         try {
@@ -497,6 +503,10 @@ export function mountLibraryCenter(container, {
         } finally {
             localLoading = false;
             localRefresh.disabled = false;
+            if (localReloadRequested) {
+                localReloadRequested = false;
+                void loadLocalResources();
+            }
         }
     }
 
