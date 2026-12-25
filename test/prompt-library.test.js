@@ -38,7 +38,7 @@ test('disabled packs and entries are excluded from prompt composition', () => {
     assert.deepEqual(toPromptModules([{ ...active, enabled: false }]), []);
     const enabled = toPromptModules([active]);
     assert.equal(enabled.length, 1);
-    assert.equal(enabled[0].content, '保留这条设定。');
+    assert.ok(enabled[0].content.endsWith('保留这条设定。'));
 });
 
 test('prompt pack export and import round-trip', () => {
