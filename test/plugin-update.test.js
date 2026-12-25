@@ -122,3 +122,27 @@ test('SillyTavern updater reports server-side Git failures for ZIP fallback', as
     });
     await assert.rejects(adapter.updateExtension('unbound-memory'), /git pull timed out/);
 });
+
+
+test('SillyTavern updater rejects credentialed, nonstandard-port, and decorated GitHub remotes', async () => {
+    for (const remoteUrl of [
+        'https://github.com:444/owner/repo.git',
+        'https://user@github.com/owner/repo.git',
+        'https://github.com/owner/repo.git?redirect=elsewhere',
+        'https://github.com/owner/repo.git#fragment',
+    ]) {
+        let updateRequested = false;
+        const adapter = createSillyTavernAdapter({
+            getRuntime: async () => runtime(),
+            fetchImpl: async url => {
+                if (url.endsWith('/version')) return response(installed({ remoteUrl }));
+                updateRequested = true;
+                return response({ shortCommitHash: 'abc1234', remoteUrl: 'https://github.com/owner/repo' });
+            },
+        });
+        await assert.rejects(adapter.updateExtension('unbound-memory', {
+            expectedRemoteUrl: 'https://github.com/owner/repo',
+        }), /远程仓库与官方仓库不一致/);
+        assert.equal(updateRequested, false, remoteUrl);
+    }
+});
