@@ -68,7 +68,7 @@ test('SillyTavern worldbook import uses native upload API and avoids overwriting
     assert.equal(requests[0].options.headers['X-CSRF-Token'], 'test');
     assert.equal(requests[1].options.method, 'POST');
     assert.equal(requests[1].options.headers['X-CSRF-Token'], 'test');
-    assert.deepEqual(headerOptions, [undefined, { omitContentType: true }]);
+    assert.deepEqual(headerOptions, [null, { omitContentType: true }]);
     assert.equal(requests[1].options.cache, 'no-cache');
     assert.equal('Content-Type' in requests[1].options.headers, false);
     assert.equal(appended[0][0], 'avatar');
