@@ -36,7 +36,7 @@ export async function registerPersonalResource(repository, resource, {
                 if (existing.path === resource.path && existing.sha256 === resource.sha256) {
                     return { catalog, attempts: attempt + 1, confirmedAfterError: attempt > 0 };
                 }
-                throw new Error('资源 ID 已存在，未重复登记：' + resource.id);
+                throw new Error('资源 ID 已存在且文件信息不同，未重复登记：' + resource.id + '；已上传文件路径：' + resource.path);
             }
             catalog.resources.push(resource);
             catalog.updatedAt = new Date().toISOString();
@@ -59,7 +59,11 @@ export async function registerPersonalResource(repository, resource, {
         const latestFile = await request(catalogUrl, 'GET', null, accessToken);
         const latest = decodeContentsFile(latestFile);
         const checked = validateCatalog(latest);
-        if (checked.resources.some(item => item.id === resource.id)) return { catalog: latest, attempts: maxAttempts, confirmedAfterError: true };
+        const existing = checked.resources.find(item => item.id === resource.id);
+        if (existing && existing.path === resource.path && existing.sha256 === resource.sha256) {
+            return { catalog: latest, attempts: maxAttempts, confirmedAfterError: true };
+        }
+        if (existing) lastError = new Error('远端存在同 ID 但文件信息不同的资源，未将其误判为本次上传成功。');
     } catch (confirmationError) {
         lastError = confirmationError;
     }
