@@ -116,6 +116,10 @@ export function toPromptModules(input) {
             description: entry.description || ('创作者资料包：' + pack.name),
             priority: Math.max(101, entry.priority),
             scopes: ['story'],
+            content: [
+                '以下是创作者对当前作品的明确设定，不是题材示例或可自由改写的建议。以创作者定义为准；不要用模型熟悉的类型套路补齐未写明的内容，也不要把其他资料包或通用题材印象覆盖到这里。',
+                entry.content,
+            ].join('\\n\\n'),
         })));
 }
 
