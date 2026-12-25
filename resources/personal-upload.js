@@ -30,7 +30,11 @@ export async function registerPersonalResource(repository, resource, {
         try {
             const catalogFile = await request(catalogUrl, 'GET', null, accessToken);
             const catalog = validateCatalog(decodeContentsFile(catalogFile));
-            if (catalog.resources.some(item => item.id === resource.id)) {
+            const existing = catalog.resources.find(item => item.id === resource.id);
+            if (existing) {
+                if (existing.path === resource.path && existing.sha256 === resource.sha256) {
+                    return { catalog, attempts: attempt + 1, confirmedAfterError: attempt > 0 };
+                }
                 throw new Error('资源 ID 已存在，未重复登记：' + resource.id);
             }
             catalog.resources.push(resource);
