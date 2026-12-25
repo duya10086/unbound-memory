@@ -73,7 +73,8 @@ export function isRecordSourceCurrent(record, chat, chatId, db = null) {
         const message = chat?.[source.messageIndex];
         if (!message) return false;
         const selectedSwipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
-        const resolvedSwipeId = resolveSourceSwipeId(source, record?.seq, db?.sourceRevisions);\n        if (source.swipeId != null && resolvedSwipeId !== selectedSwipeId) return false;
+        const resolvedSwipeId = resolveSourceSwipeId(source, record?.seq, db?.sourceRevisions);
+        if (source.swipeId != null && resolvedSwipeId !== selectedSwipeId) return false;
     }
     return true;
 }
@@ -124,7 +125,8 @@ export function isSourceRefCurrent(source, chat, chatId, dirtyIndex = null, cont
     const message = chat?.[source.messageIndex];
     if (!message) return false;
     const selectedSwipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
-    const resolvedSwipeId = resolveSourceSwipeId(source, sourceSequence, sourceRevisions);\n    if (source.swipeId != null && resolvedSwipeId !== selectedSwipeId) return false;
+    const resolvedSwipeId = resolveSourceSwipeId(source, sourceSequence, sourceRevisions);
+    if (source.swipeId != null && resolvedSwipeId !== selectedSwipeId) return false;
     if (Object.prototype.hasOwnProperty.call(source, 'contentHash') && contentHashes?.has?.(source.messageIndex)) {
         const currentHash = contentHashes.get(source.messageIndex);
         if (!source.contentHash || !currentHash || source.contentHash !== currentHash) return false;
