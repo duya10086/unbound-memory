@@ -6,6 +6,7 @@ import { githubService } from '../core/github-service.js';
 import { parsePresetText } from './presets/parser.js';
 import { parseCharacterJson, parseCharacterPng } from './characters/parser.js';
 import { readBoundedResourceBlob } from '../resources/download-limits.js';
+import { findInstalledResource, findResourceUpdate } from '../core/installed-resources.js';
 
 
 const DEFAULT_REPOSITORY = 'https://github.com/duya10086/u-assets-7f3c2';
@@ -47,7 +48,13 @@ function safeFilename(resource) {
     return leaf.replace(/[\\\\/:*?"<>|]/g, '_');
 }
 
-export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY, uploadsRepository = DEFAULT_UPLOAD_REPOSITORY, branch = DEFAULT_BRANCH } = {}) {
+export function mountLibraryCenter(container, {
+    repository = DEFAULT_REPOSITORY,
+    uploadsRepository = DEFAULT_UPLOAD_REPOSITORY,
+    branch = DEFAULT_BRANCH,
+    getInstalledResources = () => [],
+    onResourceInstalled = async () => {},
+} = {}) {
     if (!container) throw new Error('资源中心容器不存在。');
     if (!getPlatformAdapter('sillytavern-1.19.1')) registerPlatformAdapter(createSillyTavernAdapter());
     container.replaceChildren();
@@ -196,37 +203,9 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
                 importButton.disabled = true;
                 const previous = importButton.textContent;
                 importButton.textContent = '导入中…';
-                try {
-                    const sourceRepository = resource._repository || repository;
-                    const sourceBranch = resource._branch || branch;
-                    const sourceToken = resource._source === 'personal' ? token.value.trim() : '';
-                    const response = await downloadLibraryResource(sourceRepository, resource, { branch: sourceBranch, accessToken: sourceToken });
-                    const blob = await readBoundedResourceBlob(response);
-                    if (resource.sha256) {
-                        const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-                        const actual = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-                        if (actual.toLowerCase() !== resource.sha256.toLowerCase()) {
-                            throw new Error('SHA-256 校验失败，已取消导入。');
-                        }
-                    }
-                    const filename = safeFilename(resource);
-                    const file = new File([blob], filename, { type: resource.format === 'png' ? 'image/png' : 'application/json' });
-                    const adapter = getPlatformAdapter('sillytavern-1.19.1');
-                    if (!adapter) throw new Error('酒馆适配器未加载。');
-                    if (resource.type === 'character') {
-                        const result = await adapter.importCharacter(file);
-                        status.textContent = '已导入酒馆角色卡：' + result.fileName;
-                    } else if (resource.type === 'worldbook') {
-                        if (typeof adapter.importWorldbook !== 'function') throw new Error('当前酒馆适配器不支持世界书导入。');
-                        const result = await adapter.importWorldbook(file, { name: resource.name });
-                        status.textContent = '已导入酒馆世界书：' + result.name;
-                    } else {
-                        const result = await adapter.importPreset(file, { name: resource.name });
-                        status.textContent = '已导入酒馆预设：' + result.name + '（' + result.apiId + '，未切换当前预设）';
-                    }
-                } catch (error) {
-                    status.textContent = '导入失败：' + error.message;
-                } finally {
+                try { await importResource(resource); }
+                catch (error) { status.textContent = '导入失败：' + error.message; }
+                finally {
                     importButton.disabled = false;
                     importButton.textContent = previous;
                 }
@@ -235,6 +214,65 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
             card.append(top, description, meta, actions);
             list.append(card);
         }
+    }
+
+    async function importResource(resource, statusTarget = status) {
+        const sourceRepository = resource._repository || repository;
+        const sourceBranch = resource._branch || branch;
+        const sourceToken = resource._source === 'personal' ? token.value.trim() : '';
+        const response = await downloadLibraryResource(sourceRepository, resource, { branch: sourceBranch, accessToken: sourceToken });
+        const blob = await readBoundedResourceBlob(response);
+        if (resource.sha256) {
+            const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+            const actual = [...new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('');
+            if (actual.toLowerCase() !== resource.sha256.toLowerCase()) {
+                throw new Error('SHA-256 校验失败，已取消导入。');
+            }
+        }
+        const filename = safeFilename(resource);
+        const file = new File([blob], filename, { type: resource.format === 'png' ? 'image/png' : 'application/json' });
+        const adapter = getPlatformAdapter('sillytavern-1.19.1');
+        if (!adapter) throw new Error('酒馆适配器未加载。');
+
+        let localName = '';
+        let apiId = null;
+        let successText = '';
+        if (resource.type === 'character') {
+            const result = await adapter.importCharacter(file);
+            localName = result.fileName;
+            successText = '已导入酒馆角色卡：' + result.fileName;
+        } else if (resource.type === 'worldbook') {
+            if (typeof adapter.importWorldbook !== 'function') throw new Error('当前酒馆适配器不支持世界书导入。');
+            const result = await adapter.importWorldbook(file, { name: resource.name });
+            localName = result.name;
+            successText = '已导入酒馆世界书：' + result.name;
+        } else if (resource.type === 'preset') {
+            const result = await adapter.importPreset(file, { name: resource.name });
+            localName = result.name;
+            apiId = result.apiId;
+            successText = '已导入酒馆预设：' + result.name + '（' + result.apiId + '，未切换当前预设）';
+        } else {
+            throw new Error('当前资源类型不支持导入酒馆。');
+        }
+
+        try {
+            await onResourceInstalled({
+                resourceId: resource.id,
+                type: resource.type,
+                resourceName: resource.name,
+                localName,
+                apiId,
+                version: resource.version,
+                sha256: resource.sha256 ?? null,
+                installedAt: new Date().toISOString(),
+            });
+            successText += ' · 已记录资源版本';
+        } catch (error) {
+            successText += ' · 版本记录未保存：' + error.message;
+        }
+        statusTarget.textContent = successText;
+        await loadLocalResources();
+        return { localName, apiId };
     }
 
     function safeLocalFilename(value) {
