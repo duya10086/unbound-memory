@@ -94,7 +94,7 @@ test('catalog rejects malformed metadata and unsafe path segments', () => {
   assert.throws(() => validateCatalog({ resources: [{ ...valid, path: 'presets//safe.json' }] }), /文件路径无效/);
   assert.throws(() => validateCatalog({ resources: [{ ...valid, path: 'presets\\\\safe.json' }] }), /文件路径无效/);
   assert.throws(() => validateCatalog({ resources: [{ ...valid, sha256: 'not-a-hash' }] }), /SHA-256/);
-  assert.throws(() => validateCatalog({ resources: [{ ...valid, name: '   ' }] }), /名称或描述/);
+  assert.throws(() => validateCatalog({ resources: [{ ...valid, name: '   ' }] }), /名称、描述或元数据长度无效/);
   assert.throws(() => validateCatalog({ resources: [{ ...valid, tags: Array(41).fill('tag') }] }), /标签数量/);
 });
 
