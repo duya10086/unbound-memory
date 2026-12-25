@@ -10,7 +10,7 @@ import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
 import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent, rebuildRecordProjection, appendSourceRevision, isUnselectedSwipeDeletion, canRebaseDeletedSwipe, resolveSourceSwipeId } from './source-lifecycle.js';
 import { commitPersistence, needsCommittedSnapshotRestore, writeCommitPointerSafely } from './persistence-transaction.js';
 import { createSerialQueue } from './core/serial-queue.js';
-import { CHAT_PROMPT_PACKS_KEY, readChatPromptPackIds, withChatPromptPackIds } from './core/chat-prompt-selection.js';
+import { readChatPromptPackIds, withChatPromptPackIds } from './core/chat-prompt-selection.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
