@@ -147,3 +147,16 @@ test('worldbook export rejects path-like names before calling the host', async (
     await assert.rejects(adapter.exportWorldbook('../secret'), /文件名无效/);
     assert.equal(calls, 0);
 });
+
+
+test('terminal groups platform modules by creation and resource-management responsibilities', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const entry = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
+    assert.match(entry, /title: '创作系统'/);
+    assert.match(entry, /title: '资源管理'/);
+    assert.match(entry, /'prompt-orchestrator', 'memory-engine'/);
+    assert.match(entry, /'resource-center'/);
+});
