@@ -154,7 +154,7 @@ test('NovelAI imported preset uses the same converted shape in the in-memory lis
     });
     await adapter.importPreset(makePresetFile(source), { name: 'Novel' });
     assert.deepEqual(manager.saved[0].preset, source);
-    assert.equal(manager.getPresetList().presets[0], converted);
+    assert.deepEqual(manager.getPresetList().presets[0], converted);
 });
 
 test('preset importer rejects unsupported API types before saving', async () => {
