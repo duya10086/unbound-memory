@@ -269,6 +269,9 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         const version = uploadVersion.value.trim();
         if (!accessToken) throw new Error('请先填写 GitHub Fine-grained Token。');
         if (!file || !name) throw new Error('请填写资源名称并选择文件。');
+        if (name.length > 160 || uploadDescription.value.trim().length > 2000) {
+            throw new Error('资源名称最多 160 字符，描述最多 2,000 字符。');
+        }
         if (!isValidResourceVersion(version)) throw new Error('版本号请使用 x.y.z 或 x.y.z-beta 格式。');
         if (file.size > 20 * 1024 * 1024) throw new Error('单文件暂限 20 MB。');
         const extension = file.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
@@ -296,7 +299,8 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         const digest = await crypto.subtle.digest('SHA-256', bytes);
         const sha256 = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
         const slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'resource';
-        const id = slug + '-' + Date.now().toString(36);
+        const uniqueSuffix = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+        const id = slug + '-' + uniqueSuffix;
         const folder = type === 'preset' ? 'presets' : type === 'character' ? 'character-cards' : type === 'worldbook' ? 'worldbooks' : 'scripts';
         const path = folder + '/' + id + '-v' + version + '.' + extension;
         const apiRoot = repositoryApiRoot(uploadsRepository);
