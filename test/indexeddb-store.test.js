@@ -20,33 +20,40 @@ function makeFakeIndexedDB({ blockFirstOpen = false, failRead = false } = {}) {
                 createObjectStore(store) { stores.add(store); },
                 transaction(storeName, mode) {
                     assert.equal(stores.has(storeName), true);
-                    const transaction = { error: null, mode, objectStore() {
-                        return {
-                            get(key) {
-                                const req = { result: undefined, error: null };
-                                queueMicrotask(() => {
-                                    if (failRead) {
-                                        req.error = new Error('read failed');
-                                        req.onerror?.();
-                                        transaction.error = req.error;
-                                        transaction.onabort?.();
-                                    } else {
-                                        req.result = data.get(key);
-                                        req.onsuccess?.();
-                                    }
-                                });
-                                return req;
-                            },
-                            put(value, key) {
-                                data.set(key, structuredClone(value));
-                                queueMicrotask(() => transaction.oncomplete?.());
-                            },
-                            delete(key) {
-                                data.delete(key);
-                                queueMicrotask(() => transaction.oncomplete?.());
-                            },
-                        };
-                    } }, close() { closed += 1; },
+                    const transaction = {
+                        error: null,
+                        mode,
+                        objectStore() {
+                            return {
+                                get(key) {
+                                    const req = { result: undefined, error: null };
+                                    queueMicrotask(() => {
+                                        if (failRead) {
+                                            req.error = new Error('read failed');
+                                            req.onerror?.();
+                                            transaction.error = req.error;
+                                            transaction.onabort?.();
+                                        } else {
+                                            req.result = data.get(key);
+                                            req.onsuccess?.();
+                                        }
+                                    });
+                                    return req;
+                                },
+                                put(value, key) {
+                                    data.set(key, structuredClone(value));
+                                    queueMicrotask(() => transaction.oncomplete?.());
+                                },
+                                delete(key) {
+                                    data.delete(key);
+                                    queueMicrotask(() => transaction.oncomplete?.());
+                                },
+                            };
+                        },
+                    };
+                    return transaction;
+                },
+                close() { closed += 1; },
                 onversionchange: null,
             };
             databases.push(database);
