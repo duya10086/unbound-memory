@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
+
+const runtime = { getRequestHeaders: () => ({ 'X-CSRF-Token': 'csrf' }), main_api: 'openai' };
+
+test('local preset listing uses the native manager and marks the active preset without selecting anything', async () => {
+    const manager = {
+        getAllPresets: () => ['Default', 'Story'],
+        getPresetList: () => ({
+            presets: [{ temperature: 0.7 }, { temperature: 0.9 }],
+            preset_names: { Default: 0, Story: 1 },
+        }),
+        isKeyedApi: () => false,
+        getSelectedPresetName: () => 'Default',
+    };
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => runtime,
+        getPresetManagerModule: async () => ({ getPresetManager: api => api === 'openai' ? manager : null }),
+        fetchImpl: async () => { throw new Error('no request expected'); },
+    });
+    const result = await adapter.listPresets();
+    assert.equal(result.apiId, 'openai');
+    assert.equal(result.selectedName, 'Default');
+    assert.deepEqual(result.presets.map(item => [item.name, item.selected, item.preset?.temperature]), [
+        ['Default', true, 0.7],
+        ['Story', false, 0.9],
+    ]);
+});
+
+test('keyed preset managers map preset names by index without mutating the host list', async () => {
+    const names = ['Default', 'Advanced'];
+    const presets = [{ value: 1 }, { value: 2 }];
+    const manager = {
+        getAllPresets: () => [...names],
+        getPresetList: () => ({ presets, preset_names: names }),
+        isKeyedApi: () => true,
+        getSelectedPresetName: () => 'Advanced',
+    };
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ ...runtime, main_api: 'context' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
+    });
+    const result = await adapter.listPresets();
+    result.presets[1].preset.value = 999;
+    assert.equal(presets[1].value, 2);
+    assert.equal(result.presets[1].selected, true);
+});
+
+test('local character listing calls the native all-characters endpoint', async () => {
+    let request;
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => runtime,
+        fetchImpl: async (url, options) => {
+            request = { url, options };
+            return { ok: true, status: 200, json: async () => [
+                { name: 'Alice', avatar: 'Alice.png', description: 'desc', tags: ['a'] },
+                { name: 'invalid', avatar: null },
+            ] };
+        },
+    });
+    const result = await adapter.listCharacters();
+    assert.equal(request.url, '/api/characters/all');
+    assert.equal(request.options.method, 'POST');
+    assert.deepEqual(JSON.parse(request.options.body), {});
+    assert.deepEqual(result, [{ name: 'Alice', avatar: 'Alice.png', description: 'desc', tags: ['a'] }]);
+});
+
+test('character export validates the avatar and returns the requested native export format', async () => {
+    let request;
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => runtime,
+        fetchImpl: async (url, options) => {
+            request = { url, options };
+            return { ok: true, status: 200, blob: async () => new Blob(['card']) };
+        },
+    });
+    await assert.rejects(adapter.exportCharacter('../Alice.png'), /文件名无效/);
+    const result = await adapter.exportCharacter('Alice.png', 'png');
+    assert.equal(request.url, '/api/characters/export');
+    assert.deepEqual(JSON.parse(request.options.body), { avatar_url: 'Alice.png', format: 'png' });
+    assert.equal(result.filename, 'Alice.png');
+    assert.equal(await result.blob.text(), 'card');
+});
