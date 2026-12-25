@@ -1092,7 +1092,7 @@ async function downloadUpdateZip() {
         anchor.click();
         anchor.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1500);
-        setUpdateInfo('ZIP 备用包已下载。请在酒馆目录外解压，备份后再替换插件文件。', 'good');
+        setUpdateInfo('ZIP 备用包已下载。请先在临时目录解压并备份插件，再覆盖源文件；若原目录有 .git 文件夹，请保留它。', 'good');
     } catch (error) {
         setUpdateInfo('ZIP 下载失败：' + error.message, 'bad');
     } finally {
@@ -1122,7 +1122,7 @@ async function runExtensionUpdate() {
         button.hidden = true;
         if (zipLink) zipLink.hidden = true;
     } catch (error) {
-        setUpdateInfo('酒馆自动更新失败：' + error.message + '。可以使用 ZIP 备用包；下载后备份并替换插件目录，再刷新酒馆。', 'bad');
+        setUpdateInfo('酒馆自动更新失败：' + error.message + '。可以使用 ZIP 备用包；请在临时目录解压、备份后覆盖源文件，并保留原 .git 文件夹。', 'bad');
         if (zipLink) zipLink.hidden = false;
     } finally {
         button.disabled = false;
@@ -1647,7 +1647,7 @@ function mountPanel() {
               <button id="ubm-update-now" type="button" hidden>尝试酒馆自动更新</button>
               <button id="ubm-install-update" type="button" hidden>下载 ZIP 备用包</button>
             </div>
-            <p class="ubm-note">私有仓库需填写对 unbound-memory 具有 Contents: Read-only 权限的 Fine-grained PAT；令牌仅保存在当前页面内存，不写入酒馆设置。自动更新前会核对插件来源和 main 分支；来源不符或非 Git 安装会停止自动更新。Git 拉取失败时可通过同一令牌下载 ZIP 备用包，再在酒馆目录外解压、备份并手动替换插件文件。更新前请保留记忆数据库，切勿清除浏览器站点数据；服务器 Git 拉取不提供本扩展可控的自动回滚。</p>
+            <p class="ubm-note">私有仓库需填写对 unbound-memory 具有 Contents: Read-only 权限的 Fine-grained PAT；令牌仅保存在当前页面内存，不写入酒馆设置。自动更新前会核对插件来源和 main 分支；来源不符或非 Git 安装会停止自动更新。Git 拉取失败时可通过同一令牌下载 ZIP 备用包，再在临时目录解压、备份后覆盖插件源文件；若原目录有 .git 文件夹，必须保留。更新前请保留记忆数据库，切勿清除浏览器站点数据；服务器 Git 拉取不提供本扩展可控的自动回滚。</p>
           </section></section>
       </div>
     `;
