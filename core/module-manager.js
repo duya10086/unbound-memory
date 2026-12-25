@@ -118,6 +118,25 @@ export function createModuleManager({ onError = console.error } = {}) {
         }
     }
 
+    async function startWithRollback(id, context) {
+        const startedBefore = new Set(started);
+        try {
+            return await startOne(id, context);
+        } catch (error) {
+            // Directly enabling a module may have started its dependencies first.
+            // Roll back only dependencies started by this attempt, in reverse order;
+            // modules that were already running before the attempt remain untouched.
+            const newlyStarted = [...started].filter(moduleId => !startedBefore.has(moduleId));
+            for (const moduleId of newlyStarted.reverse()) {
+                try { await stopOne(moduleId, context); }
+                catch (rollbackError) {
+                    report('[Unbound Toolbox] failed to roll back dependency "' + moduleId + '" after startup failure', rollbackError);
+                }
+            }
+            throw error;
+        }
+    }
+
     async function stopOne(id, context) {
         const module = modules.get(id);
         if (!module) throw new Error('Unknown module: ' + id);
@@ -208,7 +227,7 @@ export function createModuleManager({ onError = console.error } = {}) {
         return enqueue(async () => {
             // Validate the complete graph before changing runtime state.
             resolveOrder();
-            return startOne(id, context);
+            return startWithRollback(id, context);
         });
     }
 
@@ -229,14 +248,14 @@ export function createModuleManager({ onError = console.error } = {}) {
             if (!modules.has(id)) throw new Error('Unknown module: ' + id);
             const next = Boolean(value);
             if (enabled.get(id) === next) {
-                return next ? startOne(id, context) : stopOne(id, context);
+                return next ? startWithRollback(id, context) : stopOne(id, context);
             }
 
             if (next) {
                 enabled.set(id, true);
                 try {
                     resolveOrder();
-                    return await startOne(id, context);
+                    return await startWithRollback(id, context);
                 } catch (error) {
                     enabled.set(id, false);
                     throw error;
