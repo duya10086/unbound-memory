@@ -1072,7 +1072,7 @@ async function runExtensionUpdate() {
     setUpdateInfo('正在请求酒馆服务器更新插件，请稍候……');
     try {
         updateAdapter ??= createSillyTavernAdapter();
-        const result = await updateAdapter.updateExtension(EXT_ID, { global: scope === 'global' });
+        const result = await updateAdapter.updateExtension(EXT_ID, { global: scope === 'global', expectedRemoteUrl: UPDATE_REPOSITORY, expectedBranch: 'main' });
         if (result.isUpToDate) {
             setUpdateInfo('酒馆服务器报告当前 Git 版本已是最新（' + result.shortCommitHash + '）。如果版本清单仍显示有更新，请检查安装分支。', 'good');
         } else {
