@@ -1392,6 +1392,25 @@ function registerApplicationModules() {
     });
 }
 
+function renderOverviewModuleStates() {
+    if (!moduleManager) return;
+    const modules = new Map(moduleManager.list().map(module => [module.id, module]));
+    for (const [id, elementId] of [
+        ['memory-engine', 'ubt-overview-memory-state'],
+        ['prompt-orchestrator', 'ubt-overview-prompt-state'],
+        ['resource-center', 'ubt-overview-resource-state'],
+    ]) {
+        const element = document.getElementById(elementId);
+        const module = modules.get(id);
+        if (!element || !module) continue;
+        const state = !module.enabled ? '已停用'
+            : !module.started ? (module.status && module.status !== '等待会话' ? '启动失败' : '未启动')
+                : (module.status || '运行中');
+        element.textContent = state;
+        element.dataset.state = !module.enabled ? 'disabled' : module.started ? 'running' : 'inactive';
+    }
+}
+
 function renderApplicationModules() {
     const container = document.getElementById('ubt-app-module-list');
     if (!container || !moduleManager) return;
@@ -1409,6 +1428,7 @@ function renderApplicationModules() {
                 settings.moduleStates = Object.fromEntries(moduleManager.list().map(item => [item.id, item.enabled]));
                 await saveSettings();
                 renderApplicationModules();
+                renderOverviewModuleStates();
                 renderPromptModules();
                 renderPromptLibrary();
                 setStatus(module.name + (checkbox.checked ? '已启用' : '已停用'));
@@ -1425,6 +1445,7 @@ function renderApplicationModules() {
         row.append(checkbox, copy);
         container.append(row);
     }
+    renderOverviewModuleStates();
 }
 
 function setTerminalView(view) {
@@ -1474,7 +1495,11 @@ function mountPanel() {
         <div class="ubt-module-grid" aria-label="功能模块">
           <div class="ubt-module-tile ubt-module-active">
             <div class="ubt-module-icon">◈</div><div class="ubt-module-name">记忆引擎</div>
-            <div class="ubt-module-desc">会话记忆 · 检索 · 继承</div><span class="ubt-module-state">运行中</span>
+            <div class="ubt-module-desc">会话记忆 · 检索 · 继承</div><span id="ubt-overview-memory-state" class="ubt-module-state">等待启动</span>
+          </div>
+          <div class="ubt-module-tile">
+            <div class="ubt-module-icon">✎</div><div class="ubt-module-name">AI 创作规则</div>
+            <div class="ubt-module-desc">提示词编排 · 叙事规则 · 创作者资料库</div><span id="ubt-overview-prompt-state" class="ubt-module-state">等待启动</span>
           </div>
           <div class="ubt-module-tile">
             <div class="ubt-module-icon">▤</div><div class="ubt-module-name">预设管理</div>
@@ -1486,7 +1511,7 @@ function mountPanel() {
           </div>
           <div class="ubt-module-tile">
             <div class="ubt-module-icon">⌘</div><div class="ubt-module-name">GitHub 资源中心</div>
-            <div class="ubt-module-desc">正式资源 · 个人资源 · 插件脚本</div><span class="ubt-module-state">已接入</span>
+            <div class="ubt-module-desc">正式资源 · 个人资源 · 插件脚本</div><span id="ubt-overview-resource-state" class="ubt-module-state">等待启动</span>
           </div>
         </div>
         </section>
@@ -2027,15 +2052,20 @@ export async function activate() {
     host = { api: { chat: { current: { handle: getLegacyHandle } }, extension: { store: getGlobalStore() } } };
     await loadSettings();
     registerApplicationModules();
-    if (moduleManager.isEnabled('prompt-orchestrator')) await moduleManager.start('prompt-orchestrator', { context: ctx });
     mountPanel();
-    if (moduleManager.isEnabled('memory-engine')) await moduleManager.start('memory-engine', { context: ctx });
-    if (moduleManager.isEnabled('resource-center')) await moduleManager.start('resource-center', { context: ctx });
+    const startupResults = await moduleManager.startAll({ context: ctx });
+    const startupFailures = startupResults.filter(result => result.ok === false);
+    if (startupFailures.length) {
+        lastStatus = '部分模块启动失败：' + startupFailures.map(result => result.id).join('、');
+    } else {
+        lastStatus = '无界终端模块已完成启动检查';
+    }
     renderApplicationModules();
+    renderOverviewModuleStates();
     renderPromptModules();
     try {
         await loadCurrentChat(true);
-        lastStatus = '记忆插件已启动；当前会话已隔离加载';
+        if (!startupFailures.length) lastStatus = '无界终端已启动；当前会话已隔离加载';
     } catch (error) {
         lastStatus = error.message;
     }
