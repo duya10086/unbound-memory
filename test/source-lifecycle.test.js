@@ -8,6 +8,7 @@ import {
     isSourceRefCurrent,
     rebuildRecordProjection,
     appendSourceRevision,
+    isUnselectedSwipeDeletion,
 } from '../source-lifecycle.js';
 
 const record = (recordId, messageIndex, swipeId, chatId = 'chat-a') => ({
@@ -272,4 +273,13 @@ test('source revision markers compact repeated edits at the same message index',
     ]);
     appendSourceRevision(db, { messageIndex: 2, sequence: 8, eventType: 'older-event' });
     assert.equal(db.sourceRevisions.find(item => item.messageIndex === 2).sequence, 9);
+});
+
+
+test('only a swipe strictly after the captured version is ignored on deletion', () => {
+    assert.equal(isUnselectedSwipeDeletion(3, 1), true);
+    assert.equal(isUnselectedSwipeDeletion(1, 1), false);
+    assert.equal(isUnselectedSwipeDeletion(0, 1), false);
+    assert.equal(isUnselectedSwipeDeletion(3, null), false);
+    assert.equal(isUnselectedSwipeDeletion(null, 1), false);
 });
