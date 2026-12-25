@@ -11,7 +11,7 @@ function contentsFile(catalog, sha = 'catalog-sha') {
 }
 
 function decodeWrittenCatalog(body) {
-  return JSON.parse(decodeURIComponent(escape(Buffer.from(body.content, 'base64').toString('binary'))));
+  return JSON.parse(Buffer.from(body.content, 'base64').toString('utf8'));
 }
 
 const resource = {
