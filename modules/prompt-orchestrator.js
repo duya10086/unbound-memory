@@ -173,7 +173,7 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
         if (existing.includes(marker)) return { prompt: existing, injected: false, reason: 'already-injected' };
         const content = compose({ ...options, existingText: existing });
         if (!content) return { prompt: existing, injected: false, reason: 'no-enabled-modules' };
-        return { prompt: content + '\\n\\n' + existing, injected: true };
+        return { prompt: content + '\n\n' + existing, injected: true };
     }
 
     function inject(chat, options = {}) {
