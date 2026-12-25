@@ -26,11 +26,13 @@ test('adapter uses the legacy SillyTavern context and IndexedDB', () => {
 });
 
 
-test('update checker uses GitHub API and a ZIP instead of native Git update endpoints', () => {
+test('update checker verifies official manifest and preflights the installed Git remote before update', () => {
     assert.match(entry, /UPDATE_MANIFEST_API/);
     assert.match(entry, /UPDATE_ARCHIVE_URL/);
     assert.match(entry, /fetchLatestManifest/);
-    assert.doesNotMatch(entry, /extensionApiRequest\('(version|update)'\)/);
+    assert.match(entry, /expectedRemoteUrl: UPDATE_REPOSITORY/);
+    assert.match(entry, /expectedBranch: 'main'/);
+    assert.match(entry, /remote version manifest/);
     assert.equal(manifest.auto_update, false);
 });
 
