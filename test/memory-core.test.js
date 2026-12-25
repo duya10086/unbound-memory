@@ -479,3 +479,34 @@ test('relationship history prefers the character pair present in the active scen
     assert.ok(results.some(record => record.recordId === relevant.recordId));
     assert.ok(!results.some(record => record.recordId === unrelated.recordId));
 });
+
+
+import { validateDatabaseForImport } from '../memory-core.js';
+
+test('import validator accepts a complete database and normalizes legacy optional arrays', () => {
+    const db = createDatabase('source-chat');
+    const checked = validateDatabaseForImport({ ...db, pending: undefined, snapshots: undefined, sourceRevisions: undefined });
+    assert.equal(checked.chatId, 'source-chat');
+    assert.deepEqual(checked.pending, []);
+    assert.deepEqual(checked.snapshots, []);
+    assert.deepEqual(checked.sourceRevisions, []);
+});
+
+test('import validator rejects missing branches, invalid branch cycles and inconsistent records', () => {
+    const db = createDatabase('source-chat');
+    assert.throws(() => validateDatabaseForImport({ ...db, branches: {} }), /分支数量/);
+    const cyclic = structuredClone(db);
+    cyclic.branches.main.parentId = 'main';
+    assert.throws(() => validateDatabaseForImport(cyclic), /循环/);
+    const invalid = structuredClone(db);
+    invalid.records.bad = { recordId: 'bad', recordType: 'unknown', proposition: 'x', branchId: 'main' };
+    assert.throws(() => validateDatabaseForImport(invalid), /无效记录/);
+});
+
+test('import validator rejects future sequence references and oversized collections', () => {
+    const db = createDatabase('source-chat');
+    db.sequence = 1;
+    db.ledger.push({ seq: 2, role: 'assistant', branchId: 'main' });
+    assert.throws(() => validateDatabaseForImport(db), /场记/);
+    assert.throws(() => validateDatabaseForImport(createDatabase('source-chat'), { maxBranches: 0 }), /分支数量/);
+});
