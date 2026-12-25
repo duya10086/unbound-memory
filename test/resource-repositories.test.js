@@ -107,3 +107,10 @@ test('catalog preserves valid optional integrity metadata', () => {
   assert.equal(result.resources[0].sha256, hash);
   assert.deepEqual(result.resources[0].tags, ['setting', 'canon']);
 });
+
+
+test('resource catalogs reject non-SemVer version strings before update tracking', () => {
+    assert.throws(() => validateCatalog({
+        resources: [{ id: 'bad-version', type: 'preset', path: 'presets/a.json', version: 'latest' }],
+    }), /元数据长度无效/);
+});
