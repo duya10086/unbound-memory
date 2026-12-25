@@ -310,3 +310,15 @@ test('streaming resource downloads stop reading as soon as the byte limit is exc
     assert.equal(cancelled, true);
     assert.equal(reads, 2);
 });
+
+
+test('resource catalogs enforce item and metadata size limits', () => {
+    assert.throws(() => validateCatalog({
+        resources: Array.from({ length: 10_001 }, (_, index) => ({
+            id: 'item-' + index, type: 'preset', path: 'presets/' + index + '.json',
+        })),
+    }), /10,000 项上限/);
+    assert.throws(() => validateCatalog({
+        resources: [{ id: 'oversized', type: 'preset', path: 'presets/a.json', preview: 'x'.repeat(4001) }],
+    }), /元数据长度无效/);
+});
