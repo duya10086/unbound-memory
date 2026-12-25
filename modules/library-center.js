@@ -322,29 +322,35 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         localLoading = true;
         localRefresh.disabled = true;
         localStatus.textContent = '正在读取酒馆本地预设和角色卡……';
-        const adapter = getPlatformAdapter('sillytavern-1.19.1');
-        const [presetResult, characterResult] = await Promise.allSettled([
-            adapter.listPresets(),
-            adapter.listCharacters(),
-        ]);
-        if (presetResult.status === 'fulfilled') {
-            localPresetApiId = presetResult.value.apiId;
-            localPresets = presetResult.value.presets;
-        } else {
-            localPresetApiId = '';
-            localPresets = [];
+        try {
+            const adapter = getPlatformAdapter('sillytavern-1.19.1');
+            if (!adapter) throw new Error('SillyTavern 适配器尚未初始化。');
+            const [presetResult, characterResult] = await Promise.allSettled([
+                adapter.listPresets(),
+                adapter.listCharacters(),
+            ]);
+            if (presetResult.status === 'fulfilled') {
+                localPresetApiId = presetResult.value.apiId;
+                localPresets = presetResult.value.presets;
+            } else {
+                localPresetApiId = '';
+                localPresets = [];
+            }
+            if (characterResult.status === 'fulfilled') localCharacters = characterResult.value;
+            else localCharacters = [];
+            const errors = [];
+            if (presetResult.status === 'rejected') errors.push('预设：' + String(presetResult.reason?.message ?? presetResult.reason));
+            if (characterResult.status === 'rejected') errors.push('角色卡：' + String(characterResult.reason?.message ?? characterResult.reason));
+            localStatus.textContent = errors.length
+                ? '本地资源部分不可用：' + errors.join('；')
+                : '当前 API：' + localPresetApiId + ' · 本地预设 ' + localPresets.length + ' 项 · 角色卡 ' + localCharacters.length + ' 张';
+            renderLocalResources();
+        } catch (error) {
+            localStatus.textContent = '本地资源读取失败：' + error.message;
+        } finally {
+            localLoading = false;
+            localRefresh.disabled = false;
         }
-        if (characterResult.status === 'fulfilled') localCharacters = characterResult.value;
-        else localCharacters = [];
-        const errors = [];
-        if (presetResult.status === 'rejected') errors.push('预设：' + presetResult.reason.message);
-        if (characterResult.status === 'rejected') errors.push('角色卡：' + characterResult.reason.message);
-        localStatus.textContent = errors.length
-            ? '本地资源部分不可用：' + errors.join('；')
-            : '当前 API：' + localPresetApiId + ' · 本地预设 ' + localPresets.length + ' 项 · 角色卡 ' + localCharacters.length + ' 张';
-        renderLocalResources();
-        localLoading = false;
-        localRefresh.disabled = false;
     }
 
     async function load() {
