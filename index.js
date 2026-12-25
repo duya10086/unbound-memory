@@ -689,6 +689,81 @@ async function processPromptReady(eventData) {
 }
 
 
+async function processTextPromptReady(eventData) {
+    if (typeof eventData?.prompt !== 'string' || eventData.dryRun === true) return;
+    const parsed = parseMemoryBlocks(eventData.prompt);
+    eventData.prompt = parsed.clean;
+    if (eventData.prompt.includes('[UNBOUND PROMPT ORCHESTRATOR v1]')) return;
+
+    const initialChatId = activeChatId;
+    const initialHandle = activeHandle;
+    const extraModules = [];
+    if (moduleManager?.isStarted('memory-engine') && settings.enabled && settings.autoInject) {
+        try {
+            const db = await loadCurrentChat();
+            const targetChatId = initialChatId ?? activeChatId;
+            const targetHandle = initialHandle ?? activeHandle;
+            if (db && db.chatId === targetChatId && activeChatId === targetChatId && activeHandle === targetHandle) {
+                // Text Completion exposes one flattened prompt rather than role-tagged messages.
+                // Use the tail as the strongest scene signal and a preceding slice as weaker context.
+                const query = eventData.prompt.slice(-3200);
+                const contextQuery = eventData.prompt.slice(-7000, -3200);
+                const earliestDirtyIndex = getEarliestDirtyMessageIndex(db.pending);
+                const isMemorySourceValid = record =>
+                    isRecordSourceCurrent(record, ctx.chat, targetChatId, db)
+                    && filterRecordsAfterDirtyIndex([record], earliestDirtyIndex).length > 0;
+                const retrievedRecords = retrieveWithEntityExpansion(db, targetChatId, query, {
+                    audience: 'author',
+                    branchId: db.activeBranchId,
+                    contextQuery,
+                    topK: settings.topK,
+                    isSourceValid: isMemorySourceValid,
+                });
+                const currentVersionRecords = filterRecordsByCurrentSources(retrievedRecords, ctx.chat, targetChatId, db);
+                const records = filterRecordsAfterDirtyIndex(currentVersionRecords, earliestDirtyIndex);
+                const liveState = filterRecordsAfterDirtyIndex(
+                    getLiveState(db, targetChatId, db.activeBranchId, {
+                        isSourceValid: record => isRecordSourceCurrent(record, ctx.chat, targetChatId),
+                    }),
+                    earliestDirtyIndex,
+                );
+                const injection = buildMemoryInjection(records, db.pending, {
+                    maxChars: settings.maxInjectionChars,
+                    autoCapture: settings.autoCapture,
+                    liveState,
+                });
+                if (injection.trim()) extraModules.push({
+                    id: 'memory-context',
+                    name: '会话记忆上下文',
+                    priority: 120,
+                    enabled: true,
+                    scopes: ['story'],
+                    content: injection,
+                });
+                if (activeChatId !== targetChatId || activeHandle !== targetHandle) return;
+            }
+        } catch (error) {
+            console.warn('[Unbound Memory] text prompt memory retrieval failed; continuing with writing modules', error);
+            lastStatus = '文本补全记忆检索暂不可用，已继续使用叙事提示词模块';
+        }
+    }
+
+    const result = promptOrchestrator?.injectText(eventData.prompt, {
+        scope: 'story',
+        budgetChars: Math.max(settings.promptBudgetChars ?? 10000, (settings.maxInjectionChars ?? 6500) + 2500),
+        extraModules,
+    });
+    if (result?.injected) {
+        eventData.prompt = result.prompt;
+        lastStatus = '文本补全已注入创作规则' + (extraModules.length ? '与会话记忆' : '');
+    }
+    updatePanel();
+}
+
+function onTextPromptReady(eventData) {
+    return memoryTransactionQueue(() => processTextPromptReady(eventData));
+}
+
 function onPromptReady(eventData) {
     // Treat prompt assembly as a read transaction: it observes one stable
     // memory projection and prevents writes from interleaving mid-injection.
@@ -830,14 +905,21 @@ function bindEvent(name, handler) {
 }
 
 function bindPromptEvents() {
-    const eventName = eventTypes?.CHAT_COMPLETION_PROMPT_READY;
-    if (!eventName) return;
-    const handler = async eventData => {
+    const bind = (eventName, handler) => {
+        if (!eventName) return;
+        eventSource.on(eventName, handler);
+        promptListeners.push([eventName, handler]);
+    };
+    bind(eventTypes?.CHAT_COMPLETION_PROMPT_READY, async eventData => {
         try { await onPromptReady(eventData); }
         catch (error) { setStatus('提示词编排失败：' + error.message, false); }
-    };
-    eventSource.on(eventName, handler);
-    promptListeners.push([eventName, handler]);
+    });
+    // SillyTavern 1.19.1 uses GENERATE_AFTER_COMBINE_PROMPTS for Text Completion.
+    // The marker check in injectText makes this safe when the same event is emitted twice.
+    bind(eventTypes?.GENERATE_AFTER_COMBINE_PROMPTS, async eventData => {
+        try { await onTextPromptReady(eventData); }
+        catch (error) { setStatus('文本补全提示词编排失败：' + error.message, false); }
+    });
 }
 
 function unbindPromptEvents() {
