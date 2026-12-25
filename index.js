@@ -3,6 +3,7 @@ import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } 
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
 import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prompt-orchestrator.js';
+import { normalizePromptPacks, createPromptPack, addPromptPackEntry, toPromptModules, exportPromptPacks, parsePromptPackImport, mergePromptPacks } from './modules/prompt-library.js';
 import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
@@ -27,6 +28,7 @@ const DEFAULT_SETTINGS = {
     topK: 12,
     maxInjectionChars: 6500,
     promptModuleStates: {},
+    promptPacks: [],
     promptBudgetChars: 10000,
     moduleStates: {},
 };
@@ -41,6 +43,7 @@ let activeDb;
 let settings = { ...DEFAULT_SETTINGS };
 let panel;
 let promptOrchestrator;
+let editingPromptEntry = null;
 let moduleManager;
 let listeners = [];
 let promptListeners = [];
@@ -151,6 +154,11 @@ function getLegacyHandle() {
 async function loadSettings() {
     const saved = ctx?.extensionSettings?.[EXT_ID];
     if (saved && typeof saved === 'object') settings = { ...DEFAULT_SETTINGS, ...saved };
+    try { settings.promptPacks = normalizePromptPacks(settings.promptPacks ?? []); }
+    catch (error) {
+        console.warn('[Unbound Memory] invalid creator prompt packs were ignored', error);
+        settings.promptPacks = [];
+    }
 }
 
 async function saveSettings() {
@@ -1059,10 +1067,202 @@ async function runExtensionUpdate() {
 
 function initializePromptOrchestrator() {
     promptOrchestrator = createPromptOrchestrator({
-        modules: DEFAULT_PROMPT_MODULES,
+        modules: [...DEFAULT_PROMPT_MODULES, ...toPromptModules(settings.promptPacks ?? [])],
         state: settings.promptModuleStates ?? {},
         maxChars: settings.promptBudgetChars ?? 7000,
     });
+}
+
+function refreshPromptConfiguration() {
+    if (promptOrchestrator) settings.promptModuleStates = promptOrchestrator.getState();
+    initializePromptOrchestrator();
+    renderPromptModules();
+    renderPromptLibrary();
+}
+
+async function persistPromptLibrary() {
+    settings.promptPacks = normalizePromptPacks(settings.promptPacks ?? []);
+    if (promptOrchestrator) settings.promptModuleStates = promptOrchestrator.getState();
+    await saveSettings();
+    refreshPromptConfiguration();
+}
+
+function renderPromptLibrary() {
+    const container = document.getElementById('ubt-prompt-pack-list');
+    const selector = document.getElementById('ubt-prompt-entry-pack');
+    if (!container || !selector) return;
+    const packs = normalizePromptPacks(settings.promptPacks ?? []);
+    container.replaceChildren();
+    selector.replaceChildren();
+    for (const pack of packs) {
+        const option = document.createElement('option');
+        option.value = pack.id;
+        option.textContent = pack.name;
+        selector.append(option);
+
+        const card = document.createElement('section');
+        card.className = 'ubt-prompt-pack-card';
+        const header = document.createElement('div');
+        header.className = 'ubt-prompt-pack-header';
+        const toggleLabel = document.createElement('label');
+        toggleLabel.className = 'ubt-prompt-pack-toggle';
+        const toggle = document.createElement('input');
+        toggle.type = 'checkbox';
+        toggle.checked = pack.enabled;
+        toggle.addEventListener('change', async () => {
+            const target = settings.promptPacks.find(item => item.id === pack.id);
+            if (target) target.enabled = toggle.checked;
+            try { await persistPromptLibrary(); setStatus('资料包状态已保存'); }
+            catch (error) { setStatus('保存资料包失败：' + error.message, false); }
+        });
+        const title = document.createElement('strong');
+        title.textContent = pack.name;
+        toggleLabel.append(toggle, title);
+        const removePack = document.createElement('button');
+        removePack.type = 'button';
+        removePack.textContent = '删除资料包';
+        removePack.addEventListener('click', async () => {
+            settings.promptPacks = settings.promptPacks.filter(item => item.id !== pack.id);
+            if (editingPromptEntry?.packId === pack.id) resetPromptEntryEditor();
+            try { await persistPromptLibrary(); setStatus('已删除资料包：' + pack.name); }
+            catch (error) { setStatus('删除资料包失败：' + error.message, false); }
+        });
+        header.append(toggleLabel, removePack);
+        card.append(header);
+        if (pack.description) addText(card, 'p', pack.description, 'ubt-prompt-pack-description');
+        const entries = document.createElement('div');
+        entries.className = 'ubt-prompt-pack-entries';
+        if (!pack.entries.length) addText(entries, 'p', '这个资料包还没有条目。', 'ubm-note');
+        for (const entry of pack.entries) {
+            const row = document.createElement('div');
+            row.className = 'ubt-prompt-pack-entry';
+            const entryToggle = document.createElement('input');
+            entryToggle.type = 'checkbox';
+            entryToggle.checked = entry.enabled;
+            entryToggle.setAttribute('aria-label', '启用 ' + entry.name);
+            entryToggle.addEventListener('change', async () => {
+                const targetPack = settings.promptPacks.find(item => item.id === pack.id);
+                const target = targetPack?.entries.find(item => item.id === entry.id);
+                if (target) target.enabled = entryToggle.checked;
+                try { await persistPromptLibrary(); }
+                catch (error) { setStatus('保存资料条目失败：' + error.message, false); }
+            });
+            const label = document.createElement('span');
+            label.className = 'ubt-prompt-pack-entry-name';
+            label.textContent = entry.name + ' · ' + entry.group + ' · P' + entry.priority;
+            const edit = document.createElement('button');
+            edit.type = 'button';
+            edit.textContent = '编辑';
+            edit.addEventListener('click', () => {
+                editingPromptEntry = { packId: pack.id, entryId: entry.id };
+                selector.value = pack.id;
+                document.getElementById('ubt-prompt-entry-name').value = entry.name;
+                document.getElementById('ubt-prompt-entry-group').value = entry.group;
+                document.getElementById('ubt-prompt-entry-priority').value = String(entry.priority);
+                document.getElementById('ubt-prompt-entry-content').value = entry.content;
+                document.getElementById('ubt-prompt-entry-save').textContent = '保存修改';
+                document.getElementById('ubt-prompt-entry-name').focus();
+            });
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = '删除';
+            remove.addEventListener('click', async () => {
+                const targetPack = settings.promptPacks.find(item => item.id === pack.id);
+                if (targetPack) targetPack.entries = targetPack.entries.filter(item => item.id !== entry.id);
+                if (editingPromptEntry?.packId === pack.id && editingPromptEntry?.entryId === entry.id) resetPromptEntryEditor();
+                try { await persistPromptLibrary(); setStatus('已删除资料条目：' + entry.name); }
+                catch (error) { setStatus('删除资料条目失败：' + error.message, false); }
+            });
+            row.append(entryToggle, label, edit, remove);
+            entries.append(row);
+        }
+        card.append(entries);
+        container.append(card);
+    }
+    if (!packs.length) addText(container, 'p', '还没有创作资料包。可以先创建一个作品设定包，再逐条添加你的世界观、人物观和文风要求。', 'ubm-note');
+    if (selector.options.length && !selector.value) selector.selectedIndex = 0;
+}
+
+function resetPromptEntryEditor() {
+    editingPromptEntry = null;
+    const name = document.getElementById('ubt-prompt-entry-name');
+    const group = document.getElementById('ubt-prompt-entry-group');
+    const priority = document.getElementById('ubt-prompt-entry-priority');
+    const content = document.getElementById('ubt-prompt-entry-content');
+    const button = document.getElementById('ubt-prompt-entry-save');
+    if (name) name.value = '';
+    if (group) group.value = '世界观';
+    if (priority) priority.value = '180';
+    if (content) content.value = '';
+    if (button) button.textContent = '添加资料条目';
+}
+
+async function createCreatorPromptPack() {
+    try {
+        const name = document.getElementById('ubt-prompt-pack-name').value;
+        const description = document.getElementById('ubt-prompt-pack-description').value;
+        const pack = createPromptPack(name, settings.promptPacks);
+        pack.description = String(description ?? '').trim();
+        settings.promptPacks.push(pack);
+        await persistPromptLibrary();
+        document.getElementById('ubt-prompt-pack-name').value = '';
+        document.getElementById('ubt-prompt-pack-description').value = '';
+        setStatus('已创建创作资料包：' + pack.name);
+    } catch (error) { setStatus('创建资料包失败：' + error.message, false); }
+}
+
+async function saveCreatorPromptEntry() {
+    try {
+        const packId = document.getElementById('ubt-prompt-entry-pack').value;
+        const pack = settings.promptPacks.find(item => item.id === packId);
+        if (!pack) throw new Error('请先创建并选择一个资料包。');
+        const input = {
+            name: document.getElementById('ubt-prompt-entry-name').value,
+            group: document.getElementById('ubt-prompt-entry-group').value,
+            priority: Number(document.getElementById('ubt-prompt-entry-priority').value),
+            content: document.getElementById('ubt-prompt-entry-content').value,
+        };
+        if (editingPromptEntry) {
+            const oldPack = settings.promptPacks.find(item => item.id === editingPromptEntry.packId);
+            const entry = oldPack?.entries.find(item => item.id === editingPromptEntry.entryId);
+            if (!entry) throw new Error('正在编辑的资料条目已不存在，请重新选择。');
+            if (oldPack.id !== pack.id && pack.entries.some(item => item.id === entry.id)) throw new Error('目标资料包中已有相同条目 ID。');
+            oldPack.entries = oldPack.entries.filter(item => item.id !== entry.id);
+            const updated = addPromptPackEntry(pack, { ...input, id: entry.id, enabled: entry.enabled });
+            pack.entries = updated.entries;
+        } else {
+            const updated = addPromptPackEntry(pack, input);
+            pack.entries = updated.entries;
+        }
+        resetPromptEntryEditor();
+        await persistPromptLibrary();
+        setStatus('创作资料条目已保存');
+    } catch (error) { setStatus('保存资料条目失败：' + error.message, false); }
+}
+
+function exportCreatorPromptPacks() {
+    try {
+        const blob = new Blob([exportPromptPacks(settings.promptPacks)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'unbound-creator-prompt-packs.json';
+        link.click();
+        URL.revokeObjectURL(url);
+        setStatus('创作资料包已导出');
+    } catch (error) { setStatus('导出资料包失败：' + error.message, false); }
+}
+
+async function importCreatorPromptPacks(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+        const incoming = parsePromptPackImport(await file.text());
+        settings.promptPacks = mergePromptPacks(settings.promptPacks, incoming);
+        await persistPromptLibrary();
+        setStatus('已导入 ' + incoming.length + ' 个创作资料包');
+    } catch (error) { setStatus('导入资料包失败：' + error.message, false); }
+    finally { event.target.value = ''; }
 }
 
 function renderPromptModules() {
@@ -1162,6 +1362,7 @@ function renderApplicationModules() {
                 await saveSettings();
                 renderApplicationModules();
                 renderPromptModules();
+                renderPromptLibrary();
                 setStatus(module.name + (checkbox.checked ? '已启用' : '已停用'));
             } catch (error) {
                 checkbox.checked = module.enabled;
@@ -1242,7 +1443,29 @@ function mountPanel() {
         </div>
         </section>
         <section id="ubt-terminal-view-modules" class="ubt-terminal-view" hidden>
-        <section class="ubt-prompt-manager"><div class="ubt-section-caption"><span>模块管理</span><span>MODULE MANAGEMENT</span></div><div id="ubt-app-module-list" class="ubt-prompt-module-list"></div><div class="ubt-section-caption"><span>AI 创作提示词模块</span><span>PROMPT MODULES</span></div><p class="ubm-note">模块由本地调度器组合注入当前生成请求，不会额外调用模型。可按需要启用或停用。</p><div id="ubt-prompt-module-list" class="ubt-prompt-module-list"></div></section>
+        <section class="ubt-prompt-manager"><div class="ubt-section-caption"><span>模块管理</span><span>MODULE MANAGEMENT</span></div><div id="ubt-app-module-list" class="ubt-prompt-module-list"></div><div class="ubt-section-caption"><span>AI 创作提示词模块</span><span>PROMPT MODULES</span></div><p class="ubm-note">模块由本地调度器组合注入当前生成请求，不会额外调用模型。可按需要启用或停用。</p><div id="ubt-prompt-module-list" class="ubt-prompt-module-list"></div>
+        <section class="ubt-creator-library">
+          <div class="ubt-section-caption"><span>创作资料库</span><span>CREATOR KNOWLEDGE PACKS</span></div>
+          <p class="ubm-note">这里保存的是创作者自己的定义，不是 AI 对题材的默认理解。不同作品可以有不同的世界观、社会结构、技术体系、人物观和文风；资料包之间互不合并。启用的条目会与通用创作规则一起注入当前生成请求，不增加模型调用。</p>
+          <div class="ubt-prompt-pack-create">
+            <input id="ubt-prompt-pack-name" placeholder="资料包名称，例如：我的赛博朋克世界" />
+            <input id="ubt-prompt-pack-description" placeholder="资料包说明（可选）" />
+            <button id="ubt-prompt-pack-create" type="button">创建资料包</button>
+            <button id="ubt-prompt-pack-export" type="button">导出全部资料包</button>
+            <label class="ubt-prompt-pack-import">导入资料包<input id="ubt-prompt-pack-import" type="file" accept="application/json,.json" /></label>
+          </div>
+          <div id="ubt-prompt-pack-list" class="ubt-prompt-pack-list"></div>
+          <div class="ubt-prompt-entry-editor">
+            <h4>资料条目编辑</h4>
+            <select id="ubt-prompt-entry-pack" aria-label="选择资料包"></select>
+            <input id="ubt-prompt-entry-name" placeholder="条目名称，例如：阶级与资源分配" />
+            <input id="ubt-prompt-entry-group" value="世界观" placeholder="分类，例如：世界观、技术、人物、叙事、文风" />
+            <input id="ubt-prompt-entry-priority" type="number" min="-1000" max="1000" value="180" aria-label="条目优先级" />
+            <textarea id="ubt-prompt-entry-content" rows="7" placeholder="写下你对这个世界或创作方式的具体定义。这里的内容优先于 AI 对题材的通用印象。"></textarea>
+            <div class="ubt-actions"><button id="ubt-prompt-entry-save" type="button">添加资料条目</button><button id="ubt-prompt-entry-cancel" type="button">清空编辑</button></div>
+          </div>
+          <p class="ubm-note">优先级越高，越先进入提示词预算。创作者资料条目默认高于内置通用规则；内容超出预算时不会自动截断成残缺设定。资料包保存在酒馆扩展设置中，也可以 JSON 导入导出。</p>
+        </section></section>
         <div class="ubt-section-caption"><span>记忆管理</span><span>MEMORY WORKSPACE</span></div>
         <section id="ubm-panel">
           <div id="ubm-status" data-state="good"></div>
@@ -1288,11 +1511,17 @@ function mountPanel() {
     settingsHost.append(root);
     panel = root.querySelector('#ubm-panel');
     renderPromptModules();
+    renderPromptLibrary();
     renderApplicationModules();
     setTerminalView('overview');
     for (const button of root.querySelectorAll('[data-terminal-view]')) button.addEventListener('click', () => setTerminalView(button.dataset.terminalView));
     root.querySelector('#ubm-refresh').addEventListener('click', async () => { await loadCurrentChat(true); renderRecords(); });
     root.querySelector('#ubm-check-updates').addEventListener('click', checkForUpdates);
+    root.querySelector('#ubt-prompt-pack-create').addEventListener('click', createCreatorPromptPack);
+    root.querySelector('#ubt-prompt-pack-export').addEventListener('click', exportCreatorPromptPacks);
+    root.querySelector('#ubt-prompt-pack-import').addEventListener('change', importCreatorPromptPacks);
+    root.querySelector('#ubt-prompt-entry-save').addEventListener('click', saveCreatorPromptEntry);
+    root.querySelector('#ubt-prompt-entry-cancel').addEventListener('click', resetPromptEntryEditor);
     root.querySelector('#ubm-update-now').addEventListener('click', runExtensionUpdate);
     
     root.querySelector('#ubm-search').addEventListener('input', renderRecords);
