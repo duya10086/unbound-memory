@@ -1,32 +1,48 @@
 # SillyTavern 1.19.1 兼容适配审计
 
-目标运行环境：**SillyTavern 1.19.1**。本版本不再使用 TauriTavern 2.5.1 的宿主接口。
+目标宿主：**SillyTavern 1.19.1**。
 
-## 官方源码核对
+本文记录代码对照和自动化测试覆盖的接口，不代表已在用户浏览器中完成实机验收。
 
-- `window.SillyTavern.getContext()` 在 1.19.1 的 `public/script.js` 中暴露。
-- `getContext()` 提供 `chat`、`chatId`、`getCurrentChatId()`、`chatMetadata`、`saveMetadata()`、`extensionSettings`、`saveSettingsDebounced()`、`eventSource`、`event_types`。
-- `CHAT_COMPLETION_PROMPT_READY` 在 `public/scripts/openai.js` 中以 `{ chat, dryRun }` 触发，插件直接修改 `eventData.chat`。
-- `MESSAGE_SENT` 在 `public/script.js` 中传入消息索引。
-- `MESSAGE_RECEIVED` 在最终消息渲染前传入消息索引与生成类型。
-- `CHAT_CHANGED` 传入当前聊天 ID。
+## 宿主上下文与生命周期
 
-## 存储与隔离
+- 入口通过 `window.SillyTavern.getContext()` 获取上下文。
+- 使用上下文中的 `eventSource`、`event_types`、`chat`、`chatId`、`chatMetadata`、`saveMetadata()`、`extensionSettings` 与 `saveSettingsDebounced()`。
+- Chat Completion 使用 `CHAT_COMPLETION_PROMPT_READY`，在当前请求的 `eventData.chat` 中组合提示词。
+- Text Completion 使用 `GENERATE_AFTER_COMBINE_PROMPTS`，在 `eventData.prompt` 中组合提示词；静态创作规则和动态记忆上下文均在当前请求内注入，不额外调用模型。
+- `CHAT_CHANGED`、`CHAT_CREATED` 用于切换会话和刷新聊天绑定。
+- 消息发送、接收、编辑、更新、删除、swipe 和删除 swipe 均接入来源生命周期处理。
+- 提示词注入前会剥离机器记忆块，避免将协议数据再次作为聊天正文发送。
 
-- 会话数据库和不可变快照存入浏览器 IndexedDB，数据库键包含聊天 ID。
-- 只把复制继承指针写入 `chatMetadata.extensions.unbound-memory`。
-- 插件设置存入 `extensionSettings.unbound-memory`。
-- 无法取得聊天 ID 时拒绝加载，避免会话串库。
+## 原生导入适配
 
-## 明确限制
+- 角色卡导入使用 `/api/characters/import` multipart 请求；从酒馆上下文获取会话/CSRF 请求头，并让浏览器生成 multipart boundary。
+- 世界书导入使用 `/api/worldinfo/list` 检查重名，再通过 `/api/worldinfo/import` 导入；重名时另存，不覆盖现有世界书。
+- 预设导入使用酒馆原生 preset manager 保存；导入名称冲突时生成新名称，导入后不自动切换当前预设。
+- 导入前校验角色卡、预设和世界书文件格式。
 
-1. 尚未在用户的 1.19.1 实例中完成实机安装验收。
-2. 复制聊天是否保留 `chatMetadata.extensions.unbound-memory` 必须实测；若未保留，不自动猜测来源，使用导入/导出显式继承。
-3. 目前只覆盖 Chat Completion 提示词组装路径；文本补全等路径未接入。
-4. 1.19.1 稳定上下文未提供此前使用的 `searchMessages()`，当前不调用该接口。
-5. 清理浏览器站点数据会删除 IndexedDB，需定期导出备份。
-6. Gemini 是否稳定输出符合协议的 JSON 增量仍需真实生成验证。
+## 存储、隔离与恢复
 
-## 关键保护
+- 会话记忆数据库和不可变快照存入 IndexedDB；会话数据库键包含稳定聊天 ID。
+- 复制继承指针保存在 `chatMetadata.extensions.unbound-memory`；插件设置保存在 `extensionSettings.unbound-memory`。
+- 持久化顺序为不可变快照、本地数据库投影、会话元数据提交指针；提交指针是恢复时的权威边界。
+- 记忆备份导入限制 20 MB，检查 schema、分支图、日志序号、记录归属和集合数量。
+- 导入当前会话的备份可直接恢复；从其他会话导入会建立独立继承副本。导入失败恢复原数据库，不推进提交指针。
+- 导出在记忆事务队列中生成一致性副本；切换聊天后到达的旧会话导入请求会被拒绝。
 
-机器记忆块在数据库操作前从 assistant 正文剥离；会话 ID 缺失或归属不匹配时拒绝跨会话读取。
+## 安全与资源边界
+
+- GitHub 网络请求统一经过受限 HTTPS transport；访问令牌按请求传入，不保存在服务实例中。
+- 访问令牌不会转发到 raw.githubusercontent.com。
+- 个人资源上传前验证文件类型，单文件最大 20 MB；资源下载/导入在读取流时限制为 20 MB，并验证清单中的 SHA-256。
+- 插件脚本只作为普通文件下载，不自动执行。
+- 私有仓库更新令牌只保存在当前页面内存；ZIP 备用更新需要人工备份并保留原有 `.git` 目录。
+
+## 已知限制与待实测事项
+
+1. 尚未在用户的 SillyTavern 1.19.1 实例中完成安装、更新和完整交互验收。
+2. 复制聊天是否保留 `chatMetadata.extensions.unbound-memory` 仍需实测；若未保留，不自动猜测来源，使用显式导入/导出继承。
+3. Text Completion 的扁平提示词检索相关性需要与 Chat Completion 实际对照。
+4. SillyTavern 第三方扩展冲突、长时间运行、浏览器崩溃和 IndexedDB 真实故障注入尚未实测。
+5. 当前没有独立后台世界时钟、事件调度器或语义世界模拟器；小说专属的人物、叙事与世界模拟深化按项目计划暂缓。
+6. 记忆底层已有事务、分支、来源隔离和备份恢复；逐轮语义场记、事件大总结和高质量记忆提取仍待后续阶段。
