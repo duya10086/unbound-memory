@@ -10,11 +10,11 @@ import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
 import { filterRecordsByCurrentSources, filterRecordsAfterDirtyIndex, getEarliestDirtyMessageIndex, hasCapturedSourceTurn, isRecordSourceCurrent, rebuildRecordProjection, appendSourceRevision, isUnselectedSwipeDeletion, canRebaseDeletedSwipe, resolveSourceSwipeId } from './source-lifecycle.js';
 import { commitPersistence, needsCommittedSnapshotRestore, writeCommitPointerSafely } from './persistence-transaction.js';
 import { createSerialQueue } from './core/serial-queue.js';
+import { CHAT_PROMPT_PACKS_KEY, readChatPromptPackIds, withChatPromptPackIds } from './core/chat-prompt-selection.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
-const PROMPT_PACK_META_KEY = 'unbound-memory-prompt-packs';
 const CURRENT_VERSION = '0.5.0-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
@@ -175,27 +175,21 @@ function metadataLineage(meta) {
 
 function getCurrentChatPromptPackIds() {
     if (!currentStableChatId()) return [];
-    const ids = ctx?.chatMetadata?.extensions?.[PROMPT_PACK_META_KEY]?.selectedPackIds;
-    if (!Array.isArray(ids)) return [];
-    const available = new Set((settings.promptPacks ?? []).map(pack => pack.id));
-    return [...new Set(ids.filter(id => typeof id === 'string' && available.has(id)))];
+    const available = (settings.promptPacks ?? []).map(pack => pack.id);
+    return readChatPromptPackIds(ctx?.chatMetadata, available);
 }
 
 async function saveCurrentChatPromptPackIds(ids) {
     const chatId = currentStableChatId();
     if (!chatId || chatId !== activeChatId) throw new Error('当前没有可保存的活动会话，已拒绝修改资料包绑定。');
-    const metadata = ctx.chatMetadata ?? (ctx.chatMetadata = {});
-    const before = structuredClone(metadata);
-    metadata.extensions ??= {};
-    const available = new Set((settings.promptPacks ?? []).filter(pack => pack.enabled).map(pack => pack.id));
-    metadata.extensions[PROMPT_PACK_META_KEY] = {
-        selectedPackIds: [...new Set((Array.isArray(ids) ? ids : []).filter(id => available.has(id)))],
-    };
+    const before = ctx.chatMetadata ?? {};
+    const available = (settings.promptPacks ?? []).filter(pack => pack.enabled).map(pack => pack.id);
+    const next = withChatPromptPackIds(before, ids, available);
+    ctx.chatMetadata = next;
     try {
         await ctx.saveMetadata?.();
     } catch (error) {
-        for (const key of Object.keys(metadata)) delete metadata[key];
-        Object.assign(metadata, before);
+        ctx.chatMetadata = before;
         throw error;
     }
 }
