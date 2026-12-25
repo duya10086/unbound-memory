@@ -37,7 +37,7 @@ export function validateCatalog(value) {
                     ? ['official/worldbooks/', 'user-modifications/worldbooks/', 'worldbooks/']
                     : ['scripts/'];
         const pathParts = path.split('/');
-        if (!path || path.length > 500 || path.includes('\\\\') || /[\\u0000-\\u001f]/.test(path)
+        if (!path || path.length > 500 || path.includes('\\') || /[\u0000-\u001f]/.test(path)
             || path.startsWith('/') || pathParts.some(part => !part || part === '.' || part === '..')
             || !expectedFolders.some(prefix => path.startsWith(prefix))) {
             throw new Error(`资源 ${id} 的文件路径无效或与资源类型不匹配。`);
