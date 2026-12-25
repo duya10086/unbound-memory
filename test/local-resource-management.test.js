@@ -82,3 +82,19 @@ test('character export validates the avatar and returns the requested native exp
     assert.equal(result.filename, 'Alice.png');
     assert.equal(await result.blob.text(), 'card');
 });
+
+
+test('local resource UI exposes read-only preset and character export without destructive controls', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const ui = fs.readFileSync(path.join(root, 'modules/library-center.js'), 'utf8');
+    assert.match(ui, /本地预设/);
+    assert.match(ui, /本地角色卡/);
+    assert.match(ui, /adapter\.listPresets\(\)/);
+    assert.match(ui, /adapter\.listCharacters\(\)/);
+    assert.match(ui, /导出 JSON/);
+    assert.match(ui, /导出 PNG/);
+    assert.doesNotMatch(ui, /deleteCharacter|deletePreset|overwriteLocalResource/);
+});
