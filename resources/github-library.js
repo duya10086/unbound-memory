@@ -1,6 +1,7 @@
 import { createGitHubService, githubService } from '../core/github-service.js';
 
 import { compareVersions } from '../core/semver.js';
+import { MAX_RESOURCE_DOWNLOAD_BYTES } from './download-limits.js';
 
 const GITHUB_API = 'https://api.github.com';
 export const MAX_CATALOG_BYTES = 5 * 1024 * 1024;
@@ -119,15 +120,29 @@ export async function downloadLibraryResource(repository, resource, { branch = '
         if (!response.ok) throw new Error(`下载资源失败：HTTP ${response.status}`);
         const file = await response.json();
         if (file.type !== 'file') throw new Error('GitHub 返回的个人资源文件无效。');
+        if (Number.isFinite(file.size) && file.size > MAX_RESOURCE_DOWNLOAD_BYTES) {
+            throw new Error('资源文件超过 20 MB 下载上限。');
+        }
         let encoded = file.content;
         if ((!encoded || file.encoding !== 'base64') && file.sha) {
-            const blobResponse = await client.fetch(`${GITHUB_API}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/git/blobs/${encodeURIComponent(file.sha)}`, { accessToken });
-            if (!blobResponse.ok) throw new Error(`读取个人资源 Blob 失败：HTTP ${blobResponse.status}`);
+            const blobUrl = GITHUB_API + '/repos/' + encodeURIComponent(repo.owner) + '/' + encodeURIComponent(repo.name)
+                + '/git/blobs/' + encodeURIComponent(file.sha);
+            const blobResponse = await client.fetch(blobUrl, { accessToken });
+            if (!blobResponse.ok) throw new Error('读取个人资源 Blob 失败：HTTP ' + blobResponse.status);
             const blob = await blobResponse.json();
+            if (Number.isFinite(blob.size) && blob.size > MAX_RESOURCE_DOWNLOAD_BYTES) {
+                throw new Error('资源文件超过 20 MB 下载上限。');
+            }
             encoded = blob.content;
         }
         if (typeof encoded !== 'string') throw new Error('GitHub 未返回个人资源的 Base64 内容。');
-        const binary = atob(encoded.replace(/\s/g, ''));
+        if (encoded.length > Math.ceil(MAX_RESOURCE_DOWNLOAD_BYTES * 4 / 3) + 16_384) {
+            throw new Error('资源文件超过 20 MB 下载上限。');
+        }
+        const binary = atob(encoded.replace(/\\s/g, ''));
+        if (binary.length > MAX_RESOURCE_DOWNLOAD_BYTES) {
+            throw new Error('资源文件超过 20 MB 下载上限。');
+        }
         const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
         return new Response(bytes, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } });
     }
