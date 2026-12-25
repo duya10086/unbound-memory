@@ -196,7 +196,8 @@ export function rebuildRecordProjection(db, {
             ...(Array.isArray(op.data?.sourceDependencies) ? op.data.sourceDependencies : []).map(source => source?.messageIndex),
         ].filter(Number.isInteger);
         const invalidatedByRevision = (db.sourceRevisions ?? []).some(revision =>
-            Number.isInteger(revision?.messageIndex)
+            revision.kind !== 'swipe_rebase'
+            && Number.isInteger(revision?.messageIndex)
             && Number.isInteger(revision?.sequence)
             && Number.isInteger(entry.seq)
             && entry.seq <= revision.sequence
