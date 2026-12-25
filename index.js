@@ -1,4 +1,4 @@
-import { createDatabase, appendTurn, applyOperationsAtomic, forkBranch, forkSession, rollbackTo, retrieveWithEntityExpansion, getStats, getLiveState, rebuildStateIndex, validateDatabaseForImport, replaceDatabaseWithImport } from './memory-core.js';
+import { createDatabase, appendTurn, applyOperationsAtomic, forkBranch, forkSession, rollbackTo, retrieveWithEntityExpansion, getStats, getLiveState, rebuildStateIndex, replaceDatabaseWithImport } from './memory-core.js';
 import { buildMemoryInjection, parseMemoryBlocks, stripMemoryBlocksFromPrompt } from './protocol.js';
 import { makeBaseSnapshot, makeDeltaSnapshot, replaySnapshotChain } from './snapshot-chain.js';
 import { mountLibraryCenter } from './modules/library-center.js';
