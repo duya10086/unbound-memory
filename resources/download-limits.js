@@ -6,6 +6,27 @@ export async function readBoundedResourceBlob(response, maxBytes = MAX_RESOURCE_
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
         throw new Error('资源文件超过 ' + Math.floor(maxBytes / (1024 * 1024)) + ' MB 下载上限。');
     }
+    const reader = response.body?.getReader?.();
+    if (reader) {
+        const chunks = [];
+        let total = 0;
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (!value) continue;
+                total += value.byteLength ?? value.length ?? 0;
+                if (total > maxBytes) {
+                    await reader.cancel().catch(() => {});
+                    throw new Error('资源文件超过 ' + Math.floor(maxBytes / (1024 * 1024)) + ' MB 下载上限。');
+                }
+                chunks.push(value);
+            }
+        } finally {
+            try { reader.releaseLock(); } catch {}
+        }
+        return new Blob(chunks, { type: response.headers?.get?.('content-type') ?? '' });
+    }
     const blob = await response.blob();
     if (!blob || typeof blob.size !== 'number' || blob.size > maxBytes) {
         throw new Error('资源文件超过 ' + Math.floor(maxBytes / (1024 * 1024)) + ' MB 下载上限。');
