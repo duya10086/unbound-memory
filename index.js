@@ -14,6 +14,7 @@ import { createSerialQueue } from './core/serial-queue.js';
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
+const PROMPT_PACK_META_KEY = 'unbound-memory-prompt-packs';
 const CURRENT_VERSION = '0.5.0-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
@@ -172,6 +173,33 @@ function metadataLineage(meta) {
     return meta?.extensions?.[EXT_ID] ?? null;
 }
 
+function getCurrentChatPromptPackIds() {
+    if (!currentStableChatId()) return [];
+    const ids = ctx?.chatMetadata?.extensions?.[PROMPT_PACK_META_KEY]?.selectedPackIds;
+    if (!Array.isArray(ids)) return [];
+    const available = new Set((settings.promptPacks ?? []).map(pack => pack.id));
+    return [...new Set(ids.filter(id => typeof id === 'string' && available.has(id)))];
+}
+
+async function saveCurrentChatPromptPackIds(ids) {
+    const chatId = currentStableChatId();
+    if (!chatId || chatId !== activeChatId) throw new Error('当前没有可保存的活动会话，已拒绝修改资料包绑定。');
+    const metadata = ctx.chatMetadata ?? (ctx.chatMetadata = {});
+    const before = structuredClone(metadata);
+    metadata.extensions ??= {};
+    const available = new Set((settings.promptPacks ?? []).filter(pack => pack.enabled).map(pack => pack.id));
+    metadata.extensions[PROMPT_PACK_META_KEY] = {
+        selectedPackIds: [...new Set((Array.isArray(ids) ? ids : []).filter(id => available.has(id)))],
+    };
+    try {
+        await ctx.saveMetadata?.();
+    } catch (error) {
+        for (const key of Object.keys(metadata)) delete metadata[key];
+        Object.assign(metadata, before);
+        throw error;
+    }
+}
+
 async function readGlobalSnapshot(snapshotId) {
     const store = getGlobalStore();
     if (!store || !snapshotId) return null;
@@ -205,6 +233,7 @@ async function loadCurrentChat(force = false) {
         activeHandle = null;
         activeChatId = null;
         activeDb = null;
+        refreshPromptConfiguration();
         updatePanel();
         return null;
     }
@@ -262,6 +291,7 @@ async function loadCurrentChat(force = false) {
     activeHandle = handle;
     activeChatId = chatId;
     activeDb = db;
+    refreshPromptConfiguration();
     updatePanel();
     if (inheritedCopy) await queuePersist(true); // child gets its own base checkpoint
     return db;
@@ -1067,7 +1097,7 @@ async function runExtensionUpdate() {
 
 function initializePromptOrchestrator() {
     promptOrchestrator = createPromptOrchestrator({
-        modules: [...DEFAULT_PROMPT_MODULES, ...toPromptModules(settings.promptPacks ?? [])],
+        modules: [...DEFAULT_PROMPT_MODULES, ...toPromptModules((settings.promptPacks ?? []).filter(pack => getCurrentChatPromptPackIds().includes(pack.id)))],
         state: settings.promptModuleStates ?? {},
         maxChars: settings.promptBudgetChars ?? 7000,
     });
@@ -1118,17 +1148,39 @@ function renderPromptLibrary() {
         });
         const title = document.createElement('strong');
         title.textContent = pack.name;
+        toggleLabel.title = '在创作资料库中启用或停用此包';
         toggleLabel.append(toggle, title);
+        const chatToggleLabel = document.createElement('label');
+        chatToggleLabel.className = 'ubt-prompt-pack-toggle';
+        const chatToggle = document.createElement('input');
+        chatToggle.type = 'checkbox';
+        chatToggle.checked = getCurrentChatPromptPackIds().includes(pack.id);
+        chatToggle.disabled = !activeChatId || !pack.enabled;
+        chatToggle.title = activeChatId ? '仅为当前会话启用此资料包' : '打开一个酒馆会话后才能绑定资料包';
+        chatToggle.addEventListener('change', async () => {
+            const ids = getCurrentChatPromptPackIds();
+            const next = chatToggle.checked ? [...ids, pack.id] : ids.filter(id => id !== pack.id);
+            try {
+                await saveCurrentChatPromptPackIds(next);
+                refreshPromptConfiguration();
+                setStatus('当前会话的创作资料包已更新');
+            } catch (error) { chatToggle.checked = !chatToggle.checked; setStatus('绑定资料包失败：' + error.message, false); }
+        });
+        const chatToggleText = document.createElement('small');
+        chatToggleText.textContent = '当前会话';
+        chatToggleLabel.append(chatToggle, chatToggleText);
         const removePack = document.createElement('button');
         removePack.type = 'button';
         removePack.textContent = '删除资料包';
         removePack.addEventListener('click', async () => {
             settings.promptPacks = settings.promptPacks.filter(item => item.id !== pack.id);
             if (editingPromptEntry?.packId === pack.id) resetPromptEntryEditor();
-            try { await persistPromptLibrary(); setStatus('已删除资料包：' + pack.name); }
+            try {
+                await saveCurrentChatPromptPackIds(getCurrentChatPromptPackIds().filter(id => id !== pack.id));
+                await persistPromptLibrary(); setStatus('已删除资料包：' + pack.name); }
             catch (error) { setStatus('删除资料包失败：' + error.message, false); }
         });
-        header.append(toggleLabel, removePack);
+        header.append(toggleLabel, chatToggleLabel, removePack);
         card.append(header);
         if (pack.description) addText(card, 'p', pack.description, 'ubt-prompt-pack-description');
         const entries = document.createElement('div');
@@ -1205,6 +1257,7 @@ async function createCreatorPromptPack() {
         const pack = createPromptPack(name, settings.promptPacks);
         pack.description = String(description ?? '').trim();
         settings.promptPacks.push(pack);
+        if (activeChatId) await saveCurrentChatPromptPackIds([...getCurrentChatPromptPackIds(), pack.id]);
         await persistPromptLibrary();
         document.getElementById('ubt-prompt-pack-name').value = '';
         document.getElementById('ubt-prompt-pack-description').value = '';
@@ -1447,7 +1500,7 @@ function mountPanel() {
         <section class="ubt-prompt-manager"><div class="ubt-section-caption"><span>模块管理</span><span>MODULE MANAGEMENT</span></div><div id="ubt-app-module-list" class="ubt-prompt-module-list"></div><div class="ubt-section-caption"><span>AI 创作提示词模块</span><span>PROMPT MODULES</span></div><p class="ubm-note">模块由本地调度器组合注入当前生成请求，不会额外调用模型。可按需要启用或停用。</p><div id="ubt-prompt-module-list" class="ubt-prompt-module-list"></div>
         <section class="ubt-creator-library">
           <div class="ubt-section-caption"><span>创作资料库</span><span>CREATOR KNOWLEDGE PACKS</span></div>
-          <p class="ubm-note">这里保存的是创作者自己的定义，不是 AI 对题材的默认理解。不同作品可以有不同的世界观、社会结构、技术体系、人物观和文风；资料包之间互不合并。启用的条目会与通用创作规则一起注入当前生成请求，不增加模型调用。</p>
+          <p class="ubm-note">这里保存的是创作者自己的定义，不是 AI 对题材的默认理解。资料包是全局资料库，但每个会话单独选择要使用的资料包；不同作品可以有不同的世界观、社会结构、技术体系、人物观和文风，不会因为题材名称相同就自动混用。启用的条目会与通用创作规则一起注入当前生成请求，不增加模型调用。</p>
           <div class="ubt-prompt-pack-create">
             <input id="ubt-prompt-pack-name" placeholder="资料包名称，例如：我的赛博朋克世界" />
             <input id="ubt-prompt-pack-description" placeholder="资料包说明（可选）" />
@@ -1465,7 +1518,7 @@ function mountPanel() {
             <textarea id="ubt-prompt-entry-content" rows="7" placeholder="写下你对这个世界或创作方式的具体定义。这里的内容优先于 AI 对题材的通用印象。"></textarea>
             <div class="ubt-actions"><button id="ubt-prompt-entry-save" type="button">添加资料条目</button><button id="ubt-prompt-entry-cancel" type="button">清空编辑</button></div>
           </div>
-          <p class="ubm-note">优先级越高，越先进入提示词预算。创作者资料条目默认高于内置通用规则；多个启用的资料包会共同注入，当前作品只启用相关资料包即可避免不同作品设定混杂。内容超出预算时不会自动截断成残缺设定。资料包保存在酒馆扩展设置中，也可以 JSON 导入导出。</p>
+          <p class="ubm-note">优先级越高，越先进入提示词预算。创作者资料条目默认高于内置通用规则；多个启用的资料包会共同注入；每个会话独立绑定资料包，避免不同作品的设定混杂。内容超出预算时不会自动截断成残缺设定。资料包保存在酒馆扩展设置中，也可以 JSON 导入导出。</p>
         </section></section>
         <div class="ubt-section-caption"><span>记忆管理</span><span>MEMORY WORKSPACE</span></div>
         <section id="ubm-panel">
