@@ -8,6 +8,11 @@ async function loadSillyTavernRuntime() {
     return import(moduleUrl.href);
 }
 
+async function loadSillyTavernPresetManager() {
+    const moduleUrl = new URL('../../../../../scripts/preset-manager.js', import.meta.url);
+    return import(moduleUrl.href);
+}
+
 function fileExtension(file) {
     const name = String(file?.name ?? '').toLowerCase();
     const match = name.match(/\.([a-z0-9]+)$/);
@@ -21,6 +26,7 @@ function assertResponse(response, action) {
 export function createSillyTavernAdapter({
     fetchImpl = fetch,
     getRuntime = loadSillyTavernRuntime,
+    getPresetManagerModule = loadSillyTavernPresetManager,
     FormDataCtor = FormData,
 } = {}) {
     async function runtime() {
@@ -210,7 +216,8 @@ export function createSillyTavernAdapter({
 
             // Use SillyTavern's own manager so API-specific conversions and validation
             // (e.g. NovelAI and Instruct templates) stay aligned with the host.
-            const manager = host.getPresetManager?.(selectedApi);
+            const presetManagerModule = await getPresetManagerModule();
+            const manager = presetManagerModule.getPresetManager?.(selectedApi);
             if (!manager || typeof manager.getAllPresets !== 'function'
                 || typeof manager.savePreset !== 'function' || typeof manager.getPresetList !== 'function'
                 || typeof manager.isKeyedApi !== 'function' || !manager.select?.[0]) {
