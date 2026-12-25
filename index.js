@@ -2092,7 +2092,7 @@ export async function activate() {
     renderOverviewModuleStates();
     renderPromptModules();
     if (moduleManager.isEnabled('memory-engine') && moduleManager.isStarted('memory-engine') && !startupFailures.length) {
-        lastStatus = '无界终端已启动；当前会话已隔离加载';
+        lastStatus = '无界终端已启动；记忆模块已就绪';
     }
     updatePanel();
 }
