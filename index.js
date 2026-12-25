@@ -181,9 +181,9 @@ function getCurrentChatPromptPackIds() {
 
 async function saveCurrentChatPromptPackIds(ids) {
     const chatId = currentStableChatId();
-    if (!chatId || chatId !== activeChatId) throw new Error('当前没有可保存的活动会话，已拒绝修改资料包绑定。');
+    if (!chatId || (activeDb && chatId !== activeChatId)) throw new Error('当前没有可保存的活动会话，已拒绝修改资料包绑定。');
     const before = ctx.chatMetadata ?? {};
-    const available = (settings.promptPacks ?? []).filter(pack => pack.enabled).map(pack => pack.id);
+    const available = (settings.promptPacks ?? []).map(pack => pack.id);
     const next = withChatPromptPackIds(before, ids, available);
     ctx.chatMetadata = next;
     try {
@@ -1254,7 +1254,7 @@ async function createCreatorPromptPack() {
         nextPacks.push(pack);
         settings.promptPacks = normalizePromptPacks(nextPacks);
         await persistPromptLibrary();
-        if (activeChatId) {
+        if (currentStableChatId()) {
             await saveCurrentChatPromptPackIds([...getCurrentChatPromptPackIds(), pack.id]);
             refreshPromptConfiguration();
         }
@@ -1388,8 +1388,13 @@ function registerApplicationModules() {
         },
         stop: async () => {
             unbindEvents();
-            if (activeDb && activeChatId) {
-                await enqueueMemoryTransaction(activeChatId, async () => queuePersist(true));
+            try {
+                if (activeDb && activeChatId) {
+                    await enqueueMemoryTransaction(activeChatId, async () => queuePersist(true));
+                }
+            } catch (error) {
+                bindEvents();
+                throw error;
             }
             loadSerial += 1;
             activeHandle = null;
