@@ -89,7 +89,7 @@ export function addPromptPackEntry(pack, input) {
     const name = String(input?.name ?? '').trim().slice(0, 120);
     const content = String(input?.content ?? '');
     if (!name) throw new TypeError('请填写资料条目名称。');
-    if (!content.trim()) throw new TypeError('请填写资料条目内容。');
+    if (!content.trim()) throw new TypeError('资料条目内容不能为空。');
     const used = new Set(normalized.entries.map(entry => entry.id));
     const id = uniqueId(slug(input?.id || name), used);
     normalized.entries.push({
