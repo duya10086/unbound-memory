@@ -97,7 +97,7 @@ export function validateDatabaseForImport(value, {
     }
     for (const [index, entry] of value.journal.entries()) {
         if (!objectLike(entry) || !Number.isSafeInteger(entry.seq) || entry.seq < 1 || entry.seq > sequence
-            || !objectLike(entry.operation)) {
+            || !Object.hasOwn(value.branches, entry.branchId) || !objectLike(entry.operation)) {
             throw new Error('记忆库操作日志第 ' + (index + 1) + ' 项无效。');
         }
     }
@@ -113,7 +113,13 @@ export function validateDatabaseForImport(value, {
             throw new Error('记忆记录 ' + id + ' 的序号无效。');
         }
         if (record.visibility != null && !VISIBILITIES.has(record.visibility)) throw new Error('记忆记录 ' + id + ' 的可见范围无效。');
+        if (record.visibility === 'character_scoped' && !record.subjectId) throw new Error('记忆记录 ' + id + ' 缺少认知主体。');
         if (record.truthStatus != null && !TRUTH_STATUSES.has(record.truthStatus)) throw new Error('记忆记录 ' + id + ' 的事实状态无效。');
+        if (record.knowledgeStatus != null && !KNOWLEDGE_STATUSES.has(record.knowledgeStatus)) throw new Error('记忆记录 ' + id + ' 的认知状态无效。');
+        if (record.actorControl != null && !ACTOR_CONTROLS.has(record.actorControl)) throw new Error('记忆记录 ' + id + ' 的行动控制标记无效。');
+        if (record.confidence != null && (typeof record.confidence !== 'number' || record.confidence < 0 || record.confidence > 1)) {
+            throw new Error('记忆记录 ' + id + ' 的置信度无效。');
+        }
     }
     const imported = clone(value);
     imported.schemaVersion = MEMORY_SCHEMA_VERSION;
@@ -136,6 +142,9 @@ export async function replaceDatabaseWithImport(currentDb, sourceValue, targetCh
     const source = validateDatabaseForImport(sourceValue);
     const inherited = source.chatId !== targetChatId;
     const candidate = inherited ? forkSession(source, source.chatId, targetChatId) : source;
+    // The live-state index is a projection, not an authority. Rebuild it from
+    // validated records so stale/corrupt exported projections cannot be restored.
+    rebuildStateIndex(candidate, targetChatId, candidate.activeBranchId);
     const before = clone(currentDb);
     for (const key of Object.keys(currentDb)) delete currentDb[key];
     Object.assign(currentDb, candidate);
