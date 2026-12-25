@@ -322,3 +322,15 @@ test('resource catalogs enforce item and metadata size limits', () => {
         resources: [{ id: 'oversized', type: 'preset', path: 'presets/a.json', preview: 'x'.repeat(4001) }],
     }), /元数据长度无效/);
 });
+
+
+test('NovelAI preset converter failure happens before any host preset is saved', async () => {
+    const manager = makePresetManager({ names: ['Default'] });
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => ({ getRequestHeaders: () => ({}), main_api: 'novel' }),
+        getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
+        getNovelSettingsModule: async () => { throw new Error('converter unavailable'); },
+    });
+    await assert.rejects(adapter.importPreset(makePresetFile({ presetVersion: 3 }), { name: 'Novel' }), /converter unavailable/);
+    assert.equal(manager.saved.length, 0);
+});
