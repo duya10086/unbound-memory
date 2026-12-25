@@ -49,7 +49,7 @@
 
 ## 当前技术边界
 
-- 当前生成提示词接入 SillyTavern Chat Completion 的 \`CHAT_COMPLETION_PROMPT_READY\`；Text Completion 等其他生成路径尚未接入。
+- Chat Completion 使用 \`CHAT_COMPLETION_PROMPT_READY\`；Text Completion 使用 \`GENERATE_AFTER_COMBINE_PROMPTS\`。两条路径均支持内置规则、创作者资料包和动态记忆上下文；Text Completion 的扁平提示词检索相关性仍需实机对照。
 - 世界模拟目前由模型在当前生成请求中依照提示词推进，并通过记忆增量保存结果；尚无独立后台时钟、事件调度器或确定性社会模拟器。
 - 世界一致性和生成评估目前以提示词约束为主，尚未实现完整的独立语义验证器。
 - 世界书通过酒馆原生 `/api/worldinfo/list` 与 `/api/worldinfo/import` 导入；导入前检查重名，必要时自动另存，避免覆盖现有世界书。
