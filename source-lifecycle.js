@@ -206,3 +206,15 @@ export function appendSourceRevision(db, revision) {
     ].sort((a, b) => a.messageIndex - b.messageIndex);
     return db.sourceRevisions.find(item => item.messageIndex === revision.messageIndex);
 }
+
+
+/**
+ * A deleted swipe can be ignored only when it was strictly after the version
+ * previously captured by memory. Deleting the captured version, or one before
+ * it (which shifts its numeric index), must trigger source reconciliation.
+ */
+export function isUnselectedSwipeDeletion(deletedSwipeId, capturedSwipeId) {
+    return Number.isInteger(deletedSwipeId)
+        && Number.isInteger(capturedSwipeId)
+        && deletedSwipeId > capturedSwipeId;
+}
