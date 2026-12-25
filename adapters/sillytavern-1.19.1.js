@@ -202,6 +202,76 @@ export function createSillyTavernAdapter({
                 previousCommitHash: installed.currentCommitHash,
             };
         },
+        async listPresets({ apiId } = {}) {
+            const host = await runtime();
+            const selectedApi = String(apiId || host.main_api || '').trim();
+            if (!SUPPORTED_PRESET_API_IDS.has(selectedApi)) {
+                throw new Error('当前 API 类型不支持读取本地预设：' + (selectedApi || '未知'));
+            }
+            const presetManagerModule = await getPresetManagerModule();
+            const manager = presetManagerModule.getPresetManager?.(selectedApi);
+            if (!manager || typeof manager.getAllPresets !== 'function'
+                || typeof manager.getPresetList !== 'function' || typeof manager.isKeyedApi !== 'function'
+                || typeof manager.getSelectedPresetName !== 'function') {
+                throw new Error('无法取得当前 API 的酒馆原生预设管理器。');
+            }
+            const { presets, preset_names: presetNames } = manager.getPresetList();
+            if (!Array.isArray(presets) || !presetNames || typeof presetNames !== 'object') {
+                throw new Error('酒馆预设管理器返回了无效的本地预设列表。');
+            }
+            const keyed = manager.isKeyedApi();
+            const selectedName = manager.getSelectedPresetName();
+            const items = manager.getAllPresets().map(name => {
+                const index = keyed
+                    ? (Array.isArray(presetNames) ? presetNames.indexOf(name) : -1)
+                    : presetNames[name];
+                const data = Number.isInteger(index) ? presets[index] : null;
+                return {
+                    name: String(name),
+                    selected: String(name) === String(selectedName),
+                    available: data != null && typeof data === 'object',
+                    preset: data != null && typeof data === 'object' ? structuredClone(data) : null,
+                };
+            });
+            return { apiId: selectedApi, selectedName, presets: items };
+        },
+        async listCharacters() {
+            const host = await runtime();
+            const response = await fetchImpl('/api/characters/all', {
+                method: 'POST',
+                headers: host.getRequestHeaders(),
+                body: JSON.stringify({}),
+                cache: 'no-cache',
+            });
+            assertResponse(response, '本地角色卡列表读取');
+            const characters = await response.json();
+            if (!Array.isArray(characters)) throw new Error('酒馆未返回有效的本地角色卡列表。');
+            return characters.filter(item => item && typeof item === 'object' && typeof item.avatar === 'string')
+                .map(item => ({
+                    name: String(item.name ?? item.avatar),
+                    avatar: item.avatar,
+                    description: String(item.description ?? ''),
+                    tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
+                }));
+        },
+        async exportCharacter(avatar, format = 'json') {
+            const avatarName = String(avatar ?? '').trim();
+            if (!/^[^/\\\\\u0000-\u001f]{1,255}\.png$/i.test(avatarName)) {
+                throw new Error('角色卡头像文件名无效。');
+            }
+            if (!['json', 'png'].includes(format)) throw new Error('角色卡导出格式只支持 JSON 或 PNG。');
+            const host = await runtime();
+            const response = await fetchImpl('/api/characters/export', {
+                method: 'POST',
+                headers: host.getRequestHeaders(),
+                body: JSON.stringify({ avatar_url: avatarName, format }),
+                cache: 'no-cache',
+            });
+            assertResponse(response, '角色卡导出');
+            const blob = await response.blob();
+            if (!blob.size) throw new Error('酒馆返回了空角色卡文件。');
+            return { blob, filename: avatarName.replace(/\.png$/i, '') + '.' + format, format };
+        },
         async importPreset(file, { name = file?.name ?? 'Imported preset', apiId } = {}) {
             if (fileExtension(file) !== 'json') throw new Error('酒馆预设必须是 JSON 文件。');
             const raw = await file.text();
