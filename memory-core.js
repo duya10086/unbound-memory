@@ -126,6 +126,29 @@ export function validateDatabaseForImport(value, {
     return imported;
 }
 
+/**
+ * Replace one chat database with an imported backup and persist it as one
+ * recoverable operation. The live object identity is retained for listeners.
+ */
+export async function replaceDatabaseWithImport(currentDb, sourceValue, targetChatId, persist) {
+    if (!currentDb || currentDb.chatId !== targetChatId) throw new Error('当前记忆库与导入目标会话不匹配。');
+    if (typeof persist !== 'function') throw new TypeError('导入操作需要持久化回调。');
+    const source = validateDatabaseForImport(sourceValue);
+    const inherited = source.chatId !== targetChatId;
+    const candidate = inherited ? forkSession(source, source.chatId, targetChatId) : source;
+    const before = clone(currentDb);
+    for (const key of Object.keys(currentDb)) delete currentDb[key];
+    Object.assign(currentDb, candidate);
+    try {
+        await persist();
+    } catch (error) {
+        for (const key of Object.keys(currentDb)) delete currentDb[key];
+        Object.assign(currentDb, before);
+        throw error;
+    }
+    return { sourceChatId: source.chatId, inherited };
+}
+
 function assertSession(db, chatId) {
     if (!db || db.chatId !== chatId) throw new Error('会话隔离校验失败：记忆库所属会话与当前会话不一致');
 }
