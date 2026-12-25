@@ -13,6 +13,11 @@ async function loadSillyTavernPresetManager() {
     return import(moduleUrl.href);
 }
 
+async function loadSillyTavernNovelSettings() {
+    const moduleUrl = new URL('../../../../../scripts/nai-settings.js', import.meta.url);
+    return import(moduleUrl.href);
+}
+
 function fileExtension(file) {
     const name = String(file?.name ?? '').toLowerCase();
     const match = name.match(/\.([a-z0-9]+)$/);
@@ -27,6 +32,7 @@ export function createSillyTavernAdapter({
     fetchImpl = fetch,
     getRuntime = loadSillyTavernRuntime,
     getPresetManagerModule = loadSillyTavernPresetManager,
+    getNovelSettingsModule = loadSillyTavernNovelSettings,
     FormDataCtor = FormData,
 } = {}) {
     async function runtime() {
@@ -239,12 +245,23 @@ export function createSillyTavernAdapter({
             // skipUpdate prevents the host manager from selecting the imported preset.
             await manager.savePreset(importedName, preset, { skipUpdate: true });
 
+            // NovelAI v3 conversion is performed inside savePreset by reassigning its
+            // local settings variable. Mirror that conversion for the in-memory list.
+            let listPreset = preset;
+            if (selectedApi === 'novel') {
+                const novelSettings = await getNovelSettingsModule();
+                if (typeof novelSettings.convertNovelPreset !== 'function') {
+                    throw new Error('无法取得酒馆 NovelAI 预设转换器。');
+                }
+                listPreset = novelSettings.convertNovelPreset(preset);
+            }
+
             // Add the saved preset to the in-memory manager without firing the
             // select change event. This makes it available immediately while keeping
             // the user's currently active preset untouched.
             const { presets, preset_names: presetNames } = manager.getPresetList();
             const value = presets.length;
-            presets.push(preset);
+            presets.push(listPreset);
             const optionValue = manager.isKeyedApi() ? importedName : String(value);
             if (manager.isKeyedApi()) presetNames[value] = importedName;
             else presetNames[importedName] = value;
