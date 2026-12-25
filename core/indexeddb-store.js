@@ -16,11 +16,13 @@ export function createIndexedDBStore({
 
     let database = null;
     let databasePromise = null;
+    let lifecycleGeneration = 0;
 
     function openDatabase() {
         if (database) return Promise.resolve(database);
         if (databasePromise) return databasePromise;
 
+        const openingGeneration = lifecycleGeneration;
         const opening = new Promise((resolve, reject) => {
             let settled = false;
             let request;
@@ -38,8 +40,12 @@ export function createIndexedDBStore({
             };
             request.onsuccess = () => {
                 const opened = request.result;
-                if (settled) {
+                if (settled || openingGeneration !== lifecycleGeneration) {
                     opened.close?.();
+                    if (!settled) {
+                        settled = true;
+                        reject(new Error('IndexedDB connection was closed before opening completed.'));
+                    }
                     return;
                 }
                 settled = true;
@@ -116,6 +122,7 @@ export function createIndexedDBStore({
     }
 
     function close() {
+        lifecycleGeneration += 1;
         const opened = database;
         database = null;
         databasePromise = null;
