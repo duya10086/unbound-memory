@@ -14,6 +14,7 @@ export function normalizeInstalledResources(value, limit = 2000) {
             resourceId: item.resourceId,
             type: item.type,
             resourceName: String(item.resourceName ?? item.localName).slice(0, 160),
+            repository: typeof item.repository === 'string' ? item.repository.slice(0, 200) : null,
             localName: item.localName,
             apiId: item.apiId == null ? null : String(item.apiId).slice(0, 80),
             version: item.version,
@@ -27,7 +28,7 @@ export function recordInstalledResource(existing, entry) {
     const normalized = normalizeInstalledResources([entry]);
     if (normalized.length !== 1) throw new Error('已安装资源记录无效。');
     const next = normalized[0];
-    const key = item => [item.resourceId, item.type, item.localName.toLocaleLowerCase(), item.apiId ?? ''].join('\u0000');
+    const key = item => [item.repository ?? '', item.resourceId, item.type, item.localName.toLocaleLowerCase(), item.apiId ?? ''].join('\u0000');
     const merged = current.filter(item => key(item) !== key(next));
     merged.push(next);
     return merged.slice(-2000);
@@ -45,7 +46,9 @@ export function findInstalledResource(installed, { type, localName, apiId = null
 export function findResourceUpdate(installedRecord, installed, catalogResources) {
     if (!installedRecord) return null;
     const remote = (Array.isArray(catalogResources) ? catalogResources : []).find(item =>
-        item?.id === installedRecord.resourceId && item?.type === installedRecord.type);
+        item?.id === installedRecord.resourceId
+        && item?.type === installedRecord.type
+        && (!installedRecord.repository || (item._repository || item.repository) === installedRecord.repository));
     if (!remote || typeof remote.version !== 'string') return null;
     const comparison = compareVersions(remote.version, installedRecord.version);
     if (comparison !== 1) return null;
