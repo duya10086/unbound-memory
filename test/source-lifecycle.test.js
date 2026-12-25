@@ -319,7 +319,7 @@ test('multiple swipe deletions replay as an ordered index mapping', () => {
     ];
     const source = { chatId: 'chat-a', messageIndex: 3, swipeId: 3, contentHash: 'same' };
     assert.equal(resolveSourceSwipeId(source, 2, revisions), 1);
-    assert.equal(resolveSourceSwipeId(source, 5, revisions), 1);
+    assert.equal(resolveSourceSwipeId({ ...source, swipeId: 2 }, 5, revisions), 1);
     assert.equal(resolveSourceSwipeId(source, 9, revisions), 3);
     assert.equal(resolveSourceSwipeId({ ...source, contentHash: 'wrong' }, 2, revisions), 3);
     assert.equal(resolveSourceSwipeId({ ...source, chatId: 'chat-b' }, 2, revisions), 3);
