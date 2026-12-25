@@ -38,9 +38,13 @@ test('SillyTavern worldbook import uses native upload API and avoids overwriting
     const appended = [];
     class FakeFormData { append(...args) { appended.push(args); } }
     const requests = [];
+    const headerOptions = [];
     const adapter = createSillyTavernAdapter({
         FormDataCtor: FakeFormData,
-        getRuntime: async () => ({ getRequestHeaders: () => ({ 'X-CSRF-Token': 'test' }) }),
+        getRuntime: async () => ({ getRequestHeaders: options => {
+            headerOptions.push(options ?? null);
+            return { 'X-CSRF-Token': 'test' };
+        } }),
         fetchImpl: async (url, options) => {
             requests.push({ url, options });
             if (url === '/api/worldinfo/list') {
@@ -64,6 +68,9 @@ test('SillyTavern worldbook import uses native upload API and avoids overwriting
     assert.equal(requests[0].options.headers['X-CSRF-Token'], 'test');
     assert.equal(requests[1].options.method, 'POST');
     assert.equal(requests[1].options.headers['X-CSRF-Token'], 'test');
+    assert.deepEqual(headerOptions, [undefined, { omitContentType: true }]);
+    assert.equal(requests[1].options.cache, 'no-cache');
+    assert.equal('Content-Type' in requests[1].options.headers, false);
     assert.equal(appended[0][0], 'avatar');
     assert.match(appended[0][2], /^Lore - 导入 .+\.json$/);
 });
