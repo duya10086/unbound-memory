@@ -94,7 +94,21 @@ test('local resource UI exposes read-only preset and character export without de
     assert.match(ui, /本地角色卡/);
     assert.match(ui, /adapter\.listPresets\(\)/);
     assert.match(ui, /adapter\.listCharacters\(\)/);
+    assert.match(ui, /findResourceUpdate/);
+    assert.match(ui, /导入新版副本/);
+    assert.match(ui, /onResourceInstalled/);
     assert.match(ui, /导出 JSON/);
     assert.match(ui, /for \(const format of \['json', 'png'\]\)/);
     assert.doesNotMatch(ui, /deleteCharacter|deletePreset|overwriteLocalResource/);
+});
+
+
+test('installed resource tracking is persisted by the terminal settings owner', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const entry = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
+    assert.match(entry, /installedResources: \[\]/);
+    assert.match(entry, /recordInstalledResource\(settings\.installedResources, entry\)/);
 });
