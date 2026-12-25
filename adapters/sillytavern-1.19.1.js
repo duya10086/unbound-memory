@@ -3,9 +3,19 @@ const SUPPORTED_PRESET_API_IDS = new Set([
     'openai', 'instruct', 'context', 'sysprompt', 'reasoning',
 ]);
 
+export function getSillyTavernRuntimeModuleUrl(baseUrl = import.meta.url) {
+    // The extension adapter lives under public/scripts/extensions/.../adapters.
+    // Import the host context module directly; public/script.js does not export
+    // getRequestHeaders, while getContext() exposes it as part of the supported API.
+    return new URL('../../../../../scripts/st-context.js', baseUrl);
+}
+
 async function loadSillyTavernRuntime() {
-    const moduleUrl = new URL('../../../../script.js', import.meta.url);
-    return import(moduleUrl.href);
+    const runtimeModule = await import(getSillyTavernRuntimeModuleUrl().href);
+    if (typeof runtimeModule.getContext !== 'function') {
+        throw new Error('无法加载 SillyTavern 运行时上下文模块。');
+    }
+    return runtimeModule.getContext();
 }
 
 async function loadSillyTavernPresetManager() {
@@ -204,7 +214,7 @@ export function createSillyTavernAdapter({
         },
         async listPresets({ apiId } = {}) {
             const host = await runtime();
-            const selectedApi = String(apiId || host.main_api || '').trim();
+            const selectedApi = String(apiId || host.mainApi || '').trim();
             if (!SUPPORTED_PRESET_API_IDS.has(selectedApi)) {
                 throw new Error('当前 API 类型不支持读取本地预设：' + (selectedApi || '未知'));
             }
@@ -320,7 +330,7 @@ export function createSillyTavernAdapter({
                 throw new Error('预设内容必须是 JSON 对象。');
             }
             const host = await runtime();
-            const selectedApi = String(apiId || host.main_api || '').trim();
+            const selectedApi = String(apiId || host.mainApi || '').trim();
             if (!SUPPORTED_PRESET_API_IDS.has(selectedApi)) {
                 throw new Error(`当前 API 类型“${selectedApi || '未知'}”不支持通过酒馆预设接口保存；请切换到受支持的 API 类型后再导入。`);
             }
