@@ -73,3 +73,8 @@ npm run check
 - The updater does not claim transactional rollback: if SillyTavern's `git pull` fails, use the ZIP fallback only after backing up the extension directory and checking the server-side Git state.
 - The terminal attempts all independent modules during startup, reports each module's live state, and persists the memory database before disabling the memory engine.
 - Creator packs remain chat-scoped even when the memory engine is disabled; disabling a pack does not erase the chat's selection.
+
+
+### Private repository updates
+
+The updater supports private repositories without persisting credentials. Enter a Fine-grained Personal Access Token with **Contents: Read-only** access to `duya10086/unbound-memory` in the update panel. The token remains in the current page's memory only and is used for manifest/ZIP downloads; the SillyTavern server's Git update still relies on the Git credentials already configured for that installation.
