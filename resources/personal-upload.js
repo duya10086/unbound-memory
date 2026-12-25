@@ -29,8 +29,9 @@ export async function registerPersonalResource(repository, resource, {
     for (let attempt = 0; attempt < Math.max(1, maxAttempts); attempt += 1) {
         try {
             const catalogFile = await request(catalogUrl, 'GET', null, accessToken);
-            const catalog = validateCatalog(decodeContentsFile(catalogFile));
-            const existing = catalog.resources.find(item => item.id === resource.id);
+            const catalog = decodeContentsFile(catalogFile);
+            const checked = validateCatalog(catalog);
+            const existing = checked.resources.find(item => item.id === resource.id);
             if (existing) {
                 if (existing.path === resource.path && existing.sha256 === resource.sha256) {
                     return { catalog, attempts: attempt + 1, confirmedAfterError: attempt > 0 };
@@ -56,8 +57,9 @@ export async function registerPersonalResource(repository, resource, {
     // A timed-out PUT may have reached GitHub. Confirm before reporting failure.
     try {
         const latestFile = await request(catalogUrl, 'GET', null, accessToken);
-        const latest = validateCatalog(decodeContentsFile(latestFile));
-        if (latest.resources.some(item => item.id === resource.id)) return { catalog: latest, attempts: maxAttempts, confirmedAfterError: true };
+        const latest = decodeContentsFile(latestFile);
+        const checked = validateCatalog(latest);
+        if (checked.resources.some(item => item.id === resource.id)) return { catalog: latest, attempts: maxAttempts, confirmedAfterError: true };
     } catch (confirmationError) {
         lastError = confirmationError;
     }
