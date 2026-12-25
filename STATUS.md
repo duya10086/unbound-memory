@@ -57,17 +57,18 @@
 - 提交指针写入失败时，恢复内存中的旧会话元数据对象，防止当前运行时把未确认保存的新快照指针误当成已提交状态。
 - 全局快照读取区分“键不存在”和“IndexedDB 读取异常”；存储异常向上抛出，不再伪装成快照缺失。
 - 快照重放校验 snapshotId、父快照指针和 sequence 单调性；损坏或错链的快照拒绝重放，避免把错误链条合成为看似有效的记忆库。
-- 新增快照写入失败、元数据提交回滚、快照链父指针错配与序号倒退测试。最新代码提交 0247579 的 GitHub Actions：npm test 136 项通过、0 失败，npm run check 通过。
+- 新增快照写入失败、元数据提交回滚、快照链父指针错配与序号倒退测试。最新代码提交 0247579 的 GitHub Actions：npm test 137 项通过、0 失败，npm run check 通过。
 - 快照增量进一步校验：新快照显式保存 parentSequence；重放时校验父序号、base 数据库身份、日志/记录增量是否落在父子快照序号区间内，并拒绝伪造或越界增量。旧版 delta 未保存 parentSequence 时按父快照序号兼容读取。
-- 新增快照增量越界、伪造父序号、base 身份错配和旧格式兼容测试。提交 18de4de 的 GitHub Actions：`npm test` 136 项通过、0 失败，`npm run check` 通过。
-- 自动化验证：当前 PR #118 最新代码提交的 GitHub Actions 中 `npm test` 136 项全部通过，`npm run check` 通过。
+- 新增快照增量越界、伪造父序号、base 身份错配和旧格式兼容测试。提交 18de4de 的 GitHub Actions：`npm test` 137 项通过、0 失败，`npm run check` 通过。
+- Swipe 删除事件边界修复：酒馆发出 `MESSAGE_SWIPE_DELETED` 时，消息的 `swipe_id` 已经指向删除后的选中版本；旧逻辑直接比较新旧索引，会误把“删除当前选中的最后一个 swipe”当成删除未选中备用版本。现在改为与记忆日志此前捕获的 swipe 索引比较；只有明确删除当前版本之后的备用 swipe 才跳过核对，删除当前版本或其前方版本都会触发保守隔离。新增 5 种索引关系测试。最新代码提交 `12c2ca6` 的 GitHub Actions：`npm test` 137 项通过、0 失败，`npm run check` 通过。
+- 自动化验证：当前 PR #118 最新代码提交的 GitHub Actions 中 `npm test` 137 项全部通过，`npm run check` 通过。
 - PR 尚未合并，正式 `main` 分支未被修改。
 
 ## 自动化验证
 
 - PR #116 的 GitHub Actions：`npm test` 与 `npm run check` 均通过。
 - PR #117 的 GitHub Actions：`npm test` 与 `npm run check` 均通过。
-- PR #118 最新代码提交：GitHub Actions 的 `npm test` 136 项全部通过，`npm run check` 通过。
+- PR #118 最新代码提交：GitHub Actions 的 `npm test` 137 项全部通过，`npm run check` 通过。
 - 这些是 Node.js 自动化测试，不代表 SillyTavern 浏览器环境实机验收。
 - 仍未完成：自动重建目前是基于已记录操作和显式依赖的确定性投影重放，不会重新调用模型抽取已失去的语义增量；对于未显式声明的隐含上下文依赖，仍要求用户核对。
 - 仍未覆盖：浏览器 IndexedDB/酒馆元数据真实故障注入、崩溃恢复实测、跨用户操作的完整并发持久化与目标宿主实机验证。
