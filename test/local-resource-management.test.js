@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
+import { createSillyTavernAdapter, getSillyTavernRuntimeModuleUrl } from '../adapters/sillytavern-1.19.1.js';
 
-const runtime = { getRequestHeaders: () => ({ 'X-CSRF-Token': 'csrf' }), main_api: 'openai' };
+const runtime = { getRequestHeaders: () => ({ 'X-CSRF-Token': 'csrf' }), mainApi: 'openai' };
+
+test('runtime context module resolves to SillyTavern public/scripts/st-context.js', () => {
+    const base = 'https://example.test/public/scripts/extensions/third-party/unbound-memory/adapters/sillytavern-1.19.1.js';
+    const resolved = getSillyTavernRuntimeModuleUrl(base);
+    assert.equal(resolved.href, 'https://example.test/public/scripts/st-context.js');
+});
 
 test('local preset listing uses the native manager and marks the active preset without selecting anything', async () => {
     const manager = {
@@ -38,7 +44,7 @@ test('keyed preset managers map preset names by index without mutating the host 
         getSelectedPresetName: () => 'Advanced',
     };
     const adapter = createSillyTavernAdapter({
-        getRuntime: async () => ({ ...runtime, main_api: 'context' }),
+        getRuntime: async () => ({ ...runtime, mainApi: 'context' }),
         getPresetManagerModule: async () => ({ getPresetManager: () => manager }),
     });
     const result = await adapter.listPresets();
