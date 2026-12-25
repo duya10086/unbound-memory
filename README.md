@@ -63,3 +63,13 @@
 npm test
 npm run check
 \`\`\`
+
+
+## Import and update safeguards
+
+- Presets are saved through SillyTavern's native preset manager, including API-specific handling; imports receive a unique name and do not switch the active preset.
+- Character JSON/PNG, preset JSON, and worldbook JSON are validated before personal-library upload.
+- Automatic extension updates first verify the installed Git remote and branch against the official repository; only the official `main` checkout is eligible for the server-side update endpoint.
+- The updater does not claim transactional rollback: if SillyTavern's `git pull` fails, use the ZIP fallback only after backing up the extension directory and checking the server-side Git state.
+- The terminal attempts all independent modules during startup, reports each module's live state, and persists the memory database before disabling the memory engine.
+- Creator packs remain chat-scoped even when the memory engine is disabled; disabling a pack does not erase the chat's selection.
