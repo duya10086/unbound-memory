@@ -216,3 +216,13 @@
 - 最新分支 HEAD：`402ed2cb05d7b07dc84f7c11ef9e4d693684a266`。
 - GitHub Actions run `51788534535`：`npm test` 195/195 通过，`npm run check` 通过。
 - 以上为 CI 自动化结果；酒馆实机验收仍未完成。
+
+
+## IndexedDB 运行时封装（2026-12-25）
+
+- 将 IndexedDB 打开、读取、写入、删除和关闭操作抽离为 `core/indexeddb-store.js`，不再散落在终端入口文件中。
+- 打开失败会清空失败 Promise，后续操作可重试；被其他连接阻塞后，若请求迟到成功则立即关闭连接，避免泄漏。
+- 数据库版本变更时关闭旧连接并允许重新打开；扩展停用时关闭已打开连接，且取消尚未完成的打开请求。
+- 新增 fake IndexedDB 测试覆盖 CRUD、连接复用、阻塞后重试、迟到成功关闭、读取错误、版本变更重开和停用时取消 pending open。
+- 当前代码 HEAD：`38bc036a2adacd4770fa286e7bda2ba20de48bc5`；GitHub Actions run `51788920528`：200/200 测试通过，`npm run check` 通过。
+- 这些是可控 IndexedDB 测试替身验证；浏览器真实 IndexedDB 配额耗尽、浏览器崩溃恢复和酒馆实机仍需单独验收。
