@@ -153,3 +153,18 @@
 
 - 创作者资料库增加全局容量限制：最多 2,000 条、总正文 4,000,000 字符、导入 JSON 5,000,000 字符；超限在保存/导入前拒绝，避免异常大配置拖垮扩展设置和提示词组装。
 - 更新清单必须明确声明与当前插件一致的官方 `homePage`，缺失或不匹配时停止更新。
+
+
+## Terminal integration review (2026-12-25)
+
+- Module startup now uses the lifecycle manager's isolated `startAll` path: one module's failure does not prevent unrelated modules from starting. The overview displays live state for memory, prompt orchestration, and resource center.
+- Disabling the memory engine unbinds event listeners, serializes a final checkpoint, then clears the active in-memory database. A failed checkpoint restores event listeners and leaves the module marked running.
+- The memory engine no longer loads chat memory while disabled. Chat-specific creator-pack binding still works independently of the memory engine; disabling a creator pack preserves its chat selection.
+- Creating a new creator pack now refreshes the prompt composition immediately after binding it to the current chat. Entry edits validate a cloned candidate collection before replacing live settings.
+- Creator pack limits: 100 packs, 200 entries per pack, 2,000 entries total, 24,000 characters per entry, 4,000,000 characters total, 5,000,000 characters per import file.
+- Preset import uses the SillyTavern 1.19.1 native preset manager with `skipUpdate`, then adds the new preset to the in-memory list without selecting it. NovelAI v3 presets receive the same conversion in memory as the native save path.
+- Worldbook and preset filename extension normalization fixed; imported names are sanitized and bounded to 100 characters.
+- Personal-library uploads validate preset and character files before uploading.
+- Automatic updates require an exact official `homePage`, preflight the installed Git remote and `main` branch, and validate the returned commit hash. The server-side Git update itself has no extension-controlled rollback.
+- Browser download object URLs are revoked after a short delay rather than immediately after clicking the download link.
+- Final acceptance still requires a local SillyTavern 1.19.1 browser test; GitHub CI cannot replace that test.
