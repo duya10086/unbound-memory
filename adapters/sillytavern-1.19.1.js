@@ -42,9 +42,12 @@ export function createSillyTavernAdapter({
             const form = new FormDataCtor();
             form.append('avatar', file, file.name || `character.${format}`);
             form.append('file_type', format);
+            const host = await runtime();
             const response = await fetchImpl('/api/characters/import', {
                 method: 'POST',
+                headers: host.getRequestHeaders({ omitContentType: true }),
                 body: form,
+                cache: 'no-cache',
             });
             assertResponse(response, '角色卡导入');
             const result = await response.json();
