@@ -46,3 +46,10 @@ test('update detection does not confuse identical resource IDs from different re
     const remote = { id: 'preset-story', type: 'preset', version: '2.0.0', _repository: 'other/library' };
     assert.equal(findResourceUpdate(base, [base], [remote]), null);
 });
+
+
+test('a newer copy from another repository does not suppress this repository update', () => {
+    const remote = { id: 'preset-story', type: 'preset', version: '1.2.0', _repository: 'owner/library' };
+    const otherRepositoryCopy = { ...base, repository: 'other/library', localName: 'Story - other' , version: '1.2.0' };
+    assert.equal(findResourceUpdate(base, [base, otherRepositoryCopy], [remote]), remote);
+});
