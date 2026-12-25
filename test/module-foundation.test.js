@@ -216,3 +216,33 @@ test('disabled modules are skipped during startup and can be enabled later', asy
     assert.equal(starts, 1);
     assert.equal(manager.isStarted('optional'), true);
 });
+
+
+import { readBoundedResourceBlob } from '../resources/download-limits.js';
+
+test('resource downloads reject oversized content-length before reading the body', async () => {
+    let read = false;
+    const response = {
+        headers: { get: name => name === 'content-length' ? String(21 * 1024 * 1024) : null },
+        blob: async () => { read = true; return new Blob(['x']); },
+    };
+    await assert.rejects(readBoundedResourceBlob(response), /20 MB 下载上限/);
+    assert.equal(read, false);
+});
+
+test('resource downloads also enforce the size limit when content-length is absent or inaccurate', async () => {
+    const tooLarge = new Blob([new Uint8Array(20 * 1024 * 1024 + 1)]);
+    await assert.rejects(readBoundedResourceBlob({
+        headers: { get: () => null },
+        blob: async () => tooLarge,
+    }), /20 MB 下载上限/);
+    await assert.rejects(readBoundedResourceBlob({
+        headers: { get: () => '1' },
+        blob: async () => tooLarge,
+    }), /20 MB 下载上限/);
+    const accepted = await readBoundedResourceBlob({
+        headers: { get: () => null },
+        blob: async () => new Blob(['small']),
+    });
+    assert.equal(await accepted.text(), 'small');
+});
