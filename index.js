@@ -1296,7 +1296,7 @@ function exportCreatorPromptPacks() {
         link.href = url;
         link.download = 'unbound-creator-prompt-packs.json';
         link.click();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
         setStatus('创作资料包已导出');
     } catch (error) { setStatus('导出资料包失败：' + error.message, false); }
 }
@@ -1305,6 +1305,7 @@ async function importCreatorPromptPacks(event) {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
+        if (file.size > 5_000_000) throw new Error('导入文件超过 5,000,000 字符上限。');
         const incoming = parsePromptPackImport(await file.text());
         settings.promptPacks = mergePromptPacks(settings.promptPacks, incoming);
         await persistPromptLibrary();
@@ -1577,7 +1578,7 @@ function mountPanel() {
               <button id="ubm-update-now" type="button" hidden>尝试酒馆自动更新</button>
               <a id="ubm-install-update" href="#" target="_blank" rel="noopener" hidden>下载 ZIP 备用包</a>
             </div>
-            <p class="ubm-note">优先调用酒馆服务器的扩展更新接口；如果 Git 拉取超时或服务器不支持，则使用 ZIP 备用包。ZIP 需要手动替换插件目录。更新前请保留记忆数据库，切勿清除浏览器站点数据。</p>
+            <p class="ubm-note">自动更新前会核对插件来源和 main 分支；来源不符或非 Git 安装会停止自动更新。酒馆服务器 Git 拉取失败时可用 ZIP 备用包，但需要先在酒馆目录外解压、备份并手动替换插件文件。更新前请保留记忆数据库，切勿清除浏览器站点数据；服务器 Git 拉取不提供本扩展可控的自动回滚。</p>
           </section></section>
       </div>
     `;
@@ -1980,7 +1981,7 @@ function downloadJson(filename, value) {
     anchor.href = url;
     anchor.download = filename;
     anchor.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 function exportDatabase() {
