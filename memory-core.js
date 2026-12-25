@@ -34,6 +34,98 @@ export function createDatabase(chatId, options = {}) {
     };
 }
 
+/**
+ * Validate an imported database before it can replace the active chat.
+ * The validator is structural and intentionally does not reinterpret memory semantics.
+ */
+export function validateDatabaseForImport(value, {
+    maxBranches = 1000,
+    maxLedgerEntries = 250_000,
+    maxJournalEntries = 250_000,
+    maxRecords = 100_000,
+    maxPending = 50_000,
+} = {}) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('记忆导入文件必须是 JSON 对象。');
+    if (typeof value.chatId !== 'string' || !value.chatId.trim() || value.chatId.length > 512) throw new TypeError('记忆库缺少有效的来源会话 ID。');
+    if (value.schemaVersion != null && (!Number.isSafeInteger(value.schemaVersion) || value.schemaVersion < 1 || value.schemaVersion > MEMORY_SCHEMA_VERSION)) {
+        throw new Error('记忆库版本不受支持：' + value.schemaVersion);
+    }
+    const objectLike = item => item && typeof item === 'object' && !Array.isArray(item);
+    if (!objectLike(value.branches) || !objectLike(value.records)) throw new Error('记忆库缺少 branches 或 records 对象。');
+    for (const [name, rows, limit] of [
+        ['ledger', value.ledger, maxLedgerEntries],
+        ['journal', value.journal, maxJournalEntries],
+        ['pending', value.pending ?? [], maxPending],
+        ['snapshots', value.snapshots ?? [], maxJournalEntries],
+        ['sourceRevisions', value.sourceRevisions ?? [], maxJournalEntries],
+    ]) {
+        if (!Array.isArray(rows) || rows.length > limit) throw new Error('记忆库 ' + name + ' 数据格式错误或数量超过限制。');
+    }
+    const branchIds = Object.keys(value.branches);
+    if (!branchIds.length || branchIds.length > maxBranches) throw new Error('记忆库分支数量无效。');
+    if (typeof value.activeBranchId !== 'string' || !Object.hasOwn(value.branches, value.activeBranchId)) {
+        throw new Error('记忆库当前分支不存在。');
+    }
+    const sequence = value.sequence ?? 0;
+    if (!Number.isSafeInteger(sequence) || sequence < 0) throw new Error('记忆库 sequence 必须是非负安全整数。');
+    for (const [id, branch] of Object.entries(value.branches)) {
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(id) || !objectLike(branch) || branch.id !== id) {
+            throw new Error('记忆库包含无效分支：' + id);
+        }
+        if (branch.parentId != null && (typeof branch.parentId !== 'string' || !Object.hasOwn(value.branches, branch.parentId))) {
+            throw new Error('分支 ' + id + ' 的父分支不存在。');
+        }
+        if (!Number.isSafeInteger(branch.forkSequence ?? 0) || (branch.forkSequence ?? 0) < 0 || (branch.forkSequence ?? 0) > sequence) {
+            throw new Error('分支 ' + id + ' 的 forkSequence 无效。');
+        }
+    }
+    for (const id of branchIds) {
+        const seen = new Set();
+        let cursor = id;
+        while (cursor != null) {
+            if (seen.has(cursor)) throw new Error('记忆库分支关系存在循环。');
+            seen.add(cursor);
+            cursor = value.branches[cursor]?.parentId ?? null;
+        }
+    }
+    for (const [index, turn] of value.ledger.entries()) {
+        if (!objectLike(turn) || !['user', 'assistant', 'system', 'tool'].includes(turn.role)
+            || !Number.isSafeInteger(turn.seq) || turn.seq < 1 || turn.seq > sequence
+            || !Object.hasOwn(value.branches, turn.branchId ?? value.activeBranchId)) {
+            throw new Error('记忆库场记第 ' + (index + 1) + ' 项无效。');
+        }
+    }
+    for (const [index, entry] of value.journal.entries()) {
+        if (!objectLike(entry) || !Number.isSafeInteger(entry.seq) || entry.seq < 1 || entry.seq > sequence
+            || !objectLike(entry.operation)) {
+            throw new Error('记忆库操作日志第 ' + (index + 1) + ' 项无效。');
+        }
+    }
+    const recordIds = Object.keys(value.records);
+    if (recordIds.length > maxRecords) throw new Error('记忆库记录数量超过限制。');
+    for (const [id, record] of Object.entries(value.records)) {
+        if (!objectLike(record) || record.recordId !== id || !RECORD_TYPES.has(record.recordType)
+            || typeof record.proposition !== 'string' || !record.proposition.trim() || record.proposition.length > 2000
+            || !Object.hasOwn(value.branches, record.branchId)) {
+            throw new Error('记忆库包含无效记录：' + id);
+        }
+        if (record.seq != null && (!Number.isSafeInteger(record.seq) || record.seq < 1 || record.seq > sequence)) {
+            throw new Error('记忆记录 ' + id + ' 的序号无效。');
+        }
+        if (record.visibility != null && !VISIBILITIES.has(record.visibility)) throw new Error('记忆记录 ' + id + ' 的可见范围无效。');
+        if (record.truthStatus != null && !TRUTH_STATUSES.has(record.truthStatus)) throw new Error('记忆记录 ' + id + ' 的事实状态无效。');
+    }
+    const imported = clone(value);
+    imported.schemaVersion = MEMORY_SCHEMA_VERSION;
+    imported.pending ??= [];
+    imported.snapshots ??= [];
+    imported.sourceRevisions ??= [];
+    imported.stateIndex ??= {};
+    imported.stateIndexBranchId ??= imported.activeBranchId;
+    if (!objectLike(imported.stateIndex)) throw new Error('记忆库 stateIndex 必须是对象。');
+    return imported;
+}
+
 function assertSession(db, chatId) {
     if (!db || db.chatId !== chatId) throw new Error('会话隔离校验失败：记忆库所属会话与当前会话不一致');
 }
