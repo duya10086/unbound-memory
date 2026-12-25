@@ -52,6 +52,7 @@ let settings = { ...DEFAULT_SETTINGS };
 let panel;
 let promptOrchestrator;
 let editingPromptEntry = null;
+let resourceCenterHandle = null;
 let moduleManager;
 let listeners = [];
 let promptListeners = [];
@@ -1406,7 +1407,8 @@ function registerApplicationModules() {
         start: () => {
             const container = document.querySelector('#ubt-library-center');
             if (!container) throw new Error('资源中心容器尚未挂载。');
-            mountLibraryCenter(container, {
+            resourceCenterHandle = mountLibraryCenter(container, {
+                context: ctx,
                 getInstalledResources: () => settings.installedResources,
                 onResourceInstalled: async entry => {
                     settings.installedResources = recordInstalledResource(settings.installedResources, entry);
@@ -1414,7 +1416,11 @@ function registerApplicationModules() {
                 },
             });
         },
-        stop: () => document.querySelector('#ubt-library-center')?.replaceChildren(),
+        stop: () => {
+            resourceCenterHandle?.dispose?.();
+            resourceCenterHandle = null;
+            document.querySelector('#ubt-library-center')?.replaceChildren();
+        },
         getStatus: () => document.querySelector('#ubt-library-center')?.childElementCount ? '运行中' : '未挂载',
     });
 }
