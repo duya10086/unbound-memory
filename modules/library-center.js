@@ -270,8 +270,8 @@ export function mountLibraryCenter(container, {
         } catch (error) {
             successText += ' · 版本记录未保存：' + error.message;
         }
-        statusTarget.textContent = successText;
         await loadLocalResources();
+        statusTarget.textContent = successText;
         return { localName, apiId };
     }
 
@@ -284,6 +284,7 @@ export function mountLibraryCenter(container, {
         localPresetList.replaceChildren();
         localCharacterList.replaceChildren();
 
+        const installedEntries = getInstalledResources();
         const filteredPresets = localPresets.filter(item => !query
             || [item.name, item.apiId, item.preset ? Object.keys(item.preset).join(' ') : ''].join(' ').toLocaleLowerCase().includes(query));
         if (!filteredPresets.length) {
@@ -298,7 +299,24 @@ export function mountLibraryCenter(container, {
             );
             const meta = element('div', 'ubt-resource-meta');
             meta.append(element('span', 'ubt-resource-format', localPresetApiId));
+            const installed = findInstalledResource(installedEntries, { type: 'preset', localName: item.name, apiId: localPresetApiId });
+            const update = findResourceUpdate(installed, installedEntries, resources);
+            if (installed) meta.append(element('span', 'ubt-resource-version', '已安装 v' + installed.version));
+            if (update) meta.append(element('span', 'ubt-resource-origin', '有新版 v' + update.version + '（副本导入）'));
             const actions = element('div', 'ubt-resource-actions');
+            if (update) {
+                const updateButton = element('button', 'ubt-resource-import', '导入新版副本');
+                updateButton.type = 'button';
+                updateButton.addEventListener('click', async () => {
+                    updateButton.disabled = true;
+                    const previous = updateButton.textContent;
+                    updateButton.textContent = '导入中…';
+                    try { await importResource(update, localStatus); }
+                    catch (error) { localStatus.textContent = '新版导入失败：' + error.message; }
+                    finally { updateButton.disabled = false; updateButton.textContent = previous; }
+                });
+                actions.append(updateButton);
+            }
             const exportButton = element('button', 'ubt-resource-download', '导出 JSON');
             exportButton.type = 'button';
             exportButton.disabled = !item.available || !item.preset;
@@ -328,7 +346,24 @@ export function mountLibraryCenter(container, {
             const description = element('p', 'ubt-resource-description', character.description || character.avatar);
             const meta = element('div', 'ubt-resource-meta');
             meta.append(element('span', 'ubt-resource-format', character.avatar));
+            const installed = findInstalledResource(installedEntries, { type: 'character', localName: character.avatar });
+            const update = findResourceUpdate(installed, installedEntries, resources);
+            if (installed) meta.append(element('span', 'ubt-resource-version', '已安装 v' + installed.version));
+            if (update) meta.append(element('span', 'ubt-resource-origin', '有新版 v' + update.version + '（副本导入）'));
             const actions = element('div', 'ubt-resource-actions');
+            if (update) {
+                const updateButton = element('button', 'ubt-resource-import', '导入新版副本');
+                updateButton.type = 'button';
+                updateButton.addEventListener('click', async () => {
+                    updateButton.disabled = true;
+                    const previous = updateButton.textContent;
+                    updateButton.textContent = '导入中…';
+                    try { await importResource(update, localStatus); }
+                    catch (error) { localStatus.textContent = '新版导入失败：' + error.message; }
+                    finally { updateButton.disabled = false; updateButton.textContent = previous; }
+                });
+                actions.append(updateButton);
+            }
             for (const format of ['json', 'png']) {
                 const exportButton = element('button', 'ubt-resource-download', '导出 ' + format.toUpperCase());
                 exportButton.type = 'button';
