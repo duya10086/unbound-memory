@@ -70,7 +70,7 @@
 
 - PR #116 的 GitHub Actions：`npm test` 与 `npm run check` 均通过。
 - PR #117 的 GitHub Actions：`npm test` 与 `npm run check` 均通过。
-- PR #118 最新代码提交：GitHub Actions 的 `npm test` 137 项全部通过，`npm run check` 通过。
+- PR #118 最新代码提交：GitHub Actions 的 `npm test` 150 项全部通过，`npm run check` 通过；覆盖创作者资料包数据校验、不同作品定义隔离、启停、导入导出及冲突保护。
 - 这些是 Node.js 自动化测试，不代表 SillyTavern 浏览器环境实机验收。
 - 仍未完成：自动重建目前是基于已记录操作和显式依赖的确定性投影重放，不会重新调用模型抽取已失去的语义增量；对于未显式声明的隐含上下文依赖，仍要求用户核对。
 - 仍未覆盖：浏览器 IndexedDB/酒馆元数据真实故障注入、崩溃恢复实测、跨用户操作的完整并发持久化与目标宿主实机验证。
