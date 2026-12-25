@@ -84,3 +84,47 @@ test('SillyTavern worldbook import rejects invalid data before making requests',
     );
     assert.equal(requests, 0);
 });
+
+
+test('character import uses the host CSRF headers and leaves multipart boundary to the browser', async () => {
+    const appended = [];
+    const requests = [];
+    let headerOptions;
+    class FakeFormData { append(...args) { appended.push(args); } }
+    const adapter = createSillyTavernAdapter({
+        FormDataCtor: FakeFormData,
+        getRuntime: async () => ({
+            getRequestHeaders: options => {
+                headerOptions = options;
+                return { 'X-CSRF-Token': 'test-token' };
+            },
+        }),
+        fetchImpl: async (url, options) => {
+            requests.push({ url, options });
+            return { ok: true, status: 200, json: async () => ({ file_name: 'Imported Hero' }) };
+        },
+    });
+    const file = { name: 'hero.png' };
+    const result = await adapter.importCharacter(file);
+    assert.deepEqual(result, { fileName: 'Imported Hero', format: 'png' });
+    assert.deepEqual(headerOptions, { omitContentType: true });
+    assert.equal(requests[0].url, '/api/characters/import');
+    assert.equal(requests[0].options.method, 'POST');
+    assert.equal(requests[0].options.headers['X-CSRF-Token'], 'test-token');
+    assert.equal(requests[0].options.cache, 'no-cache');
+    assert.equal('Content-Type' in requests[0].options.headers, false);
+    assert.deepEqual(appended.map(item => item.slice(0, 2)), [
+        ['avatar', file],
+        ['file_type', 'png'],
+    ]);
+});
+
+test('character import rejects unsupported formats without contacting the host', async () => {
+    let runtimeCalls = 0;
+    const adapter = createSillyTavernAdapter({
+        getRuntime: async () => { runtimeCalls += 1; return { getRequestHeaders: () => ({}) }; },
+        fetchImpl: async () => { throw new Error('must not fetch'); },
+    });
+    await assert.rejects(adapter.importCharacter({ name: 'card.txt' }), /只导入 JSON 或 PNG/);
+    assert.equal(runtimeCalls, 0);
+});
