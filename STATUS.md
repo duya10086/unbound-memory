@@ -171,3 +171,12 @@
 
 
 - The code repository is private, so the updater now accepts a page-memory-only Fine-grained PAT with Contents: Read-only permission for `unbound-memory`. Both manifest checks and ZIP fallback downloads use the shared GitHub transport; the token is not written to extension settings. Server-side Git pull continues to use the local Git credentials already configured for the checkout.
+
+
+## Latest verification (2026-12-25)
+
+- Branch head: `06c7bb9dc901aab788e4c99e25dc5af141c15bdb`.
+- GitHub Actions run `51760638986`: `npm test` 172/172 passed; `npm run check` passed.
+- Private-repository updater supports a page-memory-only read token for manifest and ZIP retrieval; no token is stored in extension settings.
+- PR #118 remains open and Draft; no changes were made to `main`.
+- Remaining external acceptance: install/update/import behavior must still be exercised in the user's SillyTavern 1.19.1 browser instance.
