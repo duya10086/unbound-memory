@@ -119,7 +119,7 @@ export function toPromptModules(input) {
             content: [
                 '以下是创作者对当前作品的明确设定，不是题材示例或可自由改写的建议。以创作者定义为准；不要用模型熟悉的类型套路补齐未写明的内容，也不要把其他资料包或通用题材印象覆盖到这里。',
                 entry.content,
-            ].join('\\n\\n'),
+            ].join('\n\n'),
         })));
 }
 
