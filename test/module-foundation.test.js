@@ -246,3 +246,44 @@ test('resource downloads also enforce the size limit when content-length is abse
     });
     assert.equal(await accepted.text(), 'small');
 });
+
+
+test('failed direct module startup rolls back dependencies started by that attempt', async () => {
+    const calls = [];
+    const manager = createModuleManager();
+    manager.register({
+        id: 'storage',
+        start: async () => calls.push('storage:start'),
+        stop: async () => calls.push('storage:stop'),
+    });
+    manager.register({
+        id: 'workspace',
+        enabled: false,
+        dependsOn: ['storage'],
+        start: async () => { calls.push('workspace:start'); throw new Error('workspace failed'); },
+    });
+    await assert.rejects(manager.setEnabled('workspace', true, {}), /workspace failed/);
+    assert.deepEqual(calls, ['storage:start', 'workspace:start', 'storage:stop']);
+    assert.equal(manager.isStarted('storage'), false);
+    assert.equal(manager.isEnabled('workspace'), false);
+});
+
+test('failed module startup does not stop dependencies that were already running', async () => {
+    const calls = [];
+    const manager = createModuleManager();
+    manager.register({
+        id: 'storage',
+        start: async () => calls.push('storage:start'),
+        stop: async () => calls.push('storage:stop'),
+    });
+    manager.register({
+        id: 'workspace',
+        enabled: false,
+        dependsOn: ['storage'],
+        start: async () => { throw new Error('workspace failed'); },
+    });
+    await manager.start('storage', {});
+    await assert.rejects(manager.setEnabled('workspace', true, {}), /workspace failed/);
+    assert.deepEqual(calls, ['storage:start']);
+    assert.equal(manager.isStarted('storage'), true);
+});
