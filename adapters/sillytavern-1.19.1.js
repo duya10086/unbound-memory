@@ -93,7 +93,7 @@ export function createSillyTavernAdapter({
             const existing = await listResponse.json();
             if (!Array.isArray(existing)) throw new Error('酒馆未返回有效的世界书列表。');
 
-            const safeBase = String(name).replace(/\\.json$/i, '')
+            const safeBase = String(name).replace(/\.json$/i, '')
                 .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
                 .trim() || 'Imported worldbook';
             const usedNames = new Set(existing.map(item => String(item?.file_id ?? item?.name ?? '').trim().toLocaleLowerCase()));
