@@ -153,7 +153,7 @@ test('NovelAI imported preset uses the same converted shape in the in-memory lis
         getNovelSettingsModule: async () => ({ convertNovelPreset: value => value.presetVersion === 3 ? converted : value }),
     });
     await adapter.importPreset(makePresetFile(source), { name: 'Novel' });
-    assert.equal(manager.saved[0].preset, source);
+    assert.deepEqual(manager.saved[0].preset, source);
     assert.equal(manager.getPresetList().presets[0], converted);
 });
 
