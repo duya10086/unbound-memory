@@ -11,6 +11,7 @@ const base = {
     resourceId: 'preset-story',
     type: 'preset',
     resourceName: 'Story preset',
+    repository: 'owner/library',
     localName: 'Story - imported',
     apiId: 'openai',
     version: '1.0.0',
@@ -38,4 +39,10 @@ test('newer remote versions are offered only until a copy of that version is imp
     const newerCopy = { ...base, localName: 'Story - imported v1.2', version: '1.2.0' };
     assert.equal(findResourceUpdate(base, [base, newerCopy], [remote]), null);
     assert.equal(findResourceUpdate({ ...base, version: '1.2.0' }, [base], [remote]), null);
+});
+
+
+test('update detection does not confuse identical resource IDs from different repositories', () => {
+    const remote = { id: 'preset-story', type: 'preset', version: '2.0.0', _repository: 'other/library' };
+    assert.equal(findResourceUpdate(base, [base], [remote]), null);
 });
