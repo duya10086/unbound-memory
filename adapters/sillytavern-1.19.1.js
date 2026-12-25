@@ -235,6 +235,41 @@ export function createSillyTavernAdapter({
             });
             return { apiId: selectedApi, selectedName, presets: items };
         },
+        async listWorldbooks() {
+            const host = await runtime();
+            const response = await fetchImpl('/api/worldinfo/list', {
+                method: 'POST',
+                headers: host.getRequestHeaders(),
+                body: JSON.stringify({}),
+                cache: 'no-cache',
+            });
+            assertResponse(response, '本地世界书列表读取');
+            const worldbooks = await response.json();
+            if (!Array.isArray(worldbooks)) throw new Error('酒馆未返回有效的本地世界书列表。');
+            return worldbooks.filter(item => item && typeof item.file_id === 'string')
+                .map(item => ({ fileId: item.file_id, name: String(item.name ?? item.file_id) }));
+        },
+        async exportWorldbook(fileId) {
+            const name = String(fileId ?? '').trim();
+            if (!/^[^/\\\\\u0000-\u001f]{1,255}$/.test(name)) throw new Error('世界书文件名无效。');
+            const host = await runtime();
+            const response = await fetchImpl('/api/worldinfo/get', {
+                method: 'POST',
+                headers: host.getRequestHeaders(),
+                body: JSON.stringify({ name }),
+                cache: 'no-cache',
+            });
+            assertResponse(response, '世界书导出');
+            const data = await response.json();
+            if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
+                throw new Error('酒馆返回的世界书缺少有效 entries。');
+            }
+            return {
+                name,
+                filename: name + '.json',
+                blob: new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+            };
+        },
         async listCharacters() {
             const host = await runtime();
             const response = await fetchImpl('/api/characters/all', {
