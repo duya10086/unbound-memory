@@ -128,7 +128,9 @@ export function mountLibraryCenter(container, {
     const localPresetList = element('div', 'ubt-library-list');
     const localCharacterHeading = element('h5', '', '本地角色卡');
     const localCharacterList = element('div', 'ubt-library-list');
-    localSection.append(localHeader, localStatus, localPresetHeading, localPresetList, localCharacterHeading, localCharacterList);
+    const localWorldbookHeading = element('h5', '', '本地世界书');
+    const localWorldbookList = element('div', 'ubt-library-list');
+    localSection.append(localHeader, localStatus, localPresetHeading, localPresetList, localCharacterHeading, localCharacterList, localWorldbookHeading, localWorldbookList);
 
     const footer = element('p', 'ubt-library-footnote', '正式资源从 u-assets-7f3c2 读取；个人资源从 unbound-uploads 读取和上传。两者完全分离，上传不会修改正式资源清单。插件脚本只提供文件下载，不会被资源中心自动执行。');
     container.append(header, toolbar, status, list, upload, localSection, footer);
@@ -136,6 +138,7 @@ export function mountLibraryCenter(container, {
     let resources = [];
     let localPresets = [];
     let localCharacters = [];
+    let localWorldbooks = [];
     let localPresetApiId = '';
     let loading = false;
     let localLoading = false;
@@ -291,6 +294,8 @@ export function mountLibraryCenter(container, {
                 && item.apiId === record.apiId);
             if (record.type === 'character') return localCharacters.some(item =>
                 item.avatar.replace(/\.png$/i, '').toLocaleLowerCase() === record.localName.replace(/\.png$/i, '').toLocaleLowerCase());
+            if (record.type === 'worldbook') return localWorldbooks.some(item =>
+                item.fileId.toLocaleLowerCase() === record.localName.toLocaleLowerCase());
             return false;
         });
         const filteredPresets = localPresets.filter(item => !query
@@ -396,6 +401,60 @@ export function mountLibraryCenter(container, {
             card.append(top, description, meta, actions);
             localCharacterList.append(card);
         }
+        const filteredWorldbooks = localWorldbooks.filter(item => !query
+            || [item.name, item.fileId].join(' ').toLocaleLowerCase().includes(query));
+        if (!filteredWorldbooks.length) {
+            localWorldbookList.append(element('div', 'ubt-library-empty', localWorldbooks.length ? '没有符合条件的本地世界书。' : '酒馆中没有可读取的本地世界书。'));
+        }
+        for (const worldbook of filteredWorldbooks) {
+            const card = element('article', 'ubt-resource-card');
+            const top = element('div', 'ubt-resource-card-top');
+            top.append(
+                element('strong', 'ubt-resource-name', worldbook.name),
+                element('span', 'ubt-resource-kind', '本地世界书'),
+            );
+            const meta = element('div', 'ubt-resource-meta');
+            meta.append(element('span', 'ubt-resource-format', worldbook.fileId));
+            const installed = findInstalledResource(activeInstalledEntries, { type: 'worldbook', localName: worldbook.fileId });
+            const update = findResourceUpdate(installed, activeInstalledEntries, resources);
+            if (installed) meta.append(element('span', 'ubt-resource-version', '已安装 v' + installed.version));
+            if (update) meta.append(element('span', 'ubt-resource-origin', '有新版 v' + update.version + '（副本导入）'));
+            const actions = element('div', 'ubt-resource-actions');
+            if (update) {
+                const updateButton = element('button', 'ubt-resource-import', '导入新版副本');
+                updateButton.type = 'button';
+                updateButton.addEventListener('click', async () => {
+                    updateButton.disabled = true;
+                    const previous = updateButton.textContent;
+                    updateButton.textContent = '导入中…';
+                    try { await importResource(update, localStatus); }
+                    catch (error) { localStatus.textContent = '新版导入失败：' + error.message; }
+                    finally { updateButton.disabled = false; updateButton.textContent = previous; }
+                });
+                actions.append(updateButton);
+            }
+            const exportButton = element('button', 'ubt-resource-download', '导出 JSON');
+            exportButton.type = 'button';
+            exportButton.addEventListener('click', async () => {
+                exportButton.disabled = true;
+                const previous = exportButton.textContent;
+                exportButton.textContent = '导出中…';
+                try {
+                    const adapter = getPlatformAdapter('sillytavern-1.19.1');
+                    const result = await adapter.exportWorldbook(worldbook.fileId);
+                    triggerDownload(result.blob, safeLocalFilename(result.filename));
+                    localStatus.textContent = '已导出世界书：' + worldbook.name;
+                } catch (error) {
+                    localStatus.textContent = '世界书导出失败：' + error.message;
+                } finally {
+                    exportButton.disabled = false;
+                    exportButton.textContent = previous;
+                }
+            });
+            actions.append(exportButton);
+            card.append(top, meta, actions);
+            localWorldbookList.append(card);
+        }
     }
 
     async function loadLocalResources() {
@@ -406,9 +465,10 @@ export function mountLibraryCenter(container, {
         try {
             const adapter = getPlatformAdapter('sillytavern-1.19.1');
             if (!adapter) throw new Error('SillyTavern 适配器尚未初始化。');
-            const [presetResult, characterResult] = await Promise.allSettled([
+            const [presetResult, characterResult, worldbookResult] = await Promise.allSettled([
                 adapter.listPresets(),
                 adapter.listCharacters(),
+                adapter.listWorldbooks(),
             ]);
             if (presetResult.status === 'fulfilled') {
                 localPresetApiId = presetResult.value.apiId;
@@ -419,12 +479,15 @@ export function mountLibraryCenter(container, {
             }
             if (characterResult.status === 'fulfilled') localCharacters = characterResult.value;
             else localCharacters = [];
+            if (worldbookResult.status === 'fulfilled') localWorldbooks = worldbookResult.value;
+            else localWorldbooks = [];
             const errors = [];
             if (presetResult.status === 'rejected') errors.push('预设：' + String(presetResult.reason?.message ?? presetResult.reason));
             if (characterResult.status === 'rejected') errors.push('角色卡：' + String(characterResult.reason?.message ?? characterResult.reason));
+            if (worldbookResult.status === 'rejected') errors.push('世界书：' + String(worldbookResult.reason?.message ?? worldbookResult.reason));
             localStatus.textContent = errors.length
                 ? '本地资源部分不可用：' + errors.join('；')
-                : '当前 API：' + localPresetApiId + ' · 本地预设 ' + localPresets.length + ' 项 · 角色卡 ' + localCharacters.length + ' 张';
+                : '当前 API：' + localPresetApiId + ' · 本地预设 ' + localPresets.length + ' 项 · 角色卡 ' + localCharacters.length + ' 张 · 世界书 ' + localWorldbooks.length + ' 本';
             renderLocalResources();
         } catch (error) {
             localStatus.textContent = '本地资源读取失败：' + error.message;
