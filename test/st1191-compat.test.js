@@ -32,7 +32,7 @@ test('update checker verifies official manifest and preflights the installed Git
     assert.match(entry, /fetchLatestManifest/);
     assert.match(entry, /expectedRemoteUrl: UPDATE_REPOSITORY/);
     assert.match(entry, /expectedBranch: 'main'/);
-    assert.match(entry, /remote version manifest/);
+    assert.match(entry, /远程版本清单缺少官方仓库地址/);
     assert.equal(manifest.auto_update, false);
 });
 
