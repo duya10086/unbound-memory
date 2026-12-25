@@ -24,6 +24,8 @@ test('adapter uses the legacy SillyTavern context and IndexedDB', () => {
     assert.match(entry, /indexedDB\.open/);
     assert.match(entry, /moduleManager\.startAll\(\{ context: ctx \}\)/);
     assert.match(entry, /startupFailures/);
+    assert.match(entry, /bind\(eventTypes\?\.CHAT_CHANGED, \(\) => refreshPromptConfiguration\(\)\)/);
+    assert.match(entry, /bind\(eventTypes\?\.CHAT_CREATED, \(\) => refreshPromptConfiguration\(\)\)/);
     assert.doesNotMatch(entry, /__TAURITAVERN__/);
 });
 
