@@ -78,3 +78,6 @@ npm run check
 ### Private repository updates
 
 The updater supports private repositories without persisting credentials. Enter a Fine-grained Personal Access Token with **Contents: Read-only** access to `duya10086/unbound-memory` in the update panel. The token remains in the current page's memory only and is used for manifest/ZIP downloads; the SillyTavern server's Git update still relies on the Git credentials already configured for that installation.
+
+
+ZIP 备用更新包不包含 Git 元数据。手动覆盖时请先备份原插件目录，并保留原有的 `.git` 文件夹（如果存在），否则后续酒馆 Git 更新将无法使用。
