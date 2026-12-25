@@ -65,3 +65,33 @@ test('prompt pack limits and content bounds are enforced', () => {
     assert.throws(() => addPromptPackEntry(pack, { name: '空内容', content: '  ' }), /内容不能为空/);
     assert.throws(() => addPromptPackEntry(pack, { name: '超长', content: 'x'.repeat(24001) }), /字符上限/);
 });
+
+
+test('prompt library rejects excessive aggregate entries and content before persistence', () => {
+    const manyPacks = Array.from({ length: 11 }, (_, packIndex) => ({
+        id: 'pack-' + packIndex,
+        name: 'Pack ' + packIndex,
+        entries: Array.from({ length: 200 }, (_, entryIndex) => ({
+            id: 'entry-' + entryIndex,
+            name: 'Entry ' + entryIndex,
+            content: 'x',
+        })),
+    }));
+    manyPacks[10].entries.push({ id: 'entry-overflow', name: 'Overflow', content: 'x' });
+    assert.throws(() => normalizePromptPacks(manyPacks), /条目总数超过上限/);
+
+    const largePack = {
+        id: 'large-pack',
+        name: 'Large pack',
+        entries: Array.from({ length: 167 }, (_, index) => ({
+            id: 'entry-' + index,
+            name: 'Entry ' + index,
+            content: 'x'.repeat(24000),
+        })),
+    };
+    assert.throws(() => normalizePromptPacks([largePack]), /内容总量超过/);
+});
+
+test('prompt library rejects oversized import text before JSON parsing', () => {
+    assert.throws(() => parsePromptPackImport(' '.repeat(5_000_001)), /导入文件超过/);
+});
