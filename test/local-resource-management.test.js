@@ -108,6 +108,7 @@ test('local resource UI exposes read-only preset and character export without de
     assert.match(ui, /导入新版副本/);
     assert.match(ui, /onResourceInstalled/);
     assert.match(ui, /MAIN_API_CHANGED/);
+    assert.match(ui, /localReloadRequested/);
     assert.match(ui, /removeListener\?\./);
     assert.match(ui, /resourceCenterHandle\?\.dispose/);
     assert.match(ui, /个人资源文件上传失败或结果未能确认/);
