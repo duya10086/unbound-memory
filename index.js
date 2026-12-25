@@ -91,8 +91,25 @@ function getGlobalStore() {
         deleteJson: ({ namespace, key }) => idbDelete(`${namespace}:${key}`),
     };
 }
+function getLiveContext() {
+    const getter = host?.getContext ?? globalThis.SillyTavern?.getContext;
+    if (typeof getter === 'function') {
+        try {
+            const current = getter.call(host ?? globalThis.SillyTavern);
+            if (current && typeof current === 'object') {
+                ctx = current;
+                return current;
+            }
+        } catch {
+            // Keep the last usable context if the host is temporarily unavailable.
+        }
+    }
+    return ctx;
+}
+
 function currentStableChatId() {
-    const value = ctx?.getCurrentChatId?.() || ctx?.chatId;
+    const context = getLiveContext();
+    const value = context?.getCurrentChatId?.() || context?.chatId;
     return typeof value === 'string' && value.trim() ? value : null;
 }
 function getLegacyHandle() {
@@ -105,14 +122,16 @@ function getLegacyHandle() {
             setJson: ({ namespace, key, value }) => idbSet(`${namespace}:${chatId}:${key}`, value),
         },
         metadata: {
-            get: async () => ctx.chatMetadata ?? {},
+            get: async () => getLiveContext()?.chatMetadata ?? {},
             setExtension: async ({ namespace, value }) => {
-                const metadata = ctx.chatMetadata ?? (ctx.chatMetadata = {});
+                const context = getLiveContext();
+                const metadata = context?.chatMetadata;
+                if (!metadata || typeof metadata !== 'object') throw new Error('当前聊天元数据不可用，已拒绝写入记忆提交指针。');
                 await writeCommitPointerSafely({
                     metadata,
                     namespace,
                     value,
-                    save: () => ctx.saveMetadata(),
+                    save: () => getLiveContext()?.saveMetadata?.(),
                 });
             },
         },
@@ -120,7 +139,7 @@ function getLegacyHandle() {
 }
 
 async function loadSettings() {
-    const saved = ctx?.extensionSettings?.[EXT_ID];
+    const saved = getLiveContext()?.extensionSettings?.[EXT_ID];
     settings = normalizeExtensionSettings(saved, DEFAULT_SETTINGS);
     try { settings.promptPacks = normalizePromptPacks(settings.promptPacks ?? []); }
     catch (error) {
@@ -130,9 +149,10 @@ async function loadSettings() {
 }
 
 async function saveSettings() {
-    if (ctx?.extensionSettings) {
-        ctx.extensionSettings[EXT_ID] = { ...settings };
-        ctx.saveSettingsDebounced?.();
+    const context = getLiveContext();
+    if (context?.extensionSettings) {
+        context.extensionSettings[EXT_ID] = { ...settings };
+        context.saveSettingsDebounced?.();
     }
 }
 
@@ -143,20 +163,34 @@ function metadataLineage(meta) {
 function getCurrentChatPromptPackIds() {
     if (!currentStableChatId()) return [];
     const available = (settings.promptPacks ?? []).map(pack => pack.id);
-    return readChatPromptPackIds(ctx?.chatMetadata, available);
+    return readChatPromptPackIds(getLiveContext()?.chatMetadata, available);
 }
 
 async function saveCurrentChatPromptPackIds(ids) {
-    const chatId = currentStableChatId();
+    const context = getLiveContext();
+    const chatId = context?.getCurrentChatId?.() || context?.chatId;
     if (!chatId || (activeDb && chatId !== activeChatId)) throw new Error('当前没有可保存的活动会话，已拒绝修改资料包绑定。');
-    const before = ctx.chatMetadata ?? {};
+    const before = context.chatMetadata ?? {};
     const available = (settings.promptPacks ?? []).map(pack => pack.id);
     const next = withChatPromptPackIds(before, ids, available);
-    ctx.chatMetadata = next;
+    const applyMetadata = value => {
+        const live = getLiveContext();
+        if (typeof live?.updateChatMetadata === 'function') {
+            // SillyTavern's context exposes chatMetadata as a snapshot; this method
+            // updates the actual module-level metadata binding used by saveMetadata().
+            live.updateChatMetadata(value, true);
+            return;
+        }
+        const target = live?.chatMetadata;
+        if (!target || typeof target !== 'object') throw new Error('当前聊天元数据不可用。');
+        for (const key of Object.keys(target)) if (!(key in value)) delete target[key];
+        Object.assign(target, value);
+    };
+    applyMetadata(next);
     try {
-        await ctx.saveMetadata?.();
+        await getLiveContext()?.saveMetadata?.();
     } catch (error) {
-        ctx.chatMetadata = before;
+        applyMetadata(before);
         throw error;
     }
 }
@@ -370,7 +404,7 @@ function sourceRef(messageIndex, swipeId, contentHash) {
 const SOURCE_DEPENDENCY_WINDOW = 64;
 
 async function captureSourceDependencies(messageIndex, chatId) {
-    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    const chat = Array.isArray(getLiveContext()?.chat) ? getLiveContext()?.chat : [];
     const start = Math.max(0, messageIndex - SOURCE_DEPENDENCY_WINDOW);
     const indices = [];
     for (let index = start; index < messageIndex; index++) {
@@ -390,7 +424,7 @@ async function captureSourceDependencies(messageIndex, chatId) {
 async function rebuildActiveMemoryProjection({ dirtyIndex = null } = {}) {
     const db = activeDb;
     const chatId = activeChatId;
-    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    const chat = Array.isArray(getLiveContext()?.chat) ? getLiveContext()?.chat : [];
     if (!db || !chatId || db.chatId !== chatId) throw new Error('当前会话记忆库不可用，无法重建来源投影');
 
     const sourceIndices = new Set();
@@ -425,7 +459,7 @@ async function onUserMessage(messageIndex) {
     if (!settings.enabled || !settings.autoCapture) return;
     const expectedChatId = activeChatId;
     return enqueueMemoryTransaction(expectedChatId, async (db, chatId) => {
-        const message = ctx.chat?.[messageIndex];
+        const message = getLiveContext()?.chat?.[messageIndex];
         if (!message) return;
         const hash = await sha256(message.mes ?? '');
         if (activeChatId !== chatId) return;
@@ -492,7 +526,7 @@ async function saveOrphanedMemoryBlock(messageIndex, swipeId, parsed, error, con
 
 async function processAssistantMessage(messageIndex, generationType = 'normal', expectedChatId = null) {
     const chatIdAtStart = expectedChatId ?? activeChatId;
-    const message = ctx.chat?.[messageIndex];
+    const message = getLiveContext()?.chat?.[messageIndex];
     if (!message) return;
 
     const swipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
@@ -566,7 +600,7 @@ async function processAssistantMessage(messageIndex, generationType = 'normal', 
     // A swipe selection event fires before the replacement generation. Once
     // the newly selected last message has been captured, its temporary dirty
     // marker can be cleared; older swipe records remain excluded by swipe ID.
-    if (generationType === 'swipe' && messageIndex === (ctx.chat?.length ?? 0) - 1) {
+    if (generationType === 'swipe' && messageIndex === (getLiveContext()?.chat?.length ?? 0) - 1) {
         for (const item of db.pending) {
             if (item.status === 'resolved' || item.messageIndex !== messageIndex) continue;
             const eventType = item.detail?.eventType;
@@ -622,7 +656,7 @@ async function processPromptReady(eventData) {
                     .slice(-4000);
                 const earliestDirtyIndex = getEarliestDirtyMessageIndex(db.pending);
                 const isMemorySourceValid = record =>
-                    isRecordSourceCurrent(record, ctx.chat, targetChatId, db)
+                    isRecordSourceCurrent(record, getLiveContext()?.chat, targetChatId, db)
                     && filterRecordsAfterDirtyIndex([record], earliestDirtyIndex).length > 0;
                 const retrievedRecords = retrieveWithEntityExpansion(db, targetChatId, query, {
                     audience: 'author',
@@ -633,12 +667,12 @@ async function processPromptReady(eventData) {
                 });
                 // Apply the same source boundary to records and their retractions:
                 // an invalid tombstone must not continue hiding an earlier valid fact.
-                const currentVersionRecords = filterRecordsByCurrentSources(retrievedRecords, ctx.chat, targetChatId, db);
+                const currentVersionRecords = filterRecordsByCurrentSources(retrievedRecords, getLiveContext()?.chat, targetChatId, db);
                 const records = filterRecordsAfterDirtyIndex(currentVersionRecords, earliestDirtyIndex);
                 let historyHits = [];
                 if (query.trim().length >= 2 && typeof targetHandle?.searchMessages === 'function') {
                     try {
-                        let historyEndIndex = Math.max(-1, (ctx.chat?.length ?? 0) - 2);
+                        let historyEndIndex = Math.max(-1, (getLiveContext()?.chat?.length ?? 0) - 2);
                         try {
                             const windowInfo = await host.api.chat.current.windowInfo();
                             historyEndIndex = (windowInfo.windowStartIndex ?? 0) + (windowInfo.windowLength ?? 0) - 2;
@@ -652,7 +686,7 @@ async function processPromptReady(eventData) {
                 if (activeChatId === targetChatId && activeHandle === targetHandle) {
                     const liveState = filterRecordsAfterDirtyIndex(
                         getLiveState(db, targetChatId, db.activeBranchId, {
-                            isSourceValid: record => isRecordSourceCurrent(record, ctx.chat, targetChatId),
+                            isSourceValid: record => isRecordSourceCurrent(record, getLiveContext()?.chat, targetChatId),
                         }),
                         earliestDirtyIndex,
                     );
@@ -712,7 +746,7 @@ async function processTextPromptReady(eventData) {
                 const contextQuery = eventData.prompt.slice(-7000, -3200);
                 const earliestDirtyIndex = getEarliestDirtyMessageIndex(db.pending);
                 const isMemorySourceValid = record =>
-                    isRecordSourceCurrent(record, ctx.chat, targetChatId, db)
+                    isRecordSourceCurrent(record, getLiveContext()?.chat, targetChatId, db)
                     && filterRecordsAfterDirtyIndex([record], earliestDirtyIndex).length > 0;
                 const retrievedRecords = retrieveWithEntityExpansion(db, targetChatId, query, {
                     audience: 'author',
@@ -721,11 +755,11 @@ async function processTextPromptReady(eventData) {
                     topK: settings.topK,
                     isSourceValid: isMemorySourceValid,
                 });
-                const currentVersionRecords = filterRecordsByCurrentSources(retrievedRecords, ctx.chat, targetChatId, db);
+                const currentVersionRecords = filterRecordsByCurrentSources(retrievedRecords, getLiveContext()?.chat, targetChatId, db);
                 const records = filterRecordsAfterDirtyIndex(currentVersionRecords, earliestDirtyIndex);
                 const liveState = filterRecordsAfterDirtyIndex(
                     getLiveState(db, targetChatId, db.activeBranchId, {
-                        isSourceValid: record => isRecordSourceCurrent(record, ctx.chat, targetChatId),
+                        isSourceValid: record => isRecordSourceCurrent(record, getLiveContext()?.chat, targetChatId),
                     }),
                     earliestDirtyIndex,
                 );
@@ -810,7 +844,7 @@ async function onSourceChanged(eventType, ...args) {
                 // and the selected text hash prove that the captured content survived.
                 if (Number.isInteger(capturedSwipeId) && Number.isInteger(payload?.swipeId)
                     && payload.swipeId < capturedSwipeId) {
-                    const selectedMessage = ctx.chat?.[payload.messageId];
+                    const selectedMessage = getLiveContext()?.chat?.[payload.messageId];
                     const selectedHash = selectedMessage ? await sha256(selectedMessage.mes ?? '') : null;
                     if (activeDb !== db || activeChatId !== chatId) return;
                     const rebase = canRebaseDeletedSwipe({
@@ -841,13 +875,13 @@ async function onSourceChanged(eventType, ...args) {
             // At the final message there are no downstream turns to invalidate.
             // Source-version filtering is sufficient for selecting an existing swipe;
             // a newly generated swipe is captured by the following MESSAGE_RECEIVED.
-            if (eventType === 'MESSAGE_SWIPED' && index === (ctx.chat?.length ?? 0) - 1) {
+            if (eventType === 'MESSAGE_SWIPED' && index === (getLiveContext()?.chat?.length ?? 0) - 1) {
                 updatePanel();
                 return;
             }
 
             const affectedIndex = Number.isInteger(index) ? index : 0;
-            const revisionMessage = ctx.chat?.[affectedIndex];
+            const revisionMessage = getLiveContext()?.chat?.[affectedIndex];
             const revisionHash = revisionMessage ? await sha256(revisionMessage.mes ?? '') : null;
             if (activeDb !== db || activeChatId !== chatId) return;
 
@@ -1731,7 +1765,7 @@ function renderRecords() {
     const query = panel.querySelector('#ubm-search')?.value ?? '';
     const dirtyIndex = getEarliestDirtyMessageIndex(activeDb.pending);
     const isSourceValid = record =>
-        isRecordSourceCurrent(record, ctx.chat, activeChatId, activeDb)
+        isRecordSourceCurrent(record, getLiveContext()?.chat, activeChatId, activeDb)
         && filterRecordsAfterDirtyIndex([record], dirtyIndex).length > 0;
     const results = retrieve(activeDb, activeChatId, query, {
         audience: 'author',
@@ -1898,7 +1932,7 @@ async function applyOrphan(key, orphan) {
             if (db.chatId !== orphan.chatId || db.chatId !== activeChatId) {
                 throw new Error('暂存增量与当前会话不匹配');
             }
-            const message = ctx.chat?.[orphan.messageIndex];
+            const message = getLiveContext()?.chat?.[orphan.messageIndex];
             if (!message) throw new Error('暂存增量的来源消息已不存在');
             const currentSwipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
             if (orphan.swipeId != null && orphan.swipeId !== currentSwipeId) {
