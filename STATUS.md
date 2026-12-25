@@ -138,3 +138,4 @@
 - 新增个人资源登记测试：并发写入不丢其他人的条目、重复 ID 不覆盖、网络超时后确认远端实际写入；`npm run check` 已纳入该模块语法检查。目标酒馆实机仍未验证。
 
 - 酒馆角色卡导入适配加固（2026-12-25）：角色卡上传现在使用 SillyTavern runtime 的 `getRequestHeaders({ omitContentType: true })`，保留 CSRF/会话请求头，同时让浏览器自行生成 multipart boundary；新增成功请求和不支持格式提前拒绝测试。上游导入流程采用相同的请求头方式。
+- 世界书 multipart 导入同步修正：导入请求改用 `getRequestHeaders({ omitContentType: true })`，保留 CSRF/会话头并让浏览器生成 multipart boundary；列表读取仍使用普通请求头。新增对应断言。
