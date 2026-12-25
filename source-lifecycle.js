@@ -264,7 +264,7 @@ export function appendSourceRevision(db, revision) {
     if (previous && previous.sequence > revision.sequence) return previous;
     db.sourceRevisions = [
         ...revisions.filter(item => !sameKind(item)),
-        { ...revision, kind },
+        { ...revision },
     ].sort((a, b) => a.messageIndex - b.messageIndex || a.sequence - b.sequence);
     return db.sourceRevisions.find(sameKind);
 }
