@@ -5,6 +5,7 @@ import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
 import { githubService } from '../core/github-service.js';
 import { parsePresetText } from './presets/parser.js';
 import { parseCharacterJson, parseCharacterPng } from './characters/parser.js';
+import { readBoundedResourceBlob } from '../resources/download-limits.js';
 
 
 const DEFAULT_REPOSITORY = 'https://github.com/duya10086/u-assets-7f3c2';
@@ -150,7 +151,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
                     const sourceBranch = resource._branch || branch;
                     const sourceToken = resource._source === 'personal' ? token.value.trim() : '';
                     const response = await downloadLibraryResource(sourceRepository, resource, { branch: sourceBranch, accessToken: sourceToken });
-                    const blob = await response.blob();
+                    const blob = await readBoundedResourceBlob(response);
                     if (resource.sha256) {
                         const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
                         const actual = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -180,7 +181,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
                     const sourceBranch = resource._branch || branch;
                     const sourceToken = resource._source === 'personal' ? token.value.trim() : '';
                     const response = await downloadLibraryResource(sourceRepository, resource, { branch: sourceBranch, accessToken: sourceToken });
-                    const blob = await response.blob();
+                    const blob = await readBoundedResourceBlob(response);
                     if (resource.sha256) {
                         const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
                         const actual = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
