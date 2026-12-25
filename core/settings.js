@@ -7,6 +7,7 @@ function normalizeBooleanMap(value) {
 }
 
 function boundedInteger(value, fallback, min, max) {
+    if (value == null || typeof value === 'boolean' || (typeof value === 'string' && !value.trim())) return fallback;
     const number = Number(value);
     if (!Number.isFinite(number)) return fallback;
     return Math.max(min, Math.min(max, Math.round(number)));
