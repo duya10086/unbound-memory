@@ -139,7 +139,7 @@ export async function downloadLibraryResource(repository, resource, { branch = '
         if (encoded.length > Math.ceil(MAX_RESOURCE_DOWNLOAD_BYTES * 4 / 3) + 16_384) {
             throw new Error('资源文件超过 20 MB 下载上限。');
         }
-        const binary = atob(encoded.replace(/\\s/g, ''));
+        const binary = atob(encoded.replace(/\s/g, ''));
         if (binary.length > MAX_RESOURCE_DOWNLOAD_BYTES) {
             throw new Error('资源文件超过 20 MB 下载上限。');
         }
