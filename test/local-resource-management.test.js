@@ -92,7 +92,10 @@ test('local resource UI exposes read-only preset and character export without de
     const ui = fs.readFileSync(path.join(root, 'modules/library-center.js'), 'utf8');
     assert.match(ui, /本地预设/);
     assert.match(ui, /本地角色卡/);
+    assert.match(ui, /本地世界书/);
     assert.match(ui, /adapter\.listPresets\(\)/);
+    assert.match(ui, /adapter\.listWorldbooks\(\)/);
+    assert.match(ui, /adapter\.exportWorldbook/);
     assert.match(ui, /adapter\.listCharacters\(\)/);
     assert.match(ui, /findResourceUpdate/);
     assert.match(ui, /导入新版副本/);
