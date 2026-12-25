@@ -150,9 +150,13 @@ export function createSillyTavernAdapter({
                 if (remote.startsWith('ssh://git@github.com/')) remote = 'https://github.com/' + remote.slice('ssh://git@github.com/'.length);
                 try {
                     const url = new URL(remote);
-                    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'github.com') return null;
+                    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'github.com'
+                        || url.port || url.username || url.password || url.search || url.hash) return null;
                     const path = url.pathname.replace(/\.git$/i, '').replace(/\/$/, '').toLowerCase();
-                    return path ? 'https://github.com' + path : null;
+                    const segments = path.split('/').filter(Boolean);
+                    if (segments.length !== 2 || segments.some(segment => segment === '.' || segment === '..')
+                        || !segments.every(segment => /^[a-z0-9_.-]+$/.test(segment))) return null;
+                    return 'https://github.com/' + segments.join('/');
                 } catch {
                     return null;
                 }
