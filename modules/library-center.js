@@ -590,11 +590,25 @@ export function mountLibraryCenter(container, {
         const apiRoot = repositoryApiRoot(uploadsRepository);
         const encoded = bytesToBase64(bytes);
 
-        await githubRequest(apiRoot + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), 'PUT', {
-            message: 'Upload personal ' + type + ': ' + name + ' v' + version,
-            content: encoded,
-            branch,
-        }, accessToken);
+        try {
+            await githubRequest(apiRoot + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), 'PUT', {
+                message: 'Upload personal ' + type + ': ' + name + ' v' + version,
+                content: encoded,
+                branch,
+            }, accessToken);
+        } catch (error) {
+            // A network failure can happen after GitHub has accepted the PUT.
+            // Keep the unique destination visible so the user can inspect it
+            // before retrying instead of accidentally uploading a duplicate.
+            const failure = new Error(
+                '个人资源文件上传失败或结果未能确认。请先刷新个人库并检查路径，再决定是否重试。' +
+                '资源 ID：' + id + '；文件路径：' + path +
+                (error?.message ? '。详情：' + error.message : '')
+            );
+            failure.resourceId = id;
+            failure.resourcePath = path;
+            throw failure;
+        }
 
         const resource = {
             id, type, name, description: uploadDescription.value.trim(),
