@@ -14,6 +14,7 @@ import { readChatPromptPackIds, withChatPromptPackIds } from './core/chat-prompt
 import { normalizeExtensionSettings } from './core/settings.js';
 import { compareVersions } from './core/semver.js';
 import { createIndexedDBStore } from './core/indexeddb-store.js';
+import { recordInstalledResource } from './core/installed-resources.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -1402,7 +1403,13 @@ function registerApplicationModules() {
         start: () => {
             const container = document.querySelector('#ubt-library-center');
             if (!container) throw new Error('资源中心容器尚未挂载。');
-            mountLibraryCenter(container);
+            mountLibraryCenter(container, {
+                getInstalledResources: () => settings.installedResources,
+                onResourceInstalled: async entry => {
+                    settings.installedResources = recordInstalledResource(settings.installedResources, entry);
+                    await saveSettings();
+                },
+            });
         },
         stop: () => document.querySelector('#ubt-library-center')?.replaceChildren(),
         getStatus: () => document.querySelector('#ubt-library-center')?.childElementCount ? '运行中' : '未挂载',
