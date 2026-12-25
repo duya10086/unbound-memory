@@ -125,3 +125,9 @@ test('closing while an IndexedDB open is pending rejects it and closes late succ
     await assert.rejects(pending, /closed before opening completed/);
     assert.equal(fake.closed, 1);
 });
+
+
+test('missing IndexedDB does not prevent extension modules from constructing the adapter', async () => {
+    const store = createIndexedDBStore({ indexedDBImpl: null });
+    await assert.rejects(store.get('key'), /IndexedDB is unavailable/);
+});
