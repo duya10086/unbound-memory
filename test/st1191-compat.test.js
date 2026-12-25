@@ -65,3 +65,10 @@ test('backup export is serialized with memory transactions and import rejects st
     assert.match(entry, /throwOnChatMismatch: true/);
     assert.match(entry, /当前聊天已切换，已取消针对旧会话的操作/);
 });
+
+
+test('manifest, package metadata and runtime updater version stay in sync', () => {
+    const runtimeVersion = entry.match(/const CURRENT_VERSION = '([^']+)'/)?.[1];
+    assert.equal(runtimeVersion, manifest.version);
+    assert.equal(runtimeVersion, packageMetadata.version);
+});
