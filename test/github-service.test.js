@@ -58,3 +58,19 @@ test('personal tokens are never forwarded to raw content hosts', async () => {
     await service.fetch('https://raw.githubusercontent.com/owner/repo/main/file.json', { accessToken: 'must-not-leak' });
     assert.equal(captured.options.headers.Authorization, undefined);
 });
+
+
+test('caller-supplied Authorization headers are stripped from raw content hosts', async () => {
+    let captured;
+    const service = createGitHubService({
+        fetchImpl: async (url, options) => {
+            captured = { url, options };
+            return { ok: true, status: 200, text: async () => 'ok' };
+        },
+    });
+    await service.fetch('https://raw.githubusercontent.com/owner/repo/main/file.json', {
+        headers: { Authorization: 'Bearer should-not-leak', authorization: 'also-should-not-leak' },
+    });
+    assert.equal(captured.options.headers.Authorization, undefined);
+    assert.equal(captured.options.headers.authorization, undefined);
+});
