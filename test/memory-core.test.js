@@ -564,3 +564,32 @@ test('import validator accepts a populated journal and rejects invalid operation
     invalid.journal[0].seq = invalid.sequence + 1;
     assert.throws(() => validateDatabaseForImport(invalid), /操作日志/);
 });
+
+
+test('import replacement rebuilds derived state indexes instead of trusting backup projections', async () => {
+    const current = createDatabase('same-chat');
+    const backup = createDatabase('same-chat');
+    add(backup, 'same-chat', {
+        recordType: 'state', logicalId: 'door', proposition: '门已关闭',
+        truthStatus: 'confirmed', visibility: 'reader_known',
+    });
+    backup.stateIndex = { forged: { proposition: 'stale projection' } };
+    await replaceDatabaseWithImport(current, backup, 'same-chat', async () => {});
+    assert.equal(current.stateIndex.door.proposition, '门已关闭');
+    assert.equal(current.stateIndex.forged, undefined);
+});
+
+test('import validator rejects invalid journal branches and character knowledge without an owner', () => {
+    const db = createDatabase('source-chat');
+    add(db, 'source-chat', {
+        recordType: 'knowledge', proposition: '某人知道秘密',
+        truthStatus: 'confirmed', visibility: 'character_scoped', subjectId: '林',
+    });
+    const badJournal = structuredClone(db);
+    badJournal.journal[0].branchId = 'missing';
+    assert.throws(() => validateDatabaseForImport(badJournal), /操作日志/);
+    const badKnowledge = structuredClone(db);
+    const record = Object.values(badKnowledge.records)[0];
+    delete record.subjectId;
+    assert.throws(() => validateDatabaseForImport(badKnowledge), /认知主体/);
+});
