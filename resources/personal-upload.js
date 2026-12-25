@@ -1,0 +1,70 @@
+import { parseRepositoryInput, validateCatalog } from './github-library.js';
+
+function decodeContentsFile(file) {
+    if (!file || file.type !== 'file' || typeof file.content !== 'string') {
+        throw new Error('GitHub 返回的 catalog.json 内容无效。');
+    }
+    const binary = atob(file.content.replace(/\\s/g, ''));
+    const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+/**
+ * Register an already-uploaded personal resource without overwriting a concurrent catalog update.
+ * The caller owns the uploaded file; on failure its path is included for manual recovery.
+ */
+export async function registerPersonalResource(repository, resource, {
+    branch = 'main',
+    accessToken = '',
+    request,
+    maxAttempts = 3,
+} = {}) {
+    if (typeof request !== 'function') throw new TypeError('A GitHub request function is required.');
+    if (!resource || !resource.id || !resource.path) throw new Error('待登记资源信息无效。');
+    const repo = typeof repository === 'string' ? parseRepositoryInput(repository) : repository;
+    const apiRoot = 'https://api.github.com/repos/' + encodeURIComponent(repo.owner) + '/' + encodeURIComponent(repo.name);
+    const catalogUrl = apiRoot + '/contents/catalog.json?ref=' + encodeURIComponent(branch);
+    let lastError = null;
+
+    for (let attempt = 0; attempt < Math.max(1, maxAttempts); attempt += 1) {
+        const catalogFile = await request(catalogUrl, 'GET', null, accessToken);
+        const catalog = validateCatalog(decodeContentsFile(catalogFile));
+        if (catalog.resources.some(item => item.id === resource.id)) {
+            throw new Error('资源 ID 已存在，未重复登记：' + resource.id);
+        }
+        catalog.resources.push(resource);
+        catalog.updatedAt = new Date().toISOString();
+        try {
+            await request(apiRoot + '/contents/catalog.json', 'PUT', {
+                message: 'Register personal resource: ' + resource.name + ' v' + resource.version,
+                content: btoa(unescape(encodeURIComponent(JSON.stringify(catalog, null, 2) + '\\n'))),
+                sha: catalogFile.sha,
+                branch,
+            }, accessToken);
+            return { catalog, attempts: attempt + 1 };
+        } catch (error) {
+            lastError = error;
+            // A competing writer may have changed catalog.json after our GET.
+            // Re-read on the next pass and merge into the newest version.
+            const message = String(error?.message ?? error);
+            if (!/HTTP (?:409|422)|conflict|sha/i.test(message)) break;
+        }
+    }
+
+    // A timed-out PUT may have reached GitHub. Confirm before reporting failure.
+    try {
+        const latestFile = await request(catalogUrl, 'GET', null, accessToken);
+        const latest = validateCatalog(decodeContentsFile(latestFile));
+        if (latest.resources.some(item => item.id === resource.id)) return { catalog: latest, attempts: maxAttempts, confirmedAfterError: true };
+    } catch (confirmationError) {
+        lastError = confirmationError;
+    }
+    const failure = new Error(
+        '清单登记未能确认。上传文件暂时保留，尚未确认是否已登记；请勿重复上传。资源 ID：' +
+        resource.id + '；文件路径：' + resource.path + '。刷新个人库清单后再检查。' +
+        (lastError?.message ? ' 详情：' + lastError.message : '')
+    );
+    failure.resourceId = resource.id;
+    failure.resourcePath = resource.path;
+    throw failure;
+}
