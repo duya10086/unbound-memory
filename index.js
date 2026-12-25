@@ -15,6 +15,7 @@ import { normalizeExtensionSettings } from './core/settings.js';
 import { compareVersions } from './core/semver.js';
 import { createIndexedDBStore } from './core/indexeddb-store.js';
 import { recordInstalledResource } from './core/installed-resources.js';
+import { readBoundedResourceBlob } from './resources/download-limits.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -23,6 +24,7 @@ const CURRENT_VERSION = '0.5.0-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
 const UPDATE_ARCHIVE_API = 'https://api.github.com/repos/duya10086/unbound-memory/zipball/main';
+const UPDATE_ARCHIVE_MAX_BYTES = 100 * 1024 * 1024;
 let updateAvailable = false;
 let updatePackageUrl = '';
 let updateAdapter;
@@ -1032,7 +1034,7 @@ async function downloadUpdateZip() {
                 : 'GitHub ZIP 接口返回 HTTP ' + response.status;
             throw new Error(detail);
         }
-        const blob = await response.blob();
+        const blob = await readBoundedResourceBlob(response, UPDATE_ARCHIVE_MAX_BYTES, '更新 ZIP 文件');
         if (!blob.size) throw new Error('GitHub 返回了空 ZIP 文件。');
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
