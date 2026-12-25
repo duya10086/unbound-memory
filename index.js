@@ -1382,8 +1382,22 @@ function registerApplicationModules() {
         name: '记忆管理',
         description: '会话记忆、检索、人物认知、分支与快照。',
         enabled: settings.moduleStates?.['memory-engine'] !== false,
-        start: () => bindEvents(),
-        stop: () => unbindEvents(),
+        start: async () => {
+            await loadCurrentChat(true);
+            bindEvents();
+        },
+        stop: async () => {
+            unbindEvents();
+            if (activeDb && activeChatId) {
+                await enqueueMemoryTransaction(activeChatId, async () => queuePersist(true));
+            }
+            loadSerial += 1;
+            activeHandle = null;
+            activeChatId = null;
+            activeDb = null;
+            refreshPromptConfiguration();
+            updatePanel();
+        },
         getStatus: () => activeDb ? '会话已加载' : '等待会话',
     });
     moduleManager.register({
@@ -2072,11 +2086,8 @@ export async function activate() {
     renderApplicationModules();
     renderOverviewModuleStates();
     renderPromptModules();
-    try {
-        await loadCurrentChat(true);
-        if (!startupFailures.length) lastStatus = '无界终端已启动；当前会话已隔离加载';
-    } catch (error) {
-        lastStatus = error.message;
+    if (moduleManager.isEnabled('memory-engine') && moduleManager.isStarted('memory-engine') && !startupFailures.length) {
+        lastStatus = '无界终端已启动；当前会话已隔离加载';
     }
     updatePanel();
 }
