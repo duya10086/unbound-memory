@@ -34,7 +34,7 @@ test('installed resource lookup respects type, local name and preset API', () =>
 });
 
 test('newer remote versions are offered only until a copy of that version is imported', () => {
-    const remote = { id: 'preset-story', type: 'preset', version: '1.2.0', sha256: 'b'.repeat(64) };
+    const remote = { id: 'preset-story', type: 'preset', version: '1.2.0', sha256: 'b'.repeat(64), _repository: 'owner/library' };
     assert.equal(findResourceUpdate(base, [base], [remote]), remote);
     const newerCopy = { ...base, localName: 'Story - imported v1.2', version: '1.2.0' };
     assert.equal(findResourceUpdate(base, [base, newerCopy], [remote]), null);
