@@ -12,6 +12,7 @@ import { commitPersistence, needsCommittedSnapshotRestore, writeCommitPointerSaf
 import { createSerialQueue } from './core/serial-queue.js';
 import { readChatPromptPackIds, withChatPromptPackIds } from './core/chat-prompt-selection.js';
 import { normalizeExtensionSettings } from './core/settings.js';
+import { compareVersions } from './core/semver.js';
 
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
@@ -995,23 +996,6 @@ function decodeBase64Utf8(value) {
     const binary = atob(String(value ?? '').replace(/\s/g, ''));
     const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
     return new TextDecoder().decode(bytes);
-}
-
-function compareVersions(left, right) {
-    const parse = value => {
-        const match = String(value).trim().match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/);
-        return match ? { numbers: match.slice(1, 4).map(Number), prerelease: match[4] ?? null } : null;
-    };
-    const a = parse(left);
-    const b = parse(right);
-    if (!a || !b) return null;
-    for (let index = 0; index < 3; index++) {
-        if (a.numbers[index] !== b.numbers[index]) return a.numbers[index] > b.numbers[index] ? 1 : -1;
-    }
-    if (a.prerelease === b.prerelease) return 0;
-    if (a.prerelease === null) return 1;
-    if (b.prerelease === null) return -1;
-    return a.prerelease.localeCompare(b.prerelease, undefined, { numeric: true });
 }
 
 async function fetchLatestManifest(accessToken = '') {
