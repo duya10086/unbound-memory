@@ -18,7 +18,7 @@ const DB_KEY = 'database';
 const CURRENT_VERSION = '0.5.0-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
-const UPDATE_ARCHIVE_URL = githubService.archiveUrl('duya10086/unbound-memory', 'main');
+const UPDATE_ARCHIVE_API = 'https://api.github.com/repos/duya10086/unbound-memory/zipball/main';
 let updateAvailable = false;
 let updatePackageUrl = '';
 let updateAdapter;
@@ -1010,12 +1010,16 @@ function compareVersions(left, right) {
     return a.prerelease.localeCompare(b.prerelease, undefined, { numeric: true });
 }
 
-async function fetchLatestManifest() {
-    const response = await githubService.fetch(UPDATE_MANIFEST_API);
+async function fetchLatestManifest(accessToken = '') {
+    const response = await githubService.fetch(UPDATE_MANIFEST_API, { accessToken });
     if (!response.ok) {
-        const detail = response.status === 403 || response.status === 429
-            ? 'GitHub API 请求次数受限，请稍后再试。'
-            : 'GitHub 版本接口返回 HTTP ' + response.status;
+        const detail = response.status === 404
+            ? '仓库可能是私有的；请填写对 unbound-memory 具有 Contents: Read-only 权限的 Fine-grained PAT。'
+            : response.status === 401
+                ? 'GitHub 更新令牌无效或已过期。'
+                : response.status === 403 || response.status === 429
+                    ? 'GitHub API 权限不足或请求次数受限，请检查令牌权限后稍后再试。'
+                    : 'GitHub 版本接口返回 HTTP ' + response.status;
         throw new Error(detail);
     }
     const file = await response.json();
@@ -1031,22 +1035,22 @@ async function checkForUpdates() {
     const checkButton = document.getElementById('ubm-check-updates');
     const updateLink = document.getElementById('ubm-install-update');
     const updateButton = document.getElementById('ubm-update-now');
+    const accessToken = document.getElementById('ubm-update-token')?.value.trim() ?? '';
     if (!checkButton || !updateLink || !updateButton) return;
     checkButton.disabled = true;
     updateLink.hidden = true;
     updateButton.hidden = true;
     updateAvailable = false;
     updatePackageUrl = '';
-    setUpdateInfo('正在通过 GitHub API 检查官方版本……');
+    setUpdateInfo('正在通过 GitHub API 检查官方版本；私有仓库请填写只读令牌……');
     try {
-        const remoteManifest = await fetchLatestManifest();
+        const remoteManifest = await fetchLatestManifest(accessToken);
         const latestVersion = remoteManifest.version.trim();
         const comparison = compareVersions(latestVersion, CURRENT_VERSION);
         if (comparison === null) throw new Error('无法比较版本号：本地或远程版本格式不受支持。');
         if (comparison > 0) {
             updateAvailable = true;
-            updatePackageUrl = UPDATE_ARCHIVE_URL;
-            updateLink.href = updatePackageUrl;
+            updatePackageUrl = UPDATE_ARCHIVE_API;
             updateLink.hidden = false;
             updateButton.hidden = false;
             setUpdateInfo('发现新版本：当前 ' + CURRENT_VERSION + ' → 最新 ' + latestVersion + '。可以先尝试酒馆服务器更新；如果 Git 拉取超时，可下载 ZIP 备用。', 'update');
@@ -1062,6 +1066,40 @@ async function checkForUpdates() {
     }
 }
 
+
+async function downloadUpdateZip() {
+    const button = document.getElementById('ubm-install-update');
+    const accessToken = document.getElementById('ubm-update-token')?.value.trim() ?? '';
+    if (!button || !updatePackageUrl) return;
+    button.disabled = true;
+    const previous = button.textContent;
+    button.textContent = '下载中…';
+    try {
+        const response = await githubService.fetch(updatePackageUrl, { accessToken });
+        if (!response.ok) {
+            const detail = response.status === 404
+                ? '私有仓库需要具有 Contents: Read-only 权限的更新令牌。'
+                : 'GitHub ZIP 接口返回 HTTP ' + response.status;
+            throw new Error(detail);
+        }
+        const blob = await response.blob();
+        if (!blob.size) throw new Error('GitHub 返回了空 ZIP 文件。');
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = 'unbound-memory-main.zip';
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        setUpdateInfo('ZIP 备用包已下载。请在酒馆目录外解压，备份后再替换插件文件。', 'good');
+    } catch (error) {
+        setUpdateInfo('ZIP 下载失败：' + error.message, 'bad');
+    } finally {
+        button.disabled = false;
+        button.textContent = previous;
+    }
+}
 
 async function runExtensionUpdate() {
     const button = document.getElementById('ubm-update-now');
@@ -1604,11 +1642,12 @@ function mountPanel() {
             <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.5.0-beta。通过无界终端检查 GitHub 版本。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
+              <input id="ubm-update-token" type="password" autocomplete="off" placeholder="私有仓库更新令牌（仅当前页面内存）" aria-label="GitHub 私有仓库更新令牌" />
               <select id="ubm-update-scope" aria-label="插件安装范围"><option value="user">当前用户安装</option><option value="global">全局安装（需要管理员权限）</option></select>
               <button id="ubm-update-now" type="button" hidden>尝试酒馆自动更新</button>
-              <a id="ubm-install-update" href="#" target="_blank" rel="noopener" hidden>下载 ZIP 备用包</a>
+              <button id="ubm-install-update" type="button" hidden>下载 ZIP 备用包</button>
             </div>
-            <p class="ubm-note">自动更新前会核对插件来源和 main 分支；来源不符或非 Git 安装会停止自动更新。酒馆服务器 Git 拉取失败时可用 ZIP 备用包，但需要先在酒馆目录外解压、备份并手动替换插件文件。更新前请保留记忆数据库，切勿清除浏览器站点数据；服务器 Git 拉取不提供本扩展可控的自动回滚。</p>
+            <p class="ubm-note">私有仓库需填写对 unbound-memory 具有 Contents: Read-only 权限的 Fine-grained PAT；令牌仅保存在当前页面内存，不写入酒馆设置。自动更新前会核对插件来源和 main 分支；来源不符或非 Git 安装会停止自动更新。Git 拉取失败时可通过同一令牌下载 ZIP 备用包，再在酒馆目录外解压、备份并手动替换插件文件。更新前请保留记忆数据库，切勿清除浏览器站点数据；服务器 Git 拉取不提供本扩展可控的自动回滚。</p>
           </section></section>
       </div>
     `;
@@ -1627,6 +1666,7 @@ function mountPanel() {
     root.querySelector('#ubt-prompt-entry-save').addEventListener('click', saveCreatorPromptEntry);
     root.querySelector('#ubt-prompt-entry-cancel').addEventListener('click', resetPromptEntryEditor);
     root.querySelector('#ubm-update-now').addEventListener('click', runExtensionUpdate);
+    root.querySelector('#ubm-install-update').addEventListener('click', downloadUpdateZip);
     
     root.querySelector('#ubm-search').addEventListener('input', renderRecords);
     root.querySelector('#ubm-toggle-inject').addEventListener('click', async () => { settings.autoInject = !settings.autoInject; await saveSettings(); updatePanel(); });
