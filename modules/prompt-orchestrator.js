@@ -166,6 +166,16 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
         }
         return sections.length ? prefix + sections.map(section => section.text).join('\n\n') : '';
     }
+    function injectText(text, options = {}) {
+        const existing = String(text ?? '');
+        if (options.dryRun === true) return { prompt: existing, injected: false, reason: 'dry-run' };
+        const marker = '[UNBOUND PROMPT ORCHESTRATOR v1]';
+        if (existing.includes(marker)) return { prompt: existing, injected: false, reason: 'already-injected' };
+        const content = compose({ ...options, existingText: existing });
+        if (!content) return { prompt: existing, injected: false, reason: 'no-enabled-modules' };
+        return { prompt: content + '\\n\\n' + existing, injected: true };
+    }
+
     function inject(chat, options = {}) {
         if (!Array.isArray(chat) || options.dryRun === true) return { injected: false, reason: 'invalid-or-dry-run' };
         const marker = '[UNBOUND PROMPT ORCHESTRATOR v1]';
@@ -179,5 +189,5 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
         else chat.push(message);
         return { injected: true };
     }
-    return { list, setEnabled, setPriority, getState, compose, inject };
+    return { list, setEnabled, setPriority, getState, compose, inject, injectText };
 }
