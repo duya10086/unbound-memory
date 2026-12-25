@@ -180,3 +180,6 @@
 - Private-repository updater supports a page-memory-only read token for manifest and ZIP retrieval; no token is stored in extension settings.
 - PR #118 remains open and Draft; no changes were made to `main`.
 - Remaining external acceptance: install/update/import behavior must still be exercised in the user's SillyTavern 1.19.1 browser instance.
+
+
+- ZIP 备用包不包含 `.git` 元数据；界面和文档已明确要求覆盖源文件时保留原插件目录的 `.git` 文件夹，避免手动更新后失去后续 Git 更新能力。
