@@ -312,11 +312,9 @@ export function createSillyTavernAdapter({
                 importedName = baseName + ' (' + suffix++ + ')';
             }
 
-            // skipUpdate prevents the host manager from selecting the imported preset.
-            await manager.savePreset(importedName, preset, { skipUpdate: true });
-
-            // NovelAI v3 conversion is performed inside savePreset by reassigning its
-            // local settings variable. Mirror that conversion for the in-memory list.
+            // Prepare all API-specific conversion and in-memory list operations
+            // before the server write, so a missing converter cannot report failure
+            // after the preset has already been saved.
             let listPreset = preset;
             if (selectedApi === 'novel') {
                 const novelSettings = await getNovelSettingsModule();
@@ -325,21 +323,29 @@ export function createSillyTavernAdapter({
                 }
                 listPreset = novelSettings.convertNovelPreset(preset);
             }
-
-            // Add the saved preset to the in-memory manager without firing the
-            // select change event. This makes it available immediately while keeping
-            // the user's currently active preset untouched.
             const { presets, preset_names: presetNames } = manager.getPresetList();
+            const keyed = manager.isKeyedApi();
+            const selectElement = manager.select?.[0];
+            if (!Array.isArray(presets) || !presetNames || typeof presetNames !== 'object'
+                || !selectElement?.ownerDocument?.createElement || typeof selectElement.append !== 'function') {
+                throw new Error('酒馆预设管理器无法安全更新内存列表。');
+            }
             const value = presets.length;
-            presets.push(listPreset);
-            const optionValue = manager.isKeyedApi() ? importedName : String(value);
-            if (manager.isKeyedApi()) presetNames[value] = importedName;
-            else presetNames[importedName] = value;
-            const option = manager.select[0].ownerDocument.createElement('option');
+            const optionValue = keyed ? importedName : String(value);
+            const option = selectElement.ownerDocument.createElement('option');
             option.value = optionValue;
             option.textContent = importedName;
             option.selected = false;
-            manager.select[0].append(option);
+
+            // skipUpdate prevents the host manager from selecting the imported preset.
+            await manager.savePreset(importedName, preset, { skipUpdate: true });
+
+            // The host save succeeded. Mirror the saved item in memory without
+            // firing a select change event or changing the active preset.
+            presets.push(listPreset);
+            if (keyed) presetNames[value] = importedName;
+            else presetNames[importedName] = value;
+            selectElement.append(option);
 
             return { name: importedName, apiId: selectedApi };
         },
