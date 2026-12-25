@@ -1075,7 +1075,8 @@ function initializePromptOrchestrator() {
 
 function refreshPromptConfiguration() {
     if (promptOrchestrator) settings.promptModuleStates = promptOrchestrator.getState();
-    initializePromptOrchestrator();
+    if (moduleManager?.isStarted('prompt-orchestrator')) initializePromptOrchestrator();
+    else promptOrchestrator = null;
     renderPromptModules();
     renderPromptLibrary();
 }
