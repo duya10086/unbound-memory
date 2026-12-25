@@ -287,3 +287,26 @@ test('failed module startup does not stop dependencies that were already running
     assert.deepEqual(calls, ['storage:start']);
     assert.equal(manager.isStarted('storage'), true);
 });
+
+
+test('streaming resource downloads stop reading as soon as the byte limit is exceeded', async () => {
+    let cancelled = false;
+    let reads = 0;
+    const response = {
+        headers: { get: () => null },
+        body: {
+            getReader: () => ({
+                async read() {
+                    reads += 1;
+                    return { done: false, value: new Uint8Array(12 * 1024 * 1024) };
+                },
+                async cancel() { cancelled = true; },
+                releaseLock() {},
+            }),
+        },
+        blob: async () => { throw new Error('stream path should be used'); },
+    };
+    await assert.rejects(readBoundedResourceBlob(response), /20 MB 下载上限/);
+    assert.equal(cancelled, true);
+    assert.equal(reads, 2);
+});
