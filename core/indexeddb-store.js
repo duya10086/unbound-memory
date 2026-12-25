@@ -9,7 +9,6 @@ export function createIndexedDBStore({
     storeName = 'kv',
     version = 1,
 } = {}) {
-    if (!indexedDBImpl || typeof indexedDBImpl.open !== 'function') throw new TypeError('IndexedDB is unavailable.');
     if (!databaseName || !storeName || !Number.isSafeInteger(version) || version < 1) {
         throw new TypeError('IndexedDB database configuration is invalid.');
     }
@@ -19,6 +18,7 @@ export function createIndexedDBStore({
     let lifecycleGeneration = 0;
 
     function openDatabase() {
+        if (!indexedDBImpl || typeof indexedDBImpl.open !== 'function') throw new TypeError('IndexedDB is unavailable.');
         if (database) return Promise.resolve(database);
         if (databasePromise) return databasePromise;
 
