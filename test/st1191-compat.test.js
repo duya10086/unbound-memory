@@ -8,6 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 const packageMetadata = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const entry = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
+const storage = fs.readFileSync(path.join(root, 'core/indexeddb-store.js'), 'utf8');
 
 test('manifest uses the SillyTavern extension entrypoint and has no incompatible version gate', () => {
     assert.equal(manifest.js, 'index.js');
@@ -21,7 +22,8 @@ test('manifest uses the SillyTavern extension entrypoint and has no incompatible
 test('adapter uses the legacy SillyTavern context and IndexedDB', () => {
     assert.match(entry, /SillyTavern\?\.getContext/);
     assert.match(entry, /CHAT_COMPLETION_PROMPT_READY/);
-    assert.match(entry, /indexedDB\.open/);
+    assert.match(entry, /createIndexedDBStore/);
+    assert.match(storage, /indexedDBImpl\.open/);
     assert.match(entry, /moduleManager\.startAll\(\{ context: ctx \}\)/);
     assert.match(entry, /startupFailures/);
     assert.match(entry, /bind\(eventTypes\?\.CHAT_CHANGED, \(\) => refreshPromptConfiguration\(\)\)/);
