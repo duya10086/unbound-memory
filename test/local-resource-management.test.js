@@ -95,6 +95,6 @@ test('local resource UI exposes read-only preset and character export without de
     assert.match(ui, /adapter\.listPresets\(\)/);
     assert.match(ui, /adapter\.listCharacters\(\)/);
     assert.match(ui, /导出 JSON/);
-    assert.match(ui, /导出 PNG/);
+    assert.match(ui, /for \(const format of \['json', 'png'\]\)/);
     assert.doesNotMatch(ui, /deleteCharacter|deletePreset|overwriteLocalResource/);
 });
