@@ -61,6 +61,7 @@
 - 快照增量进一步校验：新快照显式保存 parentSequence；重放时校验父序号、base 数据库身份、日志/记录增量是否落在父子快照序号区间内，并拒绝伪造或越界增量。旧版 delta 未保存 parentSequence 时按父快照序号兼容读取。
 - 新增快照增量越界、伪造父序号、base 身份错配和旧格式兼容测试。提交 18de4de 的 GitHub Actions：`npm test` 137 项通过、0 失败，`npm run check` 通过。
 - Swipe 删除事件边界修复：酒馆发出 `MESSAGE_SWIPE_DELETED` 时，消息的 `swipe_id` 已经指向删除后的选中版本；旧逻辑直接比较新旧索引，会误把“删除当前选中的最后一个 swipe”当成删除未选中备用版本。现在改为与记忆日志此前捕获的 swipe 索引比较；只有明确删除当前版本之后的备用 swipe 才跳过核对，删除当前版本或其前方版本都会触发保守隔离。新增 5 种索引关系测试。最新代码提交 `12c2ca6` 的 GitHub Actions：`npm test` 137 项通过、0 失败，`npm run check` 通过。
+- Swipe 来源索引重映射：删除当前选中版本之前的备用 swipe 时，不再仅因数字索引左移就隔离记忆；系统用原始场记中的正文哈希与删除后仍选中的正文哈希比对，并校验新旧 swipe 索引关系。只有完全一致才写入可重放的 `swipe_rebase` 来源修订，原始 ledger/journal/sourceRefs 不被改写；投影重建、来源有效性判断和重复捕获去重会按修订序列解析索引。多次删除可连续映射；缺少哈希、索引关系不符或删除当前版本时仍走保守核对。
 - 自动化验证：当前 PR #118 最新代码提交的 GitHub Actions 中 `npm test` 137 项全部通过，`npm run check` 通过。
 - PR 尚未合并，正式 `main` 分支未被修改。
 
