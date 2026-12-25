@@ -23,7 +23,7 @@ const resource = {
 };
 
 test('personal resource registration retries a concurrent catalog update and preserves both entries', async () => {
-  let catalog = { schemaVersion: 1, resources: [{ id: 'existing', type: 'preset', path: 'presets/existing.json' }] };
+  let catalog = { schemaVersion: 1, customIndex: 'keep-me', resources: [{ id: 'existing', type: 'preset', path: 'presets/existing.json', curatorNote: 'preserve-me' }] };
   let writes = 0;
   const request = async (url, method, body) => {
     if (method === 'GET') return contentsFile(catalog, 'sha-' + writes);
@@ -41,6 +41,8 @@ test('personal resource registration retries a concurrent catalog update and pre
 
   const result = await registerPersonalResource('owner/uploads', resource, { request, maxAttempts: 3 });
   assert.equal(result.attempts, 2);
+  assert.equal(result.catalog.customIndex, 'keep-me');
+  assert.equal(result.catalog.resources[0].curatorNote, 'preserve-me');
   assert.deepEqual(result.catalog.resources.map(item => item.id), ['existing', 'other-writer', 'new-card']);
   assert.equal(writes, 2);
 });
