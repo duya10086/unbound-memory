@@ -93,18 +93,13 @@ function getGlobalStore() {
 }
 function getLiveContext() {
     const getter = host?.getContext ?? globalThis.SillyTavern?.getContext;
-    if (typeof getter === 'function') {
-        try {
-            const current = getter.call(host ?? globalThis.SillyTavern);
-            if (current && typeof current === 'object') {
-                ctx = current;
-                return current;
-            }
-        } catch {
-            // Keep the last usable context if the host is temporarily unavailable.
-        }
+    if (typeof getter !== 'function') return ctx;
+    const current = getter.call(host ?? globalThis.SillyTavern);
+    if (!current || typeof current !== 'object') {
+        throw new Error('SillyTavern 未返回有效的实时上下文；已拒绝使用可能过期的聊天状态。');
     }
-    return ctx;
+    ctx = current;
+    return current;
 }
 
 function currentStableChatId() {
