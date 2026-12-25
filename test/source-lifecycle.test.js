@@ -348,3 +348,33 @@ test('journal replay applies swipe rebases without mutating immutable source ref
     assert.equal(db.journal[0].source.swipeId, 2);
     assert.equal(db.records.kept.sourceRefs[0].swipeId, 2);
 });
+
+
+test('swipe rebase revisions remain separate from edit quarantine revisions', () => {
+    const db = { sourceRevisions: [] };
+    appendSourceRevision(db, { messageIndex: 2, sequence: 4, eventType: 'MESSAGE_EDITED' });
+    appendSourceRevision(db, {
+        kind: 'swipe_rebase', chatId: 'chat-a', messageIndex: 2,
+        sequence: 5, fromSwipeId: 1, toSwipeId: 0, contentHash: 'same',
+    });
+    assert.equal(db.sourceRevisions.length, 2);
+    assert.equal(db.sourceRevisions.find(item => item.kind === 'swipe_rebase').fromSwipeId, 1);
+    assert.equal(db.sourceRevisions.find(item => !item.kind).eventType, 'MESSAGE_EDITED');
+});
+
+test('captured source turn deduplication follows a verified swipe rebase', () => {
+    const db = {
+        chatId: 'chat-a',
+        ledger: [{
+            seq: 2, role: 'assistant', messageIndex: 3, swipeId: 2,
+            contentHash: 'same', source: 'chat_message_reference:swipe',
+        }],
+        sourceRevisions: [{
+            kind: 'swipe_rebase', chatId: 'chat-a', messageIndex: 3,
+            sequence: 4, fromSwipeId: 2, toSwipeId: 1, contentHash: 'same',
+        }],
+    };
+    assert.equal(hasCapturedSourceTurn(db, {
+        role: 'assistant', messageIndex: 3, swipeId: 1, contentHash: 'same',
+    }), true);
+});
