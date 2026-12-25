@@ -1,4 +1,5 @@
-import { fetchLibraryCatalog, downloadLibraryResource, validateCatalog, parseRepositoryInput } from '../resources/github-library.js';
+import { fetchLibraryCatalog, downloadLibraryResource, parseRepositoryInput } from '../resources/github-library.js';
+import { registerPersonalResource } from '../resources/personal-upload.js';
 import { registerPlatformAdapter, getPlatformAdapter } from '../adapters/registry.js';
 import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
 import { githubService } from '../core/github-service.js';
@@ -299,23 +300,17 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
             branch,
         }, accessToken);
 
-        const catalogFile = await githubRequest(apiRoot + '/contents/catalog.json?ref=' + encodeURIComponent(branch), 'GET', null, accessToken);
-        const catalogText = new TextDecoder().decode(Uint8Array.from(atob(catalogFile.content.replace(/\s/g, '')), char => char.charCodeAt(0)));
-        const catalog = JSON.parse(catalogText);
-        const checked = validateCatalog(catalog);
-        if (checked.resources.some(item => item.id === id)) throw new Error('资源 ID 冲突；文件已上传但尚未登记，请刷新后重试。');
-        catalog.resources.push({
+        const resource = {
             id, type, name, description: uploadDescription.value.trim(),
             version, path, format: extension,
             baseVersion: null, updatedAt: new Date().toISOString(), sha256,
-        });
-        catalog.updatedAt = new Date().toISOString();
-        await githubRequest(apiRoot + '/contents/catalog.json', 'PUT', {
-            message: 'Register personal resource: ' + name + ' v' + version,
-            content: bytesToBase64(new TextEncoder().encode(JSON.stringify(catalog, null, 2) + '\n')),
-            sha: catalogFile.sha,
+        };
+        await registerPersonalResource(uploadsRepository, resource, {
             branch,
-        }, accessToken);
+            accessToken,
+            request: githubRequest,
+            maxAttempts: 3,
+        });
         uploadFile.value = '';
         status.textContent = '上传完成：' + name + ' 已登记在个人上传库。';
         await load();
