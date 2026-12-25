@@ -1074,12 +1074,13 @@ async function runExtensionUpdate() {
         updateAdapter ??= createSillyTavernAdapter();
         const result = await updateAdapter.updateExtension(EXT_ID, { global: scope === 'global', expectedRemoteUrl: UPDATE_REPOSITORY, expectedBranch: 'main' });
         if (result.isUpToDate) {
-            setUpdateInfo('酒馆服务器报告当前 Git 版本已是最新（' + result.shortCommitHash + '）。如果版本清单仍显示有更新，请检查安装分支。', 'good');
+            setUpdateInfo('酒馆服务器报告当前 Git 版本已是最新（' + result.shortCommitHash + '）。如果版本清单仍显示有更新，请重新检查版本清单。', 'good');
         } else {
             setUpdateInfo('插件文件已由酒馆服务器更新到 ' + result.shortCommitHash + '。请刷新酒馆页面加载新版本；不要清除浏览器站点数据。', 'good');
-            updateAvailable = false;
-            button.hidden = true;
         }
+        updateAvailable = false;
+        button.hidden = true;
+        if (zipLink) zipLink.hidden = true;
     } catch (error) {
         setUpdateInfo('酒馆自动更新失败：' + error.message + '。可以使用 ZIP 备用包；下载后备份并替换插件目录，再刷新酒馆。', 'bad');
         if (zipLink) zipLink.hidden = false;
