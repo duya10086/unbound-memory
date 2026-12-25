@@ -103,3 +103,15 @@ test('IndexedDB read failures reject rather than masquerading as missing data', 
     const store = createIndexedDBStore({ indexedDBImpl: fake.indexedDBImpl });
     await assert.rejects(store.get('key'), /read failed/);
 });
+
+
+test('IndexedDB version changes close the old connection and allow a fresh open', async () => {
+    const fake = makeFakeIndexedDB();
+    const store = createIndexedDBStore({ indexedDBImpl: fake.indexedDBImpl });
+    await store.set('key', 'before');
+    fake.databases[0].onversionchange();
+    assert.equal(fake.closed, 1);
+    await store.set('key', 'after');
+    assert.equal(fake.opens, 2);
+    assert.equal(await store.get('key'), 'after');
+});
