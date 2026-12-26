@@ -53,6 +53,50 @@ export function createSillyTavernAdapter({
             }
             return { fileName: result.file_name, format };
         },
+
+        async listUploadSources(type) {
+            const host = await runtime();
+            if (type === 'preset') {
+                const presetModuleUrl = new URL('../../../../scripts/preset-manager.js', import.meta.url);
+                const { getPresetManager } = await import(presetModuleUrl.href);
+                const manager = getPresetManager(host.main_api);
+                if (!manager) throw new Error('当前 API 类型没有可读取的预设管理器。');
+                return manager.getAllPresets().map(name => ({ id: name, name }));
+            }
+            if (type === 'character') {
+                const context = globalThis.SillyTavern?.getContext?.();
+                const characters = Array.isArray(context?.characters) ? context.characters : [];
+                return characters
+                    .filter(character => character?.avatar && character?.name)
+                    .map(character => ({ id: character.avatar, name: character.name, avatar: character.avatar }));
+            }
+            return [];
+        },
+        async exportUploadSource(type, sourceId) {
+            const host = await runtime();
+            if (type === 'preset') {
+                const presetModuleUrl = new URL('../../../../scripts/preset-manager.js', import.meta.url);
+                const { getPresetManager } = await import(presetModuleUrl.href);
+                const manager = getPresetManager(host.main_api);
+                if (!manager) throw new Error('当前 API 类型没有可读取的预设管理器。');
+                const preset = manager.getPresetSettings(sourceId);
+                if (!preset || typeof preset !== 'object') throw new Error('无法读取所选预设。');
+                const payload = JSON.stringify(preset, null, 4) + '\\n';
+                return new File([payload], sourceId + '.json', { type: 'application/json' });
+            }
+            if (type === 'character') {
+                const response = await fetchImpl('/api/characters/export', {
+                    method: 'POST',
+                    headers: host.getRequestHeaders(),
+                    body: JSON.stringify({ avatar_url: sourceId, format: 'png' }),
+                });
+                assertResponse(response, '角色卡导出');
+                const blob = await response.blob();
+                if (!blob.size) throw new Error('酒馆返回了空角色卡文件。');
+                return new File([blob], sourceId, { type: 'image/png' });
+            }
+            throw new Error('该类型需要从本地选择文件。');
+        },
         async updateExtension(extensionName, { global = false } = {}) {
             const safeName = String(extensionName ?? '').trim();
             if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(safeName)) {
