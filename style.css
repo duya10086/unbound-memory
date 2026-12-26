@@ -452,3 +452,86 @@
 #ubm-extension-root .ubt-prompt-rule-advanced button{min-height:34px;padding:5px 10px;font-size:11px}
 
 #ubm-extension-root .ubt-prompt-rule-content{margin:10px 0 0;padding:10px;border-radius:8px;background:color-mix(in srgb,var(--ubt-body, #111) 48%,transparent);font-size:11px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;opacity:.88}
+
+
+/* 0.5.5 — explicit high-contrast update actions.
+   These controls live outside #ubm-panel, so they must not inherit host button defaults. */
+#ubm-extension-root .ubm-update-actions #ubm-check-updates,
+#ubm-extension-root .ubm-update-actions #ubm-update-now,
+#ubm-extension-root .ubm-update-actions #ubm-install-update {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 1px solid transparent !important;
+  border-radius: 9px;
+  font: inherit;
+  font-weight: 750;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  text-shadow: none !important;
+  box-shadow: 0 2px 5px #00000018;
+  opacity: 1;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+#ubm-extension-root .ubm-update-actions #ubm-check-updates {
+  color: #20314f !important;
+  background: #e8eef9 !important;
+  border-color: #aebfda !important;
+}
+#ubm-extension-root .ubm-update-actions #ubm-update-now {
+  color: #ffffff !important;
+  background: #2856c7 !important;
+  border-color: #2149a8 !important;
+}
+#ubm-extension-root .ubm-update-actions #ubm-install-update {
+  color: var(--SmartThemeBodyColor, #20314f) !important;
+  background: transparent !important;
+  border-color: var(--SmartThemeBorderColor, #8994a5) !important;
+}
+#ubm-extension-root .ubm-update-actions #ubm-check-updates:hover:not(:disabled) {
+  background: #d9e4f5 !important;
+  border-color: #849dc3 !important;
+  transform: translateY(-1px);
+}
+#ubm-extension-root .ubm-update-actions #ubm-update-now:hover:not(:disabled) {
+  background: #1e45a8 !important;
+  border-color: #183b91 !important;
+  transform: translateY(-1px);
+}
+#ubm-extension-root .ubm-update-actions #ubm-install-update:hover {
+  border-color: var(--SmartThemeQuoteColor, #557bd1) !important;
+  background: color-mix(in srgb, var(--SmartThemeQuoteColor, #557bd1) 12%, transparent) !important;
+}
+#ubm-extension-root .ubm-update-actions #ubm-check-updates:focus-visible,
+#ubm-extension-root .ubm-update-actions #ubm-update-now:focus-visible,
+#ubm-extension-root .ubm-update-actions #ubm-install-update:focus-visible {
+  outline: 3px solid var(--SmartThemeQuoteColor, #7899e8) !important;
+  outline-offset: 3px;
+}
+#ubm-extension-root .ubm-update-actions #ubm-check-updates:disabled,
+#ubm-extension-root .ubm-update-actions #ubm-update-now:disabled {
+  color: #596579 !important;
+  background: #d7dce5 !important;
+  border-color: #c2c9d4 !important;
+  box-shadow: none;
+  opacity: .8;
+  cursor: wait;
+  transform: none;
+}
+@media (max-width: 600px) {
+  #ubm-extension-root .ubm-update-actions #ubm-check-updates,
+  #ubm-extension-root .ubm-update-actions #ubm-update-now,
+  #ubm-extension-root .ubm-update-actions #ubm-install-update {
+    width: 100%;
+    min-height: 46px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ubm-extension-root .ubm-update-actions #ubm-check-updates,
+  #ubm-extension-root .ubm-update-actions #ubm-update-now,
+  #ubm-extension-root .ubm-update-actions #ubm-install-update { transition: none; }
+}
