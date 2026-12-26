@@ -10,7 +10,7 @@ import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
-const CURRENT_VERSION = '0.5.3-beta';
+const CURRENT_VERSION = '0.5.4-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
 const UPDATE_ARCHIVE_URL = githubService.archiveUrl('duya10086/unbound-memory', 'main');
@@ -732,40 +732,101 @@ function renderPromptModules() {
     const container = document.getElementById('ubt-prompt-module-list');
     if (!container) return;
     container.replaceChildren();
-    if (!promptOrchestrator) { addText(container, 'p', '提示词编排模块当前已停用。', 'ubm-note'); return; }
+    if (!promptOrchestrator) {
+        addText(container, 'p', '先启用上方的「提示词编排与叙事规则」，再管理具体规则。', 'ubm-note');
+        return;
+    }
+    const modules = promptOrchestrator.list();
     const groups = new Map();
-    for (const module of promptOrchestrator.list()) {
-        let group = groups.get(module.group);
-        if (!group) {
-            const section = document.createElement('section');
-            section.className = 'ubt-prompt-module-group';
-            addText(section, 'h4', module.group);
-            group = document.createElement('div');
-            group.className = 'ubt-prompt-module-list';
-            section.append(group);
-            container.append(section);
-            groups.set(module.group, group);
+    for (const module of modules) {
+        if (!groups.has(module.group)) groups.set(module.group, []);
+        groups.get(module.group).push(module);
+    }
+    for (const [groupName, items] of groups) {
+        const section = document.createElement('details');
+        section.className = 'ubt-prompt-category';
+        const summary = document.createElement('summary');
+        const heading = document.createElement('span');
+        heading.className = 'ubt-prompt-category-name';
+        heading.textContent = groupName;
+        const count = document.createElement('span');
+        count.className = 'ubt-prompt-category-count';
+        count.textContent = items.filter(item => item.enabled).length + ' / ' + items.length + ' 已启用';
+        summary.append(heading, count);
+        section.append(summary);
+        const list = document.createElement('div');
+        list.className = 'ubt-prompt-rule-list';
+        for (const module of items) {
+            const card = document.createElement('article');
+            card.className = 'ubt-prompt-rule';
+            const details = document.createElement('details');
+            details.className = 'ubt-prompt-rule-details';
+            const ruleSummary = document.createElement('summary');
+            const copy = document.createElement('span');
+            copy.className = 'ubt-prompt-rule-copy';
+            addText(copy, 'strong', module.name);
+            addText(copy, 'small', module.description);
+            const priority = document.createElement('span');
+            priority.className = 'ubt-prompt-rule-priority';
+            priority.textContent = module.priority >= 90 ? '高优先级' : module.priority >= 80 ? '普通优先级' : '低优先级';
+            ruleSummary.append(copy, priority);
+            details.append(ruleSummary);
+            const advanced = document.createElement('div');
+            advanced.className = 'ubt-prompt-rule-advanced';
+            const label = document.createElement('label');
+            label.textContent = '注入优先级';
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.min = '0';
+            input.max = '200';
+            input.step = '1';
+            input.value = String(module.priority);
+            input.setAttribute('aria-label', module.name + '的注入优先级');
+            const save = document.createElement('button');
+            save.type = 'button';
+            save.textContent = '保存优先级';
+            save.addEventListener('click', async () => {
+                const value = Number(input.value);
+                if (!Number.isInteger(value) || value < 0 || value > 200) {
+                    setStatus('优先级请输入 0 到 200 的整数', false);
+                    return;
+                }
+                promptOrchestrator.setPriority(module.id, value);
+                settings.promptModuleStates = promptOrchestrator.getState();
+                await saveSettings();
+                renderPromptModules();
+                setStatus(module.name + '的注入优先级已保存');
+            });
+            label.append(input);
+            advanced.append(label, save);
+            details.append(advanced);
+            const control = document.createElement('label');
+            control.className = 'ubt-switch-control ubt-prompt-rule-switch';
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = module.enabled;
+            checkbox.setAttribute('aria-label', (module.enabled ? '停用' : '启用') + module.name);
+            const track = document.createElement('span');
+            track.className = 'ubt-switch-track';
+            control.append(checkbox, track);
+            checkbox.addEventListener('change', async () => {
+                checkbox.disabled = true;
+                promptOrchestrator.setEnabled(module.id, checkbox.checked);
+                settings.promptModuleStates = promptOrchestrator.getState();
+                try {
+                    await saveSettings();
+                    renderPromptModules();
+                    setStatus(module.name + (checkbox.checked ? '已加入提示词' : '已从提示词中停用'));
+                } catch (error) {
+                    setStatus('保存失败：' + error.message, false);
+                    renderPromptModules();
+                }
+            });
+            card.append(details, control);
+            list.append(card);
         }
-        const row = document.createElement('label');
-        row.className = 'ubt-prompt-module';
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.checked = module.enabled;
-        checkbox.addEventListener('change', async () => {
-            promptOrchestrator.setEnabled(module.id, checkbox.checked);
-            settings.promptModuleStates = promptOrchestrator.getState();
-            await saveSettings();
-            renderPromptModules();
-        });
-        const copy = document.createElement('span');
-        copy.className = 'ubt-prompt-module-copy';
-        addText(copy, 'strong', module.name);
-        addText(copy, 'small', module.description);
-        const priority = document.createElement('span');
-        priority.className = 'ubt-prompt-module-priority';
-        priority.textContent = 'P' + module.priority;
-        row.append(checkbox, copy, priority);
-        group.append(row);
+        section.append(list);
+        container.append(section);
     }
 }
 
@@ -812,32 +873,46 @@ function renderApplicationModules() {
     if (!container || !moduleManager) return;
     container.replaceChildren();
     for (const module of moduleManager.list()) {
-        const row = document.createElement('label');
-        row.className = 'ubt-prompt-module';
+        const card = document.createElement('article');
+        card.className = 'ubt-app-module-card';
+        const copy = document.createElement('div');
+        copy.className = 'ubt-app-module-copy';
+        addText(copy, 'strong', module.name);
+        addText(copy, 'small', module.description);
+        const status = document.createElement('span');
+        status.className = 'ubt-app-module-status';
+        status.textContent = module.enabled ? (module.started ? '运行中' : '已启用，等待运行') : '已停用';
+        status.dataset.state = module.enabled ? (module.started ? 'active' : 'pending') : 'off';
+        const control = document.createElement('label');
+        control.className = 'ubt-switch-control';
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.checked = module.enabled;
+        checkbox.setAttribute('aria-label', (module.enabled ? '停用' : '启用') + module.name);
+        const track = document.createElement('span');
+        track.className = 'ubt-switch-track';
+        control.append(checkbox, track);
         checkbox.addEventListener('change', async () => {
+            const next = checkbox.checked;
             checkbox.disabled = true;
+            card.classList.add('is-busy');
             try {
-                await moduleManager.setEnabled(module.id, checkbox.checked, { context: ctx });
+                await moduleManager.setEnabled(module.id, next, { context: ctx });
                 settings.moduleStates = Object.fromEntries(moduleManager.list().map(item => [item.id, item.enabled]));
                 await saveSettings();
                 renderApplicationModules();
                 renderPromptModules();
-                setStatus(module.name + (checkbox.checked ? '已启用' : '已停用'));
+                setStatus(module.name + (next ? '已启用' : '已停用'));
             } catch (error) {
-                checkbox.checked = module.enabled;
                 setStatus(module.name + '切换失败：' + error.message, false);
-                checkbox.disabled = false;
+                renderApplicationModules();
             }
         });
-        const copy = document.createElement('span');
-        copy.className = 'ubt-prompt-module-copy';
-        addText(copy, 'strong', module.name);
-        addText(copy, 'small', module.description + ' · ' + module.status);
-        row.append(checkbox, copy);
-        container.append(row);
+        const top = document.createElement('div');
+        top.className = 'ubt-app-module-top';
+        top.append(copy, control);
+        card.append(top, status);
+        container.append(card);
     }
 }
 
@@ -876,7 +951,7 @@ function mountPanel() {
             <div class="ubt-hero-title">无界终端</div>
             <div class="ubt-hero-subtitle">创作 · 记忆 · 资源</div>
           </div>
-          <span class="ubt-version">0.5.3-beta</span>
+          <span class="ubt-version">0.5.4-beta</span>
         </header>
         <nav class="ubt-terminal-nav" aria-label="无界终端导航">
           <button type="button" data-terminal-view="overview">工作台</button>
@@ -905,7 +980,14 @@ function mountPanel() {
         </div>
         </section>
         <section id="ubt-terminal-view-modules" class="ubt-terminal-view" hidden>
-        <section class="ubt-prompt-manager"><div class="ubt-section-caption"><span>模块管理</span><span>MODULE MANAGEMENT</span></div><div id="ubt-app-module-list" class="ubt-prompt-module-list"></div><div class="ubt-section-caption"><span>AI 创作提示词模块</span><span>PROMPT MODULES</span></div><p class="ubm-note">模块由本地调度器组合注入当前生成请求，不会额外调用模型。可按需要启用或停用。</p><div id="ubt-prompt-module-list" class="ubt-prompt-module-list"></div></section>
+        <section class="ubt-prompt-manager">
+          <div class="ubt-section-caption"><span>功能模块</span><span>APP MODULES</span></div>
+          <p class="ubm-note">这里控制无界终端的独立功能是否运行。停用功能不会删除已有数据。</p>
+          <div id="ubt-app-module-list" class="ubt-app-module-list"></div>
+          <div class="ubt-section-caption"><span>创作规则</span><span>PROMPT RULES</span></div>
+          <p class="ubm-note">这里控制哪些规则会组合进当前生成请求。展开分类查看规则；展开单条规则可调整高级注入顺序。</p>
+          <div id="ubt-prompt-module-list" class="ubt-prompt-category-list"></div>
+        </section>
         <div class="ubt-section-caption"><span>记忆管理</span><span>MEMORY WORKSPACE</span></div>
         <section id="ubm-panel">
           <div id="ubm-status" data-state="good"></div>
@@ -957,8 +1039,8 @@ function mountPanel() {
         </section>
         <section id="ubt-terminal-view-resources" class="ubt-terminal-view" hidden><section id="ubt-library-center" class="ubt-library-center"></section></section>
         <section id="ubt-terminal-view-updates" class="ubt-terminal-view" hidden>          <section class="ubm-update-section" aria-label="插件更新">
-            <div class="ubm-update-kicker">SYSTEM UPDATE</div><div class="ubm-update-heading">版本与更新</div><p class="ubm-update-lead">保持无界终端处于最新状态。检查官方仓库版本后，可直接通过酒馆更新，或使用 ZIP 备用包。</p><div class="ubm-update-current"><span class="ubm-update-current-label">当前安装版本</span><strong>0.5.3-beta</strong><span class="ubm-update-channel">BETA CHANNEL</span></div>
-            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.5.3-beta。通过无界终端检查 GitHub 版本。</div>
+            <div class="ubm-update-kicker">SYSTEM UPDATE</div><div class="ubm-update-heading">版本与更新</div><p class="ubm-update-lead">保持无界终端处于最新状态。检查官方仓库版本后，可直接通过酒馆更新，或使用 ZIP 备用包。</p><div class="ubm-update-current"><span class="ubm-update-current-label">当前安装版本</span><strong>0.5.4-beta</strong><span class="ubm-update-channel">BETA CHANNEL</span></div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.5.4-beta。通过无界终端检查 GitHub 版本。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
               <select id="ubm-update-scope" aria-label="插件安装范围"><option value="user">当前用户安装</option><option value="global">全局安装（需要管理员权限）</option></select>
