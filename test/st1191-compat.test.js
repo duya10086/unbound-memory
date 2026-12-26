@@ -12,7 +12,7 @@ const entry = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
 test('manifest uses the SillyTavern extension entrypoint and has no incompatible version gate', () => {
     assert.equal(manifest.js, 'index.js');
     assert.equal(manifest.css, 'style.css');
-    assert.equal(manifest.version, '0.5.3-beta');
+    assert.equal(manifest.version, '0.5.4-beta');
     assert.equal(packageMetadata.version, manifest.version);
     assert.equal(manifest.display_name, '无界终端（Beta）');
     assert.equal('minimum_client_version' in manifest, false);
@@ -64,4 +64,15 @@ test('terminal layout adapts to the actual extension container and groups memory
     assert.match(entry, /ubt-task-panel/);
     assert.match(entry, /检索与核对记忆/);
     assert.match(entry, /分支与数据备份/);
+});
+
+
+test('module management UI separates app modules from prompt rules and avoids raw priority codes', () => {
+    const source = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
+    assert.match(source, /功能模块/);
+    assert.match(source, /创作规则/);
+    assert.match(source, /ubt-app-module-card/);
+    assert.match(source, /ubt-prompt-category/);
+    assert.match(source, /保存优先级/);
+    assert.doesNotMatch(source, /priority\.textContent = 'P' \+ module\.priority/);
 });
