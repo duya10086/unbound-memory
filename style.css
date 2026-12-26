@@ -143,7 +143,7 @@
 .ubt-hero-subtitle { margin-top: 3px; font-size: 11px; opacity: .68; overflow-wrap: anywhere; }
 .ubt-version { flex: 0 0 auto; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--ubt-line); background: #00000014; font-size: 9px; letter-spacing: .08em; opacity: .8; }
 .ubt-version span { font-weight: 800; }
-.ubt-module-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin: 0 0 18px; }
+.ubt-module-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; margin: 0 0 18px; }
 .ubt-module-tile {
   position: relative; min-width: 0; min-height: 112px; padding: 12px 11px 10px;
   overflow: hidden; border: 1px solid var(--ubt-line); border-radius: 12px;
@@ -535,3 +535,6 @@
   #ubm-extension-root .ubm-update-actions #ubm-update-now,
   #ubm-extension-root .ubm-update-actions #ubm-install-update { transition: none; }
 }
+
+/* Memory workspace is an independently switchable application module. */
+#ubm-panel[hidden], #ubt-memory-disabled[hidden] { display: none !important; }
