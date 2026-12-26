@@ -51,7 +51,7 @@ test('memory protocol is sanitized independently of Regex scripts', () => {
 
 test('adapter avoids importing the Tauri-inaccessible script.js module', () => {
     const adapter = fs.readFileSync(path.join(root, 'adapters/sillytavern-1.19.1.js'), 'utf8');
-    assert.match(adapter, /globalThis\\.SillyTavern\\?\\.getContext/);
-    assert.match(adapter, /context\\.getRequestHeaders/);
-    assert.doesNotMatch(adapter, /import\\(moduleUrl\\.href\\)/);
+    assert.match(adapter, /globalThis\.SillyTavern\?\.getContext/);
+    assert.match(adapter, /context\.getRequestHeaders/);
+    assert.doesNotMatch(adapter, /import\(moduleUrl\.href\)/);
 });
