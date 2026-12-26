@@ -153,3 +153,21 @@ test('disabled modules are skipped during startup and can be enabled later', asy
     assert.equal(starts, 1);
     assert.equal(manager.isStarted('optional'), true);
 });
+
+test('memory can be independently disabled without stopping creative prompt modules', async () => {
+    const manager = createModuleManager();
+    let promptStarts = 0;
+    let memoryStarts = 0;
+    manager.register({ id: 'prompt-orchestrator', enabled: true, start: async () => { promptStarts += 1; } });
+    manager.register({ id: 'memory-engine', enabled: false, start: async () => { memoryStarts += 1; } });
+    await manager.startAll({});
+    assert.equal(promptStarts, 1);
+    assert.equal(memoryStarts, 0);
+    assert.equal(manager.isStarted('prompt-orchestrator'), true);
+    assert.equal(manager.isStarted('memory-engine'), false);
+    await manager.setEnabled('memory-engine', true, {});
+    assert.equal(memoryStarts, 1);
+    await manager.setEnabled('memory-engine', false, {});
+    assert.equal(manager.isStarted('prompt-orchestrator'), true);
+    assert.equal(manager.isStarted('memory-engine'), false);
+});
