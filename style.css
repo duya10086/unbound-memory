@@ -450,3 +450,5 @@
 #ubm-extension-root .ubt-prompt-rule-advanced label{display:grid;gap:4px;font-size:10px;opacity:.8}
 #ubm-extension-root .ubt-prompt-rule-advanced input{width:90px;min-height:34px}
 #ubm-extension-root .ubt-prompt-rule-advanced button{min-height:34px;padding:5px 10px;font-size:11px}
+
+#ubm-extension-root .ubt-prompt-rule-content{margin:10px 0 0;padding:10px;border-radius:8px;background:color-mix(in srgb,var(--ubt-body, #111) 48%,transparent);font-size:11px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;opacity:.88}
