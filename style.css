@@ -407,3 +407,46 @@
 #ubm-extension-root .ubm-drawer-content{padding:8px}
 #ubm-extension-root .ubt-module-grid{grid-template-columns:minmax(0,1fr)}
 }
+
+/* 0.5.4 — separate feature lifecycle from prompt-rule selection */
+#ubm-extension-root .ubt-app-module-list,
+#ubm-extension-root .ubt-prompt-category-list{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0}
+#ubm-extension-root .ubt-app-module-card{min-width:0;padding:13px;border:1px solid var(--ubt-line);border-radius:11px;background:var(--ubt-card)}
+#ubm-extension-root .ubt-app-module-top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+#ubm-extension-root .ubt-app-module-copy{display:grid;gap:4px;min-width:0}
+#ubm-extension-root .ubt-app-module-copy strong{font-size:13px;line-height:1.4}
+#ubm-extension-root .ubt-app-module-copy small{font-size:11px;line-height:1.5;opacity:.72}
+#ubm-extension-root .ubt-app-module-status{display:inline-flex;margin-top:8px;font-size:10px;opacity:.72}
+#ubm-extension-root .ubt-app-module-status[data-state="active"]{color:var(--SmartThemeQuoteColor,#9bca9b);opacity:1}
+#ubm-extension-root .ubt-app-module-card.is-busy{opacity:.65;pointer-events:none}
+#ubm-extension-root .ubt-switch-control{position:relative;display:inline-flex;flex:0 0 auto;align-items:center;cursor:pointer}
+#ubm-extension-root .ubt-switch-control input{position:absolute;width:1px;height:1px;opacity:0}
+#ubm-extension-root .ubt-switch-track{position:relative;display:block;width:38px;height:22px;border-radius:99px;background:var(--SmartThemeBorderColor, #777);transition:background .16s ease}
+#ubm-extension-root .ubt-switch-track::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .16s ease}
+#ubm-extension-root .ubt-switch-control input:checked+.ubt-switch-track{background:var(--SmartThemeQuoteColor,#b48a4a)}
+#ubm-extension-root .ubt-switch-control input:checked+.ubt-switch-track::after{transform:translateX(16px)}
+#ubm-extension-root .ubt-switch-control input:focus-visible+.ubt-switch-track{outline:2px solid var(--SmartThemeQuoteColor,#b48a4a);outline-offset:3px}
+#ubm-extension-root .ubt-switch-control input:disabled+.ubt-switch-track{opacity:.55;cursor:wait}
+#ubm-extension-root .ubt-prompt-category{min-width:0;border:1px solid var(--ubt-line);border-radius:11px;background:var(--ubt-card);overflow:hidden}
+#ubm-extension-root .ubt-prompt-category>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:11px 13px;cursor:pointer;list-style:none}
+#ubm-extension-root .ubt-prompt-category>summary::-webkit-details-marker,
+#ubm-extension-root .ubt-prompt-rule-details>summary::-webkit-details-marker{display:none}
+#ubm-extension-root .ubt-prompt-category>summary::after{content:"＋";flex:0 0 auto;opacity:.65}
+#ubm-extension-root .ubt-prompt-category[open]>summary::after{content:"−"}
+#ubm-extension-root .ubt-prompt-category-name{font-size:13px;font-weight:700}
+#ubm-extension-root .ubt-prompt-category-count{font-size:10px;opacity:.65;white-space:nowrap}
+#ubm-extension-root .ubt-prompt-rule-list{display:grid;gap:7px;padding:0 9px 9px}
+#ubm-extension-root .ubt-prompt-rule{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:10px;border:1px solid var(--ubt-line);border-radius:9px;background:color-mix(in srgb,var(--ubt-body, #111) 35%,transparent)}
+#ubm-extension-root .ubt-prompt-rule-details{flex:1 1 auto;min-width:0}
+#ubm-extension-root .ubt-prompt-rule-details>summary{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;cursor:pointer;list-style:none}
+#ubm-extension-root .ubt-prompt-rule-details>summary::after{content:"详情";flex:0 0 auto;font-size:10px;opacity:.55}
+#ubm-extension-root .ubt-prompt-rule-details[open]>summary::after{content:"收起"}
+#ubm-extension-root .ubt-prompt-rule-copy{display:grid;gap:4px;min-width:0}
+#ubm-extension-root .ubt-prompt-rule-copy strong{font-size:12px;line-height:1.4}
+#ubm-extension-root .ubt-prompt-rule-copy small{font-size:10px;line-height:1.5;opacity:.7}
+#ubm-extension-root .ubt-prompt-rule-priority{flex:0 0 auto;padding:3px 6px;border-radius:5px;background:var(--ubt-card);font-size:9px;opacity:.72}
+#ubm-extension-root .ubt-prompt-rule-switch{margin:2px 1px 0 0}
+#ubm-extension-root .ubt-prompt-rule-advanced{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--ubt-line)}
+#ubm-extension-root .ubt-prompt-rule-advanced label{display:grid;gap:4px;font-size:10px;opacity:.8}
+#ubm-extension-root .ubt-prompt-rule-advanced input{width:90px;min-height:34px}
+#ubm-extension-root .ubt-prompt-rule-advanced button{min-height:34px;padding:5px 10px;font-size:11px}
