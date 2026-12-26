@@ -84,11 +84,16 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     token.setAttribute('aria-label', 'GitHub 上传令牌');
     const uploadType = document.createElement('select');
     uploadType.setAttribute('aria-label', '上传资源类型');
-    for (const [value, label] of [['preset', '预设'], ['character', '角色卡'], ['script', '插件脚本']]) {
+    for (const [value, label] of [['preset', '酒馆预设'], ['character', '酒馆角色卡'], ['script', '本地脚本文件']]) {
         const option = document.createElement('option'); option.value = value; option.textContent = label; uploadType.append(option);
     }
+    const uploadSource = document.createElement('select');
+    uploadSource.setAttribute('aria-label', '选择酒馆资源');
+    const refreshSources = element('button', 'ubt-resource-source-refresh', '刷新酒馆列表');
+    refreshSources.type = 'button';
     const uploadName = document.createElement('input');
-    uploadName.placeholder = '资源名称';
+    uploadName.placeholder = '资源名称（自动读取）';
+    uploadName.readOnly = true;
     const uploadDescription = document.createElement('input');
     uploadDescription.placeholder = '简短描述（可选）';
     const uploadVersion = document.createElement('input');
@@ -99,8 +104,8 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     uploadFile.accept = '.json,.png,.js,.mjs,.css,application/json,image/png,text/javascript,text/css';
     const uploadButton = element('button', 'ubt-resource-upload-button', '上传到个人库');
     uploadButton.type = 'button';
-    const uploadNote = element('p', 'ubt-library-footnote', '个人上传库目前为私有仓库。请使用仅授予 unbound-uploads 仓库 Contents: Read and write 的 Fine-grained PAT；令牌只保存在当前页面内存，关闭页面后需重新输入。支持预设、角色卡和插件脚本。脚本只作为文件存储和下载，不会在酒馆中自动执行。正式资源库只读，草稿库不会出现在资源列表中。输入令牌后点击“刷新清单”即可加载个人资源。');
-    uploadFields.append(token, uploadType, uploadName, uploadDescription, uploadVersion, uploadFile, uploadButton, uploadNote);
+    const uploadNote = element('p', 'ubt-library-footnote', '预设和角色卡直接从当前酒馆列表选择，名称和文件内容自动读取；脚本从本地选择 JS、MJS、CSS 或 JSON 文件，名称自动取文件名。请使用仅授予 unbound-uploads 仓库 Contents: Read and write 的 Fine-grained PAT；令牌只保存在当前页面内存，关闭页面后需重新输入。脚本只作为普通文件存储和下载，不会自动执行。正式资源库只读，草稿库不会出现在资源列表中。');
+    uploadFields.append(token, uploadType, uploadSource, refreshSources, uploadName, uploadDescription, uploadVersion, uploadFile, uploadButton, uploadNote);
     upload.append(uploadSummary, uploadFields);
 
     const footer = element('p', 'ubt-library-footnote', '正式资源从 u-assets-7f3c2 读取；个人资源从 unbound-uploads 读取和上传。两者完全分离，上传不会修改正式资源清单。插件脚本只提供文件下载，不会被资源中心自动执行。');
@@ -108,6 +113,47 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
 
     let resources = [];
     let loading = false;
+    let sourceOptions = [];
+
+    async function refreshUploadSources() {
+        const type = uploadType.value;
+        const isScript = type === 'script';
+        uploadSource.hidden = isScript;
+        refreshSources.hidden = isScript;
+        uploadFile.hidden = !isScript;
+        uploadSource.replaceChildren();
+        sourceOptions = [];
+        if (isScript) {
+            uploadName.value = uploadFile.files?.[0]?.name?.replace(/\\.[^.]+$/, '') ?? '';
+            return;
+        }
+        const placeholder = element('option', '', '正在读取酒馆列表……');
+        placeholder.value = '';
+        uploadSource.append(placeholder);
+        try {
+            const adapter = getPlatformAdapter('sillytavern-1.19.1');
+            sourceOptions = await adapter.listUploadSources(type);
+            uploadSource.replaceChildren();
+            const first = element('option', '', sourceOptions.length ? '请选择要上传的项目' : '酒馆中没有可用项目');
+            first.value = '';
+            uploadSource.append(first);
+            for (const source of sourceOptions) {
+                const option = element('option', '', source.name);
+                option.value = source.id;
+                uploadSource.append(option);
+            }
+            uploadName.value = '';
+            if (!sourceOptions.length) status.textContent = type === 'preset'
+                ? '没有读取到当前 API 的预设；请确认酒馆预设管理器已加载。'
+                : '没有读取到角色卡列表；请确认酒馆角色列表已加载。';
+        } catch (error) {
+            uploadSource.replaceChildren();
+            const option = element('option', '', '读取失败：' + error.message);
+            option.value = '';
+            uploadSource.append(option);
+            status.textContent = '读取酒馆资源失败：' + error.message;
+        }
+    }
 
     function render() {
         const query = search.value.trim().toLocaleLowerCase();
@@ -255,12 +301,26 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
 
     async function uploadPersonalResource() {
         const accessToken = token.value.trim();
-        const file = uploadFile.files?.[0];
         const type = uploadType.value;
-        const name = uploadName.value.trim();
         const version = uploadVersion.value.trim();
         if (!accessToken) throw new Error('请先填写 GitHub Fine-grained Token。');
-        if (!file || !name) throw new Error('请填写资源名称并选择文件。');
+        const adapter = getPlatformAdapter('sillytavern-1.19.1');
+        let file;
+        let name;
+        if (type === 'script') {
+            file = uploadFile.files?.[0];
+            name = file?.name?.replace(/\\.[^.]+$/, '') ?? '';
+            if (!file) throw new Error('请选择要上传的脚本文件。');
+        } else {
+            const sourceId = uploadSource.value;
+            if (!sourceId) throw new Error('请先从酒馆列表中选择一个项目。');
+            const selected = sourceOptions.find(item => item.id === sourceId);
+            if (!selected) throw new Error('所选项目已不在当前列表中，请刷新酒馆列表。');
+            name = selected.name;
+            file = await adapter.exportUploadSource(type, sourceId);
+        }
+        uploadName.value = name;
+        if (!file || !name) throw new Error('无法读取所选资源文件。');
         if (!isValidResourceVersion(version)) throw new Error('版本号请使用 x.y.z 或 x.y.z-beta 格式。');
         if (file.size > 20 * 1024 * 1024) throw new Error('单文件暂限 20 MB。');
         const extension = file.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
@@ -315,8 +375,18 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
     });
 
     refresh.addEventListener('click', load);
+    refreshSources.addEventListener('click', refreshUploadSources);
+    uploadType.addEventListener('change', refreshUploadSources);
+    uploadSource.addEventListener('change', () => {
+        const selected = sourceOptions.find(item => item.id === uploadSource.value);
+        uploadName.value = selected?.name ?? '';
+    });
+    uploadFile.addEventListener('change', () => {
+        if (uploadType.value === 'script') uploadName.value = uploadFile.files?.[0]?.name?.replace(/\\.[^.]+$/, '') ?? '';
+    });
     search.addEventListener('input', render);
     typeFilter.addEventListener('change', render);
+    void refreshUploadSources();
     void load();
 
     return { refresh: load };
