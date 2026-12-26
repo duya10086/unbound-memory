@@ -59,7 +59,7 @@ test('adapter avoids importing the Tauri-inaccessible script.js module', () => {
 
 test('terminal layout adapts to the actual extension container and groups memory tasks', () => {
     const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
-    assert.match(css, /container-type:\\s*inline-size/);
+    assert.match(css, /container-type:\s*inline-size/);
     assert.match(css, /@container unbound-terminal/);
     assert.match(entry, /ubt-task-panel/);
     assert.match(entry, /检索与核对记忆/);
