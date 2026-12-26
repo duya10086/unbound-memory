@@ -57,7 +57,7 @@ export function createSillyTavernAdapter({
         async listUploadSources(type) {
             const host = await runtime();
             if (type === 'preset') {
-                const presetModuleUrl = new URL('../../../../scripts/preset-manager.js', import.meta.url);
+                const presetModuleUrl = new URL('../../../../preset-manager.js', import.meta.url);
                 const { getPresetManager } = await import(presetModuleUrl.href);
                 const manager = getPresetManager(host.main_api);
                 if (!manager) throw new Error('当前 API 类型没有可读取的预设管理器。');
@@ -75,7 +75,7 @@ export function createSillyTavernAdapter({
         async exportUploadSource(type, sourceId) {
             const host = await runtime();
             if (type === 'preset') {
-                const presetModuleUrl = new URL('../../../../scripts/preset-manager.js', import.meta.url);
+                const presetModuleUrl = new URL('../../../../preset-manager.js', import.meta.url);
                 const { getPresetManager } = await import(presetModuleUrl.href);
                 const manager = getPresetManager(host.main_api);
                 if (!manager) throw new Error('当前 API 类型没有可读取的预设管理器。');
