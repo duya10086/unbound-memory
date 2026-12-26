@@ -119,3 +119,22 @@ test('existing prompt module ids remain stable for saved user settings', () => {
         assert.equal(item.priority, saved[item.id].priority);
     }
 });
+
+test('fused preset mechanisms are integrated into the existing creative modules', () => {
+    const byId = Object.fromEntries(DEFAULT_PROMPT_MODULES.map(item => [item.id, item]));
+    assert.match(byId['character-agency'].content, /目标、欲望、利益、职责/);
+    assert.match(byId['character-agency'].content, /有能力不等于有理由/);
+    assert.match(byId['world-simulation'].content, /场景之外/);
+    assert.match(byId['world-simulation'].content, /不要为证明世界活着而强塞/);
+    assert.match(byId['world-consistency'].content, /延迟影响/);
+    assert.match(byId['world-consistency'].content, /时空|时间、地点、距离/);
+    assert.match(byId['relationship-dynamics'].content, /情绪会留下余波/);
+    assert.match(byId['relationship-dynamics'].content, /不会自动换来崇拜/);
+    assert.match(byId['author-mode'].content, /小目标/);
+    assert.match(byId['narrative-direction'].content, /无意义停顿/);
+    assert.match(byId['dialogue-voice'].content, /真实发生顺序/);
+    assert.match(byId['prose-quality'].content, /动作要符合人物位置/);
+    assert.match(byId['prose-quality'].content, /心理通过当下念头/);
+    assert.match(byId['evaluation-check'].content, /主角神化/);
+    assert.equal(DEFAULT_PROMPT_MODULES.length, 13, 'existing module registry remains compact; no duplicate parallel rule stack');
+});
