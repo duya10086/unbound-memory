@@ -10,7 +10,7 @@ import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
-const CURRENT_VERSION = '0.5.2-beta';
+const CURRENT_VERSION = '0.5.3-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
 const UPDATE_ARCHIVE_URL = githubService.archiveUrl('duya10086/unbound-memory', 'main');
@@ -844,11 +844,12 @@ function renderApplicationModules() {
 function setTerminalView(view) {
     const available = ['overview', 'modules', 'resources', 'updates'];
     const target = available.includes(view) ? view : 'overview';
+    const scope = document.getElementById('ubm-extension-root') ?? document;
     for (const name of available) {
-        const section = document.getElementById('ubt-terminal-view-' + name);
+        const section = scope.querySelector('#ubt-terminal-view-' + name);
         if (section) section.hidden = name !== target;
     }
-    for (const button of document.querySelectorAll('[data-terminal-view]')) {
+    for (const button of scope.querySelectorAll('[data-terminal-view]')) {
         const active = button.dataset.terminalView === target;
         button.classList.toggle('is-active', active);
         button.setAttribute('aria-pressed', String(active));
@@ -869,20 +870,19 @@ function mountPanel() {
         <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
       </div>
       <div class="inline-drawer-content ubm-drawer-content">
-        <div class="ubt-hero">
+        <header class="ubt-compact-header">
           <div class="ubt-brand-mark" aria-hidden="true">U</div>
           <div class="ubt-hero-copy">
-            <div class="ubt-eyebrow">UNBOUND TERMINAL</div>
             <div class="ubt-hero-title">无界终端</div>
-            <div class="ubt-hero-subtitle">统一管理 AI 创作模块、记忆、资源与插件</div>
+            <div class="ubt-hero-subtitle">创作 · 记忆 · 资源</div>
           </div>
-          <div class="ubt-version">BETA <span>0.5.2</span></div>
-        </div>
+          <span class="ubt-version">0.5.3-beta</span>
+        </header>
         <nav class="ubt-terminal-nav" aria-label="无界终端导航">
-          <button type="button" data-terminal-view="overview">总览</button>
-          <button type="button" data-terminal-view="modules">模块管理</button>
-          <button type="button" data-terminal-view="resources">资源管理</button>
-          <button type="button" data-terminal-view="updates">插件更新</button>
+          <button type="button" data-terminal-view="overview">工作台</button>
+          <button type="button" data-terminal-view="modules">创作与记忆</button>
+          <button type="button" data-terminal-view="resources">资源中心</button>
+          <button type="button" data-terminal-view="updates">设置与更新</button>
         </nav>
         <section id="ubt-terminal-view-overview" class="ubt-terminal-view">
         <div class="ubt-module-grid" aria-label="功能模块">
@@ -909,35 +909,56 @@ function mountPanel() {
         <div class="ubt-section-caption"><span>记忆管理</span><span>MEMORY WORKSPACE</span></div>
         <section id="ubm-panel">
           <div id="ubm-status" data-state="good"></div>
-
-          <div id="ubm-overview"></div>
-          <div class="ubm-actions">
-            <button id="ubm-toggle-inject" type="button">切换自动注入</button>
-            <button id="ubm-toggle-capture" type="button">切换自动记录</button>
-            <button id="ubm-refresh" type="button">刷新</button>
-          </div>
-          <h4>记忆检索</h4><input id="ubm-search" placeholder="输入人物、事件、线索关键词" />
-          <div id="ubm-records"></div>
-          <h4>待核对事项</h4><div id="ubm-pending"></div>
-          <h4>待恢复的记忆增量</h4><div id="ubm-orphans"></div>
-          <h4>手动添加记忆</h4>
-          <input id="ubm-proposition" placeholder="记忆内容（简洁、可核对）" />
-          <div class="ubm-grid">
-            <select id="ubm-type"><option value="event">事件</option><option value="entity">人物/实体</option><option value="relation">关系</option><option value="knowledge">人物认知</option><option value="item">物品</option><option value="clue">线索</option><option value="state">状态</option><option value="goal">目标</option></select>
-            <select id="ubm-truth"><option value="confirmed">已确认</option><option value="disputed">有争议</option><option value="rumor">传闻</option><option value="hypothesis">推测</option><option value="plan">计划</option><option value="unknown">未知</option></select>
-            <select id="ubm-visibility"><option value="reader_known">读者已知</option><option value="author_only">作者专用</option><option value="character_scoped">人物专属认知</option></select>
-          </div>
-          <input id="ubm-subject" placeholder="人物 ID（人物认知记录必填）" />
-          <div class="ubm-actions"><button id="ubm-add" type="button">保存记忆</button><button id="ubm-branch" type="button">创建剧情分支</button><button id="ubm-rollback" type="button">回滚到序号</button></div>
-          <div class="ubm-actions"><select id="ubm-branch-select" aria-label="当前剧情分支"></select><button id="ubm-switch-branch" type="button">切换分支</button></div>
-          <div class="ubm-actions"><button id="ubm-export" type="button">导出本会话记忆</button><label class="ubm-file">导入记忆<input id="ubm-import" type="file" accept="application/json,.json" /></label><button id="ubm-snapshot" type="button">创建继承快照</button></div>
-          <p class="ubm-note">记忆按会话独立保存。复制会话默认从复制时的快照继承，随后独立更新。人物认知与作者资料分开标记。聊天编辑、删除或切换旧 swipe 后，插件会暂时停止注入受影响楼层及其后续来源的记忆；你核对后再标记已解决。</p>
+          <details class="ubt-task-panel" open>
+            <summary>当前会话</summary>
+            <div class="ubt-task-content">
+              <div id="ubm-overview"></div>
+              <div class="ubm-actions ubm-setting-actions">
+                <button id="ubm-toggle-inject" type="button">自动注入：开</button>
+                <button id="ubm-toggle-capture" type="button">自动记录：开</button>
+                <button id="ubm-refresh" type="button">刷新会话</button>
+              </div>
+            </div>
+          </details>
+          <details class="ubt-task-panel">
+            <summary>检索与核对记忆</summary>
+            <div class="ubt-task-content">
+              <label class="ubt-field-label" for="ubm-search">搜索人物、事件或线索</label>
+              <input id="ubm-search" placeholder="输入关键词搜索记忆" />
+              <div id="ubm-records"></div>
+              <h4>待核对事项</h4><div id="ubm-pending"></div>
+              <h4>待恢复的记忆增量</h4><div id="ubm-orphans"></div>
+            </div>
+          </details>
+          <details class="ubt-task-panel">
+            <summary>手动添加记忆</summary>
+            <div class="ubt-task-content">
+              <label class="ubt-field-label" for="ubm-proposition">记忆内容</label>
+              <input id="ubm-proposition" placeholder="写下需要保存的事实或变化" />
+              <div class="ubm-grid">
+                <select id="ubm-type" aria-label="记忆类型"><option value="event">事件</option><option value="entity">人物/实体</option><option value="relation">关系</option><option value="knowledge">人物认知</option><option value="item">物品</option><option value="clue">线索</option><option value="state">状态</option><option value="goal">目标</option></select>
+                <select id="ubm-truth" aria-label="事实状态"><option value="confirmed">已确认</option><option value="disputed">有争议</option><option value="rumor">传闻</option><option value="hypothesis">推测</option><option value="plan">计划</option><option value="unknown">未知</option></select>
+                <select id="ubm-visibility" aria-label="可见范围"><option value="reader_known">读者已知</option><option value="author_only">作者专用</option><option value="character_scoped">人物专属认知</option></select>
+              </div>
+              <input id="ubm-subject" placeholder="人物 ID（仅人物认知记录需要）" aria-label="认知主体人物 ID" />
+              <div class="ubm-actions"><button id="ubm-add" type="button">保存这条记忆</button></div>
+            </div>
+          </details>
+          <details class="ubt-task-panel">
+            <summary>分支与数据备份</summary>
+            <div class="ubt-task-content">
+              <div class="ubm-actions"><button id="ubm-branch" type="button">创建剧情分支</button><button id="ubm-rollback" type="button">回滚到序号</button></div>
+              <div class="ubm-actions"><select id="ubm-branch-select" aria-label="选择当前剧情分支"></select><button id="ubm-switch-branch" type="button">切换分支</button></div>
+              <div class="ubm-actions"><button id="ubm-export" type="button">导出会话记忆</button><label class="ubm-file">导入记忆<input id="ubm-import" type="file" accept="application/json,.json" /></label><button id="ubm-snapshot" type="button">创建继承快照</button></div>
+              <p class="ubm-note">每个会话独立保存。复制会话会继承复制时的快照，之后独立更新。人物认知与作者资料分开标记。聊天编辑、删除或切换旧 swipe 后，受影响记忆会暂停注入，核对后再恢复。</p>
+            </div>
+          </details>
         </section>
         </section>
         <section id="ubt-terminal-view-resources" class="ubt-terminal-view" hidden><section id="ubt-library-center" class="ubt-library-center"></section></section>
         <section id="ubt-terminal-view-updates" class="ubt-terminal-view" hidden>          <section class="ubm-update-section" aria-label="插件更新">
-            <div class="ubm-update-kicker">SYSTEM UPDATE</div><div class="ubm-update-heading">版本与更新</div><p class="ubm-update-lead">保持无界终端处于最新状态。检查官方仓库版本后，可直接通过酒馆更新，或使用 ZIP 备用包。</p><div class="ubm-update-current"><span class="ubm-update-current-label">当前安装版本</span><strong>0.5.2-beta</strong><span class="ubm-update-channel">BETA CHANNEL</span></div>
-            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.5.2-beta。通过无界终端检查 GitHub 版本。</div>
+            <div class="ubm-update-kicker">SYSTEM UPDATE</div><div class="ubm-update-heading">版本与更新</div><p class="ubm-update-lead">保持无界终端处于最新状态。检查官方仓库版本后，可直接通过酒馆更新，或使用 ZIP 备用包。</p><div class="ubm-update-current"><span class="ubm-update-current-label">当前安装版本</span><strong>0.5.3-beta</strong><span class="ubm-update-channel">BETA CHANNEL</span></div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.5.3-beta。通过无界终端检查 GitHub 版本。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
               <select id="ubm-update-scope" aria-label="插件安装范围"><option value="user">当前用户安装</option><option value="global">全局安装（需要管理员权限）</option></select>
