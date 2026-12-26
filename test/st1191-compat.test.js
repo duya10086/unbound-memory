@@ -12,7 +12,7 @@ const entry = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
 test('manifest uses the SillyTavern extension entrypoint and has no incompatible version gate', () => {
     assert.equal(manifest.js, 'index.js');
     assert.equal(manifest.css, 'style.css');
-    assert.equal(manifest.version, '0.5.5-beta');
+    assert.equal(manifest.version, '0.5.6-beta');
     assert.equal(packageMetadata.version, manifest.version);
     assert.equal(manifest.display_name, '无界终端（Beta）');
     assert.equal('minimum_client_version' in manifest, false);
@@ -84,4 +84,12 @@ test('prompt rule details expose the actual local prompt text for inspection', (
     assert.match(orchestrator, /content: item\.content/);
     assert.match(source, /ubt-prompt-rule-content/);
     assert.match(source, /ruleContent\.textContent = module\.content/);
+});
+
+test('memory engine is independently disabled and has its own workspace view', () => {
+    assert.match(entry, /memoryEngineSeparatedV1/);
+    assert.match(entry, /moduleStates\?\.\['memory-engine'\] === true/);
+    assert.match(entry, /data-terminal-view="memory">记忆管理/);
+    assert.match(entry, /ubt-memory-disabled/);
+    assert.match(entry, /原有会话记忆数据仍保存在本地/);
 });
