@@ -12,7 +12,7 @@ const entry = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
 test('manifest uses the SillyTavern extension entrypoint and has no incompatible version gate', () => {
     assert.equal(manifest.js, 'index.js');
     assert.equal(manifest.css, 'style.css');
-    assert.equal(manifest.version, '0.5.2-beta');
+    assert.equal(manifest.version, '0.5.3-beta');
     assert.equal(packageMetadata.version, manifest.version);
     assert.equal(manifest.display_name, '无界终端（Beta）');
     assert.equal('minimum_client_version' in manifest, false);
@@ -54,4 +54,14 @@ test('adapter avoids importing the Tauri-inaccessible script.js module', () => {
     assert.match(adapter, /globalThis\.SillyTavern\?\.getContext/);
     assert.match(adapter, /context\.getRequestHeaders/);
     assert.doesNotMatch(adapter, /import\(moduleUrl\.href\)/);
+});
+
+
+test('terminal layout adapts to the actual extension container and groups memory tasks', () => {
+    const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
+    assert.match(css, /container-type:\\s*inline-size/);
+    assert.match(css, /@container unbound-terminal/);
+    assert.match(entry, /ubt-task-panel/);
+    assert.match(entry, /检索与核对记忆/);
+    assert.match(entry, /分支与数据备份/);
 });
