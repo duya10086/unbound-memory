@@ -104,7 +104,7 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
     function list() {
         return [...registry.values()].map(item => ({
             id: item.id, name: item.name, group: item.group, description: item.description,
-            priority: item.priority, enabled: item.enabled, scopes: [...item.scopes]
+            priority: item.priority, enabled: item.enabled, scopes: [...item.scopes], content: item.content
         }));
     }
     function setEnabled(id, enabled) {
