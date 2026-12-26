@@ -25,7 +25,8 @@ const DEFAULT_SETTINGS = {
     maxInjectionChars: 6500,
     promptModuleStates: {},
     promptBudgetChars: 10000,
-    moduleStates: {},
+    moduleStates: { 'memory-engine': false },
+    memoryEngineSeparatedV1: false,
 };
 
 let host;
@@ -136,6 +137,13 @@ function getLegacyHandle() {
 async function loadSettings() {
     const saved = ctx?.extensionSettings?.[EXT_ID];
     if (saved && typeof saved === 'object') settings = { ...DEFAULT_SETTINGS, ...saved };
+    // One-time migration: separate memory from creative mechanisms and disable it by default.
+    // Existing IndexedDB data is intentionally left untouched.
+    if (!settings.memoryEngineSeparatedV1) {
+        settings.moduleStates = { ...(settings.moduleStates ?? {}), 'memory-engine': false };
+        settings.memoryEngineSeparatedV1 = true;
+        await saveSettings();
+    }
 }
 
 async function saveSettings() {
@@ -853,9 +861,20 @@ function registerApplicationModules() {
         id: 'memory-engine',
         name: '记忆管理',
         description: '会话记忆、检索、人物认知、分支与快照。',
-        enabled: settings.moduleStates?.['memory-engine'] !== false,
-        start: () => bindEvents(),
-        stop: () => unbindEvents(),
+        enabled: settings.moduleStates?.['memory-engine'] === true,
+        start: async () => {
+            bindEvents();
+            try { await loadCurrentChat(true); }
+            catch (error) { unbindEvents(); throw error; }
+        },
+        stop: () => {
+            unbindEvents();
+            loadSerial++;
+            activeHandle = null;
+            activeChatId = null;
+            activeDb = null;
+            updatePanel();
+        },
         getStatus: () => activeDb ? '会话已加载' : '等待会话',
     });
     moduleManager.register({
@@ -919,10 +938,23 @@ function renderApplicationModules() {
         card.append(top, status);
         container.append(card);
     }
+    renderMemoryWorkspaceState();
+}
+
+function renderMemoryWorkspaceState() {
+    const enabled = Boolean(moduleManager?.isEnabled('memory-engine') && moduleManager?.isStarted('memory-engine'));
+    const notice = document.getElementById('ubt-memory-disabled');
+    const memoryPanel = document.getElementById('ubm-panel');
+    if (notice) notice.hidden = enabled;
+    if (memoryPanel) memoryPanel.hidden = !enabled;
+    const tile = document.getElementById('ubt-memory-overview-tile');
+    const state = tile?.querySelector('.ubt-module-state');
+    if (tile) tile.classList.toggle('ubt-module-active', enabled);
+    if (state) state.textContent = enabled ? '运行中' : (moduleManager?.isEnabled('memory-engine') ? '等待启动' : '已停用');
 }
 
 function setTerminalView(view) {
-    const available = ['overview', 'modules', 'resources', 'updates'];
+    const available = ['overview', 'modules', 'memory', 'resources', 'updates'];
     const target = available.includes(view) ? view : 'overview';
     const scope = document.getElementById('ubm-extension-root') ?? document;
     for (const name of available) {
@@ -939,7 +971,7 @@ function setTerminalView(view) {
 function mountPanel() {
     if (document.getElementById('ubm-extension-root')) return;
     const settingsHost = document.querySelector('#extensions_settings');
-    if (!settingsHost) throw new Error('找不到酒馆扩展设置容器 #extensions_settings，无法挂载无界记忆管理页面');
+    if (!settingsHost) throw new Error('找不到酒馆扩展设置容器 #extensions_settings，无法挂载无界终端页面');
 
     const root = document.createElement('div');
     root.id = 'ubm-extension-root';
@@ -960,15 +992,16 @@ function mountPanel() {
         </header>
         <nav class="ubt-terminal-nav" aria-label="无界终端导航">
           <button type="button" data-terminal-view="overview">工作台</button>
-          <button type="button" data-terminal-view="modules">创作与记忆</button>
+          <button type="button" data-terminal-view="modules">创作机制</button>
+          <button type="button" data-terminal-view="memory">记忆管理</button>
           <button type="button" data-terminal-view="resources">资源中心</button>
           <button type="button" data-terminal-view="updates">设置与更新</button>
         </nav>
         <section id="ubt-terminal-view-overview" class="ubt-terminal-view">
         <div class="ubt-module-grid" aria-label="功能模块">
-          <div class="ubt-module-tile ubt-module-active">
-            <div class="ubt-module-icon">◈</div><div class="ubt-module-name">记忆引擎</div>
-            <div class="ubt-module-desc">会话记忆 · 检索 · 继承</div><span class="ubt-module-state">运行中</span>
+          <div id="ubt-memory-overview-tile" class="ubt-module-tile">
+            <div class="ubt-module-icon">◈</div><div class="ubt-module-name">独立记忆模块</div>
+            <div class="ubt-module-desc">独立启停 · 数据保留</div><span class="ubt-module-state">已停用</span>
           </div>
           <div class="ubt-module-tile">
             <div class="ubt-module-icon">▤</div><div class="ubt-module-name">预设管理</div>
@@ -993,7 +1026,13 @@ function mountPanel() {
           <p class="ubm-note">这里控制哪些规则会组合进当前生成请求。展开分类查看规则；展开单条规则可调整高级注入顺序。</p>
           <div id="ubt-prompt-module-list" class="ubt-prompt-category-list"></div>
         </section>
-        <div class="ubt-section-caption"><span>记忆管理</span><span>MEMORY WORKSPACE</span></div>
+        </section>
+        <section id="ubt-terminal-view-memory" class="ubt-terminal-view" hidden>
+        <div class="ubt-section-caption"><span>独立记忆模块</span><span>MEMORY WORKSPACE</span></div>
+        <div id="ubt-memory-disabled" class="ubm-note" hidden>
+          记忆模块当前已停用。原有会话记忆数据仍保存在本地，没有删除或迁移。
+          如需重新启用，请前往「创作机制」中的「功能模块」，打开「记忆管理」。
+        </div>
         <section id="ubm-panel">
           <div id="ubm-status" data-state="good"></div>
           <details class="ubt-task-panel" open>
@@ -1041,6 +1080,7 @@ function mountPanel() {
             </div>
           </details>
         </section>
+
         </section>
         <section id="ubt-terminal-view-resources" class="ubt-terminal-view" hidden><section id="ubt-library-center" class="ubt-library-center"></section></section>
         <section id="ubt-terminal-view-updates" class="ubt-terminal-view" hidden>          <section class="ubm-update-section" aria-label="插件更新">
@@ -1099,6 +1139,7 @@ function updatePanel() {
     if (inject) inject.textContent = `自动注入：${settings.autoInject ? '开' : '关'}`;
     if (capture) capture.textContent = `自动记录：${settings.autoCapture ? '开' : '关'}`;
     const branchSelect = panel.querySelector('#ubm-branch-select');
+    renderMemoryWorkspaceState();
     if (branchSelect && activeDb) {
         branchSelect.replaceChildren();
         for (const branch of Object.values(activeDb.branches)) {
@@ -1409,11 +1450,10 @@ export async function activate() {
     if (moduleManager.isEnabled('resource-center')) await moduleManager.start('resource-center', { context: ctx });
     renderApplicationModules();
     renderPromptModules();
-    try {
-        await loadCurrentChat(true);
-        lastStatus = '记忆插件已启动；当前会话已隔离加载';
-    } catch (error) {
-        lastStatus = error.message;
+    if (moduleManager.isStarted('memory-engine')) {
+        lastStatus = '记忆模块已启用；当前会话已隔离加载';
+    } else {
+        lastStatus = '记忆模块已独立停用；原有数据保留';
     }
     updatePanel();
 }
