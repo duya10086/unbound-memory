@@ -770,7 +770,12 @@ function renderPromptModules() {
             priority.className = 'ubt-prompt-rule-priority';
             priority.textContent = module.priority >= 90 ? '高优先级' : module.priority >= 80 ? '普通优先级' : '低优先级';
             ruleSummary.append(copy, priority);
+            ruleSummary.setAttribute('aria-label', '展开查看规则内容和高级设置');
             details.append(ruleSummary);
+            const ruleContent = document.createElement('p');
+            ruleContent.className = 'ubt-prompt-rule-content';
+            ruleContent.textContent = module.content;
+            details.append(ruleContent);
             const advanced = document.createElement('div');
             advanced.className = 'ubt-prompt-rule-advanced';
             const label = document.createElement('label');
