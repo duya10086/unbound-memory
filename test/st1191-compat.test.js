@@ -76,3 +76,12 @@ test('module management UI separates app modules from prompt rules and avoids ra
     assert.match(source, /保存优先级/);
     assert.doesNotMatch(source, /priority\.textContent = 'P' \+ module\.priority/);
 });
+
+
+test('prompt rule details expose the actual local prompt text for inspection', () => {
+    const orchestrator = fs.readFileSync(path.join(root, 'modules/prompt-orchestrator.js'), 'utf8');
+    const source = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
+    assert.match(orchestrator, /content: item\.content/);
+    assert.match(source, /ubt-prompt-rule-content/);
+    assert.match(source, /ruleContent\.textContent = module\.content/);
+});
