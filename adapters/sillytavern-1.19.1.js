@@ -4,8 +4,13 @@ const SUPPORTED_PRESET_API_IDS = new Set([
 ]);
 
 async function loadSillyTavernRuntime() {
-    const moduleUrl = new URL('../../../../script.js', import.meta.url);
-    return import(moduleUrl.href);
+    // Use the public extension context instead of importing /scripts/script.js.
+    // Tauri-hosted SillyTavern may not expose that module URL to dynamic imports.
+    const context = globalThis.SillyTavern?.getContext?.();
+    if (!context || typeof context.getRequestHeaders !== 'function') {
+        throw new Error('无法从 SillyTavern 扩展上下文读取请求头；请确认酒馆已完成初始化。');
+    }
+    return context;
 }
 
 function fileExtension(file) {
