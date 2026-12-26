@@ -10,7 +10,7 @@ import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
 const EXT_ID = 'unbound-memory';
 const STORE_NS = 'unbound-memory';
 const DB_KEY = 'database';
-const CURRENT_VERSION = '0.5.5-beta';
+const CURRENT_VERSION = '0.5.6-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
 const UPDATE_ARCHIVE_URL = githubService.archiveUrl('duya10086/unbound-memory', 'main');
@@ -988,7 +988,7 @@ function mountPanel() {
             <div class="ubt-hero-title">无界终端</div>
             <div class="ubt-hero-subtitle">创作 · 记忆 · 资源</div>
           </div>
-          <span class="ubt-version">0.5.5-beta</span>
+          <span class="ubt-version">0.5.6-beta</span>
         </header>
         <nav class="ubt-terminal-nav" aria-label="无界终端导航">
           <button type="button" data-terminal-view="overview">工作台</button>
@@ -1084,8 +1084,8 @@ function mountPanel() {
         </section>
         <section id="ubt-terminal-view-resources" class="ubt-terminal-view" hidden><section id="ubt-library-center" class="ubt-library-center"></section></section>
         <section id="ubt-terminal-view-updates" class="ubt-terminal-view" hidden>          <section class="ubm-update-section" aria-label="插件更新">
-            <div class="ubm-update-kicker">SYSTEM UPDATE</div><div class="ubm-update-heading">版本与更新</div><p class="ubm-update-lead">保持无界终端处于最新状态。检查官方仓库版本后，可直接通过酒馆更新，或使用 ZIP 备用包。</p><div class="ubm-update-current"><span class="ubm-update-current-label">当前安装版本</span><strong>0.5.5-beta</strong><span class="ubm-update-channel">BETA CHANNEL</span></div>
-            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.5.5-beta。通过无界终端检查 GitHub 版本。</div>
+            <div class="ubm-update-kicker">SYSTEM UPDATE</div><div class="ubm-update-heading">版本与更新</div><p class="ubm-update-lead">保持无界终端处于最新状态。检查官方仓库版本后，可直接通过酒馆更新，或使用 ZIP 备用包。</p><div class="ubm-update-current"><span class="ubm-update-current-label">当前安装版本</span><strong>0.5.6-beta</strong><span class="ubm-update-channel">BETA CHANNEL</span></div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.5.6-beta。通过无界终端检查 GitHub 版本。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
               <select id="ubm-update-scope" aria-label="插件安装范围"><option value="user">当前用户安装</option><option value="global">全局安装（需要管理员权限）</option></select>
