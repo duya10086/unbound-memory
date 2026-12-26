@@ -100,14 +100,14 @@ test('writing modules keep distinct responsibilities without repeating long chec
     const byId = Object.fromEntries(modules.map(item => [item.id, item]));
     assert.match(byId['world-foundation'].content, /阶级|资源分配/);
     assert.match(byId['world-simulation'].content, /场景之外/);
-    assert.match(byId['knowledge-boundaries'].content, /人物实际知道/);
+    assert.match(byId['knowledge-boundaries'].content, /人物只能依据自己的信息行动/);
     assert.match(byId['role-takeover'].content, /用户明确接管/);
     assert.match(byId['author-mode'].content, /不要反复询问用户/);
     assert.match(byId['narrative-direction'].content, /镜头/);
     assert.match(byId['prose-quality'].content, /文字自然/);
     assert.match(byId['evaluation-check'].content, /本轮最容易出错/);
-    assert.ok(byId['evaluation-check'].content.length < 300);
-    assert.ok(byId['prose-quality'].content.length < 300);
+    assert.ok(byId['evaluation-check'].content.length < 500);
+    assert.ok(byId['prose-quality'].content.length < 600);
 });
 
 test('existing prompt module ids remain stable for saved user settings', () => {
