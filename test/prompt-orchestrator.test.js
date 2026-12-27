@@ -58,28 +58,28 @@ test('dynamic memory context joins the same prompt composition by priority', () 
     const prompt = manager.compose({
         budgetChars: 10000,
         extraModules: [{
-            id: 'memory-context',
-            name: '会话记忆',
+            id: 'dynamic-context',
+            name: '动态上下文',
             priority: 120,
             scopes: ['story'],
-            content: '[UNBOUND MEMORY SYSTEM v1]\\n当前人物正在寻找失踪的同伴。'
+            content: '[UNBOUND DYNAMIC CONTEXT v1]\\n当前场景人物正在寻找失踪的同伴。'
         }]
     });
-    assert.ok(prompt.indexOf('[UNBOUND PROMPT MODULE: memory-context]') < prompt.indexOf('[UNBOUND PROMPT MODULE: world-foundation]'));
-    assert.ok(prompt.includes('[UNBOUND MEMORY SYSTEM v1]'));
+    assert.ok(prompt.indexOf('[UNBOUND PROMPT MODULE: dynamic-context]') < prompt.indexOf('[UNBOUND PROMPT MODULE: world-foundation]'));
+    assert.ok(prompt.includes('[UNBOUND DYNAMIC CONTEXT v1]'));
 });
 
 test('dynamic prompt modules obey scope, conflict, and duplicate markers', () => {
     const manager = createPromptOrchestrator({ modules: [
         { id: 'base', priority: 1, enabled: true, scopes: ['story'], content: 'base' }
     ] });
-    const extra = [{ id: 'memory-context', priority: 5, enabled: true, scopes: ['story'], conflicts: ['base'], content: 'memory' }];
+    const extra = [{ id: 'dynamic-context', priority: 5, enabled: true, scopes: ['story'], conflicts: ['base'], content: 'dynamic context' }];
     const prompt = manager.compose({ extraModules: extra });
-    assert.ok(prompt.includes('[UNBOUND PROMPT MODULE: memory-context]'));
+    assert.ok(prompt.includes('[UNBOUND PROMPT MODULE: dynamic-context]'));
     assert.ok(!prompt.includes('[UNBOUND PROMPT MODULE: base]'));
-    const chat = [{ role: 'user', content: '[UNBOUND PROMPT MODULE: memory-context]\\nprevious' }];
+    const chat = [{ role: 'user', content: '[UNBOUND PROMPT MODULE: dynamic-context]\\nprevious' }];
     const next = manager.compose({ extraModules: extra, existingText: chat[0].content });
-    assert.ok(!next.includes('[UNBOUND PROMPT MODULE: memory-context]'));
+    assert.ok(!next.includes('[UNBOUND PROMPT MODULE: dynamic-context]'));
 });
 
 
