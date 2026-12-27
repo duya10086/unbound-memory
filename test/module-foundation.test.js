@@ -9,7 +9,7 @@ import { isValidResourceVersion, repositoryApiRoot } from '../modules/library-ce
 test('module manager isolates module startup failures', async () => {
     const errors = [];
     const manager = createModuleManager({ onError: (...args) => errors.push(args) });
-    manager.register({ id: 'memory', name: 'Memory', start: async () => {} });
+    manager.register({ id: 'sample', name: 'Sample', start: async () => {} });
     manager.register({ id: 'broken', start: async () => { throw new Error('expected'); } });
     const results = await manager.startAll({});
     assert.deepEqual(results.map(item => item.ok), [true, false]);
