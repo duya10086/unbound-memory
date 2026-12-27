@@ -53,7 +53,7 @@ test('scope and declared conflicts are respected', () => {
 });
 
 
-test('dynamic memory context joins the same prompt composition by priority', () => {
+test('dynamic external context joins the same prompt composition by priority', () => {
     const manager = createPromptOrchestrator();
     const prompt = manager.compose({
         budgetChars: 10000,
