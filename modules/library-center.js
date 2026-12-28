@@ -1,4 +1,4 @@
-import { fetchLibraryCatalog, downloadLibraryResource, validateCatalog, parseRepositoryInput } from '../resources/github-library.js';
+import { fetchLibraryCatalog, downloadLibraryResource, validateCatalog, parseRepositoryInput, clearLibraryCatalogCache } from '../resources/github-library.js';
 import { registerPlatformAdapter, getPlatformAdapter } from '../adapters/registry.js';
 import { createSillyTavernAdapter } from '../adapters/sillytavern-1.19.1.js';
 import { githubService } from '../core/github-service.js';
@@ -360,6 +360,7 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
             sha: catalogFile.sha,
             branch,
         }, accessToken);
+        clearLibraryCatalogCache(uploadsRepository, branch);
         uploadFile.value = '';
         status.textContent = '上传完成：' + name + ' 已登记在个人上传库。';
         await load();
