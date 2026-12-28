@@ -129,7 +129,7 @@ export async function fetchLibraryCatalog(repository, {
         }
         const file = await response.json();
         if (file.type !== 'file' || typeof file.content !== 'string') throw new Error('GitHub 返回的 catalog.json 内容无效。');
-        const binary = atob(file.content.replace(/\\s/g, ''));
+        const binary = atob(file.content.replace(/\s/g, ''));
         const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
         const catalog = validateCatalog(JSON.parse(new TextDecoder().decode(bytes)));
         const value = { repository: repo, catalog };
