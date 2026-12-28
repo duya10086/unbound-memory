@@ -1,6 +1,6 @@
 {
   "name": "unbound-terminal",
-  "version": "0.5.9-beta",
+  "version": "0.5.10-beta",
   "private": true,
   "type": "module",
   "scripts": {
