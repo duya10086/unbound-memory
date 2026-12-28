@@ -115,9 +115,10 @@ test('GitHub 429 is classified as rate limiting', () => {
 test('catalog requests are cached and can be invalidated', async () => {
   clearLibraryCatalogCache();
   let calls = 0;
-  const fetchImpl = async () => {
+  const fetchImpl = async (url) => {
     calls++;
-    return { ok: true, status: 200, json: async () => ({ type: 'file', content: Buffer.from(JSON.stringify({ resources: [] })).toString('base64') }) };
+    assert.match(url, /^https:\/\/raw\.githubusercontent\.com\/octocat\/example\/main\/catalog\.json$/);
+    return { ok: true, status: 200, text: async () => JSON.stringify({ resources: [] }) };
   };
   await fetchLibraryCatalog('octocat/example', { fetchImpl, cacheTtlMs: 60_000 });
   await fetchLibraryCatalog('octocat/example', { fetchImpl, cacheTtlMs: 60_000 });
@@ -125,5 +126,19 @@ test('catalog requests are cached and can be invalidated', async () => {
   clearLibraryCatalogCache('octocat/example');
   await fetchLibraryCatalog('octocat/example', { fetchImpl, cacheTtlMs: 60_000 });
   assert.equal(calls, 2);
+  clearLibraryCatalogCache();
+});
+
+
+test('public catalog reads use raw GitHub content instead of the REST API', async () => {
+  clearLibraryCatalogCache();
+  let requestedUrl = '';
+  const fetchImpl = async url => {
+    requestedUrl = url;
+    return { ok: true, status: 200, text: async () => JSON.stringify({ resources: [] }) };
+  };
+  const result = await fetchLibraryCatalog('octocat/public-library', { fetchImpl, cacheTtlMs: 0 });
+  assert.equal(result.repository.fullName, 'octocat/public-library');
+  assert.equal(requestedUrl, 'https://raw.githubusercontent.com/octocat/public-library/main/catalog.json');
   clearLibraryCatalogCache();
 });
