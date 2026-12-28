@@ -71,3 +71,10 @@
 npm test
 npm run check
 ```
+
+
+## 0.5.11-beta
+
+- Correctly distinguish GitHub primary/secondary rate limits from ordinary HTTP 403 permission failures.
+- Display GitHub rate-limit reset or Retry-After estimates when available.
+- Cache resource catalogs in memory for five minutes and deduplicate concurrent catalog requests; clear the cache after a successful upload.
