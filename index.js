@@ -5,7 +5,7 @@ import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
 
 const EXT_ID = 'unbound-memory';
-const CURRENT_VERSION = '0.5.11-beta';
+const CURRENT_VERSION = '0.5.12-beta';
 const UPDATE_REPOSITORY = 'https://github.com/duya10086/unbound-memory';
 const UPDATE_MANIFEST_API = 'https://api.github.com/repos/duya10086/unbound-memory/contents/manifest.json?ref=main';
 const UPDATE_ARCHIVE_URL = githubService.archiveUrl('duya10086/unbound-memory', 'main');
@@ -232,7 +232,7 @@ function renderPromptModules() {
     if (!container) return;
     container.replaceChildren();
     if (!promptOrchestrator) {
-        addText(container, 'p', '先启用上方的「提示词编排与叙事规则」，再管理具体规则。', 'ubm-note');
+        addText(container, 'p', '先启用上方的「创作认知补充库」，再管理认知模块。', 'ubm-note');
         return;
     }
     const modules = promptOrchestrator.list();
@@ -341,8 +341,8 @@ function registerApplicationModules() {
     });
     moduleManager.register({
         id: 'prompt-orchestrator',
-        name: '提示词编排与叙事规则',
-        description: '统一管理 AI 创作提示词模块。',
+        name: '创作认知补充库',
+        description: '管理可独立启停的小说创作认知补充。',
         enabled: settings.moduleStates?.['prompt-orchestrator'] !== false,
         start: () => { initializePromptOrchestrator(); bindPromptEvents(); },
         stop: () => { unbindPromptEvents(); promptOrchestrator = null; },
@@ -446,11 +446,11 @@ function mountPanel() {
             <div class="ubt-hero-title">无界终端</div>
             <div class="ubt-hero-subtitle">创作 · 资源</div>
           </div>
-          <span class="ubt-version">0.5.11-beta</span>
+          <span class="ubt-version">0.5.12-beta</span>
         </header>
         <nav class="ubt-terminal-nav" aria-label="无界终端导航">
           <button type="button" data-terminal-view="overview">工作台</button>
-          <button type="button" data-terminal-view="modules">创作机制</button>
+          <button type="button" data-terminal-view="modules">创作认知</button>
                     <button type="button" data-terminal-view="resources">资源中心</button>
           <button type="button" data-terminal-view="updates">设置与更新</button>
         </nav>
@@ -476,15 +476,15 @@ function mountPanel() {
           <div class="ubt-section-caption"><span>功能模块</span><span>APP MODULES</span></div>
           <p class="ubm-note">这里控制无界终端的独立功能是否运行。停用功能不会删除已有数据。</p>
           <div id="ubt-app-module-list" class="ubt-app-module-list"></div>
-          <div class="ubt-section-caption"><span>创作规则</span><span>PROMPT RULES</span></div>
-          <p class="ubm-note">这里控制哪些规则会组合进当前生成请求。展开分类查看规则；展开单条规则可调整高级注入顺序。</p>
+          <div class="ubt-section-caption"><span>创作认知</span><span>CREATIVE KNOWLEDGE</span></div>
+          <p class="ubm-note">这里管理可扩展的创作认知补充。每项内容独立启停并可调整注入优先级；它们只提供辅助认知，不接管角色卡、世界设定或预设职责。</p>
           <div id="ubt-prompt-module-list" class="ubt-prompt-category-list"></div>
         </section>
         </section>
         <section id="ubt-terminal-view-resources" class="ubt-terminal-view" hidden><section id="ubt-library-center" class="ubt-library-center"></section></section>
         <section id="ubt-terminal-view-updates" class="ubt-terminal-view" hidden>          <section class="ubm-update-section" aria-label="插件更新">
-            <div class="ubm-update-kicker">SYSTEM UPDATE</div><div class="ubm-update-heading">版本与更新</div><p class="ubm-update-lead">保持无界终端处于最新状态。检查官方仓库版本后，可直接通过酒馆更新，或使用 ZIP 备用包。</p><div class="ubm-update-current"><span class="ubm-update-current-label">当前安装版本</span><strong>0.5.11-beta</strong><span class="ubm-update-channel">BETA CHANNEL</span></div>
-            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.5.11-beta。通过无界终端检查 GitHub 版本。</div>
+            <div class="ubm-update-kicker">SYSTEM UPDATE</div><div class="ubm-update-heading">版本与更新</div><p class="ubm-update-lead">保持无界终端处于最新状态。检查官方仓库版本后，可直接通过酒馆更新，或使用 ZIP 备用包。</p><div class="ubm-update-current"><span class="ubm-update-current-label">当前安装版本</span><strong>0.5.12-beta</strong><span class="ubm-update-channel">BETA CHANNEL</span></div>
+            <div id="ubm-update-info" class="ubm-update-info" data-state="neutral" aria-live="polite">当前版本：0.5.12-beta。通过无界终端检查 GitHub 版本。</div>
             <div class="ubm-actions ubm-update-actions">
               <button id="ubm-check-updates" type="button">检查更新</button>
               <select id="ubm-update-scope" aria-label="插件安装范围"><option value="user">当前用户安装</option><option value="global">全局安装（需要管理员权限）</option></select>
@@ -524,7 +524,7 @@ export async function activate() {
     if (moduleManager.isEnabled('resource-center')) await moduleManager.start('resource-center', { context: ctx });
     renderApplicationModules();
     renderPromptModules();
-    lastStatus = '创作规则与资源中心已就绪';
+    lastStatus = '创作认知与资源中心已就绪';
     updatePanel();
 }
 
