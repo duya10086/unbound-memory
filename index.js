@@ -450,7 +450,7 @@ function mountPanel() {
         </header>
         <nav class="ubt-terminal-nav" aria-label="无界终端导航">
           <button type="button" data-terminal-view="overview">工作台</button>
-          <button type="button" data-terminal-view="modules">创作机制</button>
+          <button type="button" data-terminal-view="modules">创作认知</button>
                     <button type="button" data-terminal-view="resources">资源中心</button>
           <button type="button" data-terminal-view="updates">设置与更新</button>
         </nav>
