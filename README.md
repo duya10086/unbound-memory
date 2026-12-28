@@ -1,6 +1,6 @@
 # 无界终端（SillyTavern 1.19.1 Beta）
 
-**当前版本：0.5.8-beta**
+**当前版本：0.5.10-beta**
 
 无界终端是《无界》在 SillyTavern 中的统一入口，负责创作提示词编排、资源管理、GitHub 交互和插件更新。当前版本不包含可运行的记忆引擎；记忆系统已独立归档到草稿库，暂缓开发。
 
@@ -34,7 +34,7 @@
 ### GitHub 与资源
 - GitHub 网络请求统一经过 `core/github-service.js`，由无界终端管理。
 - 正式资源库 `duya10086/u-assets-7f3c2`：公开只读。
-- 个人上传库 `duya10086/unbound-uploads`：私有仓库，运行时输入 Fine-grained PAT。
+- 个人上传库 `duya10086/unbound-uploads`：公开仓库，资源清单与下载无需 Token；主动上传资源时仍需配置具有该仓库 Contents: Read and write 权限的 Fine-grained PAT。
 - 支持预设和角色卡的上传、下载及酒馆原生导入。
 - 支持 JS、MJS、CSS、JSON 插件脚本上传和下载；脚本只作为普通文件保存，不会自动执行。
 - 研究草稿库 `duya10086/unbound-drafts` 不进入资源导入流程。
@@ -51,10 +51,10 @@
 |---|---|
 | `unbound-memory` | 无界终端与当前可用插件源码 |
 | `u-assets-7f3c2` | 正式发布资源 |
-| `unbound-uploads` | 私有个人上传资源 |
+| `unbound-uploads` | 公开个人上传资源 |
 | `unbound-drafts` | 研究稿、架构稿、实验、未发布规格与暂停开发的记忆引擎 |
 
-个人上传库 Token 只在当前页面会话中使用，不写入插件设置、IndexedDB、localStorage、源码或仓库。建议只授予 `unbound-uploads` 仓库 Contents: Read and write 权限。
+个人上传库为公开仓库，读取资源不需要 Token。只有主动上传时才需要 Token；Token 只在当前页面会话中使用，不写入插件设置、IndexedDB、localStorage、源码或仓库。建议只授予 `unbound-uploads` 仓库 Contents: Read and write 权限。
 
 ## 当前技术边界
 
