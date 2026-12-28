@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRepositoryInput, validateCatalog, fetchLibraryCatalog, downloadLibraryResource } from '../resources/github-library.js';
+import { parseRepositoryInput, validateCatalog, fetchLibraryCatalog, downloadLibraryResource, githubResponseError, clearLibraryCatalogCache } from '../resources/github-library.js';
 
 test('catalog accepts the separate personal upload layout', () => {
   const result = validateCatalog({ resources: [
@@ -85,4 +85,45 @@ test('script resources are downloadable data and must live under scripts/', asyn
   }, { accessToken: 'test-token', fetchImpl });
   assert.equal(await response.text(), 'export const value = 1;');
   assert.match(request.url, /contents\/scripts\/helper.js/);
+});
+
+
+test('GitHub 403 without exhausted rate quota is reported as access denial, not rate limit', () => {
+  const error = githubResponseError({ status: 403, headers: { get: name => name === 'x-ratelimit-remaining' ? '42' : '' } }, { message: 'Resource not accessible by integration' });
+  assert.match(error.message, /拒绝访问/);
+  assert.match(error.message, /不是已确认的 API 限流/);
+});
+
+test('GitHub primary rate limit includes the reset estimate', () => {
+  const reset = String(Math.floor(Date.now() / 1000) + 120);
+  const error = githubResponseError({ status: 403, headers: { get: name => name === 'x-ratelimit-remaining' ? '0' : name === 'x-ratelimit-reset' ? reset : '' } }, { message: 'API rate limit exceeded' });
+  assert.match(error.message, /主限流/);
+  assert.match(error.message, /预计/);
+});
+
+test('GitHub secondary rate limit and Retry-After are distinguished', () => {
+  const error = githubResponseError({ status: 403, headers: { get: name => name === 'retry-after' ? '45' : '' } }, { message: 'You have exceeded a secondary rate limit.' });
+  assert.match(error.message, /次级限流/);
+  assert.match(error.message, /45 秒/);
+});
+
+test('GitHub 429 is classified as rate limiting', () => {
+  const error = githubResponseError({ status: 429, headers: { get: () => '' } }, { message: 'Too many requests' });
+  assert.match(error.message, /限流/);
+});
+
+test('catalog requests are cached and can be invalidated', async () => {
+  clearLibraryCatalogCache();
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls++;
+    return { ok: true, status: 200, json: async () => ({ type: 'file', content: Buffer.from(JSON.stringify({ resources: [] })).toString('base64') }) };
+  };
+  await fetchLibraryCatalog('octocat/example', { fetchImpl, cacheTtlMs: 60_000 });
+  await fetchLibraryCatalog('octocat/example', { fetchImpl, cacheTtlMs: 60_000 });
+  assert.equal(calls, 1);
+  clearLibraryCatalogCache('octocat/example');
+  await fetchLibraryCatalog('octocat/example', { fetchImpl, cacheTtlMs: 60_000 });
+  assert.equal(calls, 2);
+  clearLibraryCatalogCache();
 });
