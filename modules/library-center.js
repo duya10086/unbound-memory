@@ -263,17 +263,16 @@ export function mountLibraryCenter(container, { repository = DEFAULT_REPOSITORY,
         try {
             const result = await fetchLibraryCatalog(repository, { branch });
             resources = result.catalog.resources.map(item => ({ ...item, _repository: repository, _branch: branch, _source: 'official' }));
-            const accessToken = token.value.trim();
-            if (accessToken) {
-                try {
-                    const personal = await fetchLibraryCatalog(uploadsRepository, { branch, accessToken });
-                    resources.push(...personal.catalog.resources.map(item => ({ ...item, _repository: uploadsRepository, _branch: branch, _source: 'personal' })));
-                    status.textContent = '正式资源 ' + result.catalog.resources.length + ' 项 · 个人上传 ' + personal.catalog.resources.length + ' 项';
-                } catch (error) {
-                    status.textContent = '正式资源已连接；个人上传库读取失败：' + error.message;
-                }
-            } else {
-                status.textContent = '已连接正式资源库 ' + result.repository.fullName + ' · ' + result.catalog.resources.length + ' 项；输入个人库令牌并刷新可加载私有资源';
+            let personalCount = 0;
+            try {
+                // 个人上传仓库现为公开仓库，读取清单和下载资源不再要求 Token。
+                // Token 仅在用户主动上传资源时使用。
+                const personal = await fetchLibraryCatalog(uploadsRepository, { branch });
+                personalCount = personal.catalog.resources.length;
+                resources.push(...personal.catalog.resources.map(item => ({ ...item, _repository: uploadsRepository, _branch: branch, _source: 'personal' })));
+                status.textContent = '正式资源 ' + result.catalog.resources.length + ' 项 · 个人资源 ' + personalCount + ' 项（公开读取）';
+            } catch (error) {
+                status.textContent = '正式资源已连接；公开个人资源库读取失败：' + error.message;
             }
             render();
         } catch (error) {
