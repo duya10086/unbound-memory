@@ -121,17 +121,28 @@ export async function fetchLibraryCatalog(repository, {
     }
     const client = fetchImpl ? createGitHubService({ fetchImpl }) : service;
     const request = (async () => {
-        const response = await client.fetch(catalogUrl(repo, branch), { accessToken });
+        // Public catalogs are static files: read them from raw.githubusercontent.com
+        // to avoid consuming the unauthenticated GitHub REST API quota.
+        const url = accessToken ? catalogUrl(repo, branch) : rawFileUrl(repo, 'catalog.json', branch);
+        const response = await client.fetch(url, { accessToken });
         if (!response.ok) {
             let payload = {};
-            try { payload = await response.json(); } catch {}
+            if (accessToken) {
+                try { payload = await response.json(); } catch {}
+            }
             throw githubResponseError(response, payload);
         }
-        const file = await response.json();
-        if (file.type !== 'file' || typeof file.content !== 'string') throw new Error('GitHub 返回的 catalog.json 内容无效。');
-        const binary = atob(file.content.replace(/\s/g, ''));
-        const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
-        const catalog = validateCatalog(JSON.parse(new TextDecoder().decode(bytes)));
+        let catalogData;
+        if (accessToken) {
+            const file = await response.json();
+            if (file.type !== 'file' || typeof file.content !== 'string') throw new Error('GitHub 返回的 catalog.json 内容无效。');
+            const binary = atob(file.content.replace(/\s/g, ''));
+            const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+            catalogData = new TextDecoder().decode(bytes);
+        } else {
+            catalogData = await response.text();
+        }
+        const catalog = validateCatalog(JSON.parse(catalogData));
         const value = { repository: repo, catalog };
         if (cacheTtlMs > 0) catalogCache.set(cacheKey, { value, expiresAt: Date.now() + cacheTtlMs });
         return value;
