@@ -57,22 +57,89 @@ export function rawFileUrl(repository, path, branch = 'main') {
     return `https://raw.githubusercontent.com/${repo.owner}/${repo.name}/${encodeURIComponent(branch)}/${safePath}`;
 }
 
-export async function fetchLibraryCatalog(repository, { branch = 'main', fetchImpl, accessToken = '', service = githubService } = {}) {
-    const client = fetchImpl ? createGitHubService({ fetchImpl }) : service;
-    const response = await client.fetch(catalogUrl(repository, branch), { accessToken });
-    if (!response.ok) {
-        if (response.status === 404) throw new Error('找不到 catalog.json；请确认资源仓库已创建并发布资源清单。');
-        if (response.status === 403 || response.status === 429) throw new Error('GitHub API 请求次数受限，请稍后再试。');
-        throw new Error(`读取资源仓库失败：HTTP ${response.status}`);
-    }
-    const file = await response.json();
-    if (file.type !== 'file' || typeof file.content !== 'string') throw new Error('GitHub 返回的 catalog.json 内容无效。');
-    const binary = atob(file.content.replace(/\s/g, ''));
-    const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
-    const catalog = JSON.parse(new TextDecoder().decode(bytes));
-    return { repository: typeof repository === 'string' ? parseRepositoryInput(repository) : repository, catalog: validateCatalog(catalog) };
+const catalogCache = new Map();
+const catalogInflight = new Map();
+const DEFAULT_CATALOG_CACHE_TTL = 5 * 60 * 1000;
+
+function responseHeader(response, name) {
+    try { return response.headers?.get?.(name) ?? ''; } catch { return ''; }
 }
 
+function formatResetTime(epochSeconds) {
+    const timestamp = Number(epochSeconds) * 1000;
+    if (!Number.isFinite(timestamp) || timestamp <= 0) return '';
+    return new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(timestamp));
+}
+
+export function githubResponseError(response, payload = {}) {
+    const status = Number(response?.status ?? 0);
+    const detail = String(payload?.message ?? payload?.error ?? '').trim();
+    const remaining = responseHeader(response, 'x-ratelimit-remaining');
+    const reset = responseHeader(response, 'x-ratelimit-reset');
+    const retryAfter = responseHeader(response, 'retry-after');
+    const isSecondaryLimit = /secondary rate limit|abuse detection|temporarily blocked/i.test(detail)
+        || (status === 403 && Boolean(retryAfter));
+    if (status === 429 || isSecondaryLimit || (status === 403 && remaining === '0')) {
+        const waitSeconds = retryAfter && Number.isFinite(Number(retryAfter))
+            ? Math.max(1, Number(retryAfter))
+            : reset ? Math.max(1, Math.ceil(Number(reset) - Date.now() / 1000)) : 0;
+        const resetAt = formatResetTime(reset);
+        const waitText = waitSeconds
+            ? '预计 ' + (waitSeconds >= 60 ? Math.ceil(waitSeconds / 60) + ' 分钟' : waitSeconds + ' 秒') + ' 后恢复。'
+            : resetAt ? '预计于 ' + resetAt + ' 恢复。' : '请稍后再试。';
+        const kind = isSecondaryLimit ? 'GitHub 次级限流' : 'GitHub API 主限流';
+        return new Error(kind + '（HTTP ' + status + '）。' + waitText + (detail ? ' 返回信息：' + detail : ''));
+    }
+    if (status === 401) return new Error('GitHub 身份验证失败（HTTP 401）。请检查 Token 是否有效及是否已过期。' + (detail ? ' 返回信息：' + detail : ''));
+    if (status === 403) return new Error('GitHub 拒绝访问（HTTP 403），这不是已确认的 API 限流。请检查仓库可见性、Token 权限或组织访问策略。' + (detail ? ' 返回信息：' + detail : ''));
+    if (status === 404) return new Error('找不到 catalog.json 或仓库（HTTP 404）。请确认仓库地址、分支及资源清单路径。');
+    return new Error('读取资源仓库失败：HTTP ' + status + (detail ? '。' + detail : ''));
+}
+
+export function clearLibraryCatalogCache(repository, branch = 'main') {
+    if (!repository) {
+        catalogCache.clear();
+        return;
+    }
+    const repo = typeof repository === 'string' ? parseRepositoryInput(repository) : repository;
+    const prefix = repo.fullName + '@' + branch + ':';
+    for (const key of catalogCache.keys()) if (key.startsWith(prefix)) catalogCache.delete(key);
+}
+
+export async function fetchLibraryCatalog(repository, {
+    branch = 'main', fetchImpl, accessToken = '', service = githubService,
+    cacheTtlMs = DEFAULT_CATALOG_CACHE_TTL, forceRefresh = false,
+} = {}) {
+    const repo = typeof repository === 'string' ? parseRepositoryInput(repository) : repository;
+    const cacheKey = repo.fullName + '@' + branch + ':' + (accessToken ? 'authenticated' : 'anonymous');
+    const now = Date.now();
+    if (!forceRefresh) {
+        const cached = catalogCache.get(cacheKey);
+        if (cached && cached.expiresAt > now) return cached.value;
+        const pending = catalogInflight.get(cacheKey);
+        if (pending) return pending;
+    }
+    const client = fetchImpl ? createGitHubService({ fetchImpl }) : service;
+    const request = (async () => {
+        const response = await client.fetch(catalogUrl(repo, branch), { accessToken });
+        if (!response.ok) {
+            let payload = {};
+            try { payload = await response.json(); } catch {}
+            throw githubResponseError(response, payload);
+        }
+        const file = await response.json();
+        if (file.type !== 'file' || typeof file.content !== 'string') throw new Error('GitHub 返回的 catalog.json 内容无效。');
+        const binary = atob(file.content.replace(/\\s/g, ''));
+        const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+        const catalog = validateCatalog(JSON.parse(new TextDecoder().decode(bytes)));
+        const value = { repository: repo, catalog };
+        if (cacheTtlMs > 0) catalogCache.set(cacheKey, { value, expiresAt: Date.now() + cacheTtlMs });
+        return value;
+    })();
+    catalogInflight.set(cacheKey, request);
+    try { return await request; }
+    finally { if (catalogInflight.get(cacheKey) === request) catalogInflight.delete(cacheKey); }
+}
 export async function downloadLibraryResource(repository, resource, { branch = 'main', fetchImpl, accessToken = '', service = githubService } = {}) {
     if (!resource?.path || !['character', 'preset', 'script'].includes(resource.type)) throw new Error('资源描述无效。');
     const client = fetchImpl ? createGitHubService({ fetchImpl }) : service;
