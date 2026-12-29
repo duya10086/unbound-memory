@@ -1,24 +1,25 @@
 # 无界终端（SillyTavern 1.19.1 Beta）
 
-**当前版本：0.5.12-beta**
+**当前版本：0.5.13-beta**
 
 无界终端是《无界》在 SillyTavern 中的统一入口，负责创作认知补充注入、资源管理、GitHub 交互和插件更新。当前版本不包含可运行的记忆引擎；记忆系统已独立归档到草稿库，暂缓开发。
 
 ## 当前功能
 
 ### 终端与模块管理
-- 工作台、创作认知、资源中心、设置与更新四个视图。
+- 工作台、创作引擎、资源中心、设置与更新四个视图。
 - 应用模块独立启停，状态保存在插件设置中。
-- 当前应用模块：创作认知补充库、资源中心。
+- 当前应用模块：创作引擎、资源中心。
 - 创作认知模块按主题分组，可独立启停和调整注入优先级。
 - 提示词在当前生成请求中本地组合，不会额外调用模型或使用独立 API。
 
-### 创作认知补充库
-- 创作引擎定位为可扩展的认知补充库，不是写作总控、角色控制器或强制创作流程。
-- 当前基础内容包含「世界多面性与阶层视野」和「人物命名与称谓认知」两个独立模块。
+### 创作引擎
+- 创作引擎以作者核心认知为基础，整合作品理解、世界与人物、故事生成、叙事表达、信息边界、读者体验和长篇连续性。
+- 核心模块为「作者核心认知」，并保留「世界多面性与阶层视野」「人物命名与称谓认知」专项模块。
 - 每项认知可独立启停、调整注入优先级；在当前生成请求中本地组合，不额外调用模型。
-- 认知内容用于补充理解，不覆盖明确的世界设定、人物设定、当前剧情事实，也不接管角色卡、预设或记忆系统的职责。
-- 后续可按主题继续增加、修改或删除认知模块；不预置空泛的总控规则。
+- 各模块可独立启停、调整注入优先级，在当前生成请求中由本地提示词编排器组合注入，复用酒馆当前模型，不额外调用模型或独立 API。
+- 完整原理文档：[《无界》创作引擎基础原理 v1.1](docs/creative-engine-principles-v1.1.md)。
+- 创作引擎提供作者认知，不替代角色卡、世界书和预设中的具体作品设定。
 
 ### 记忆引擎（暂缓）
 - 记忆引擎已从当前插件的运行入口、应用模块列表和记忆管理界面中剥离。
@@ -55,7 +56,7 @@
 ## 当前技术边界
 
 - 当前生成提示词接入 SillyTavern Chat Completion 的 `CHAT_COMPLETION_PROMPT_READY`；Text Completion 等其他生成路径尚未接入。
-- 创作认知补充库不承担世界模拟、人物控制或独立语义验证；这些职责不属于本模块。
+- 当前创作引擎通过提示词为模型提供作者认知；尚未实现独立后台世界模拟、人物状态演算或独立语义验证器。
 - 世界书导入尚未接入资源中心。
 - 插件脚本可上传和下载，但不会自动安装或执行。
 - 插件自动更新和私有 Token 流程仍需在用户自己的 SillyTavern 1.19.1 实例中实测。
@@ -68,8 +69,14 @@ npm run check
 ```
 
 
-## 0.5.12-beta
+## 0.5.13-beta
 
 - Correctly distinguish GitHub primary/secondary rate limits from ordinary HTTP 403 permission failures.
 - Display GitHub rate-limit reset or Retry-After estimates when available.
 - Cache resource catalogs in memory for five minutes and deduplicate concurrent catalog requests; clear the cache after a successful upload.
+
+
+## 0.5.13-beta
+
+- Add the Creative Engine author-cognition core and publish its v1.1 principles.
+- Integrate the Creative Engine into Unbound's application-module management while retaining the existing world and naming knowledge modules.
