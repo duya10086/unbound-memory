@@ -223,7 +223,7 @@ function initializePromptOrchestrator() {
     promptOrchestrator = createPromptOrchestrator({
         modules: DEFAULT_PROMPT_MODULES,
         state: settings.promptModuleStates ?? {},
-        maxChars: settings.promptBudgetChars ?? 7000,
+        maxChars: settings.promptBudgetChars ?? 10000,
     });
 }
 
@@ -342,7 +342,7 @@ function registerApplicationModules() {
     moduleManager.register({
         id: 'prompt-orchestrator',
         name: '创作引擎',
-        description: '管理可独立启停的小说创作引擎补充。',
+        description: '管理作者核心认知与专项创作知识。',
         enabled: settings.moduleStates?.['prompt-orchestrator'] !== false,
         start: () => { initializePromptOrchestrator(); bindPromptEvents(); },
         stop: () => { unbindPromptEvents(); promptOrchestrator = null; },
