@@ -1,8 +1,11 @@
+import { CREATIVE_ENGINE_CORE } from './creative-engine.js';
+
 /**
  * Prompt Orchestrator v1.
  * Creative knowledge supplements only. Local composition; no AI service calls.
  */
 export const DEFAULT_PROMPT_MODULES = Object.freeze([
+    CREATIVE_ENGINE_CORE,
     {
         id: 'world-perspectives', group: '世界与社会', name: '世界多面性与阶层视野',
         description: '理解同一社会中不同群体所经历的不同生活现实。',
