@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from '../modules/prompt-orchestrator.js';
 import { CREATIVE_ENGINE_CORE } from '../modules/creative-engine.js';
 
-test('creative knowledge library starts with only independent supplement modules', () => {
+test('creative engine includes its author core and independent supplements', () => {
     const manager = createPromptOrchestrator();
     assert.deepEqual(manager.list().map(item => item.id), ['author-foundation', 'world-perspectives', 'naming-and-address']);
     assert.ok(manager.compose().includes('[UNBOUND PROMPT MODULE: author-foundation]'));
@@ -20,7 +20,7 @@ test('creative engine provides author cognition without imposing a rigid writing
     assert.match(content, /环境条件、带来机会与压力/);
     assert.match(content, /相关性激活/);
     assert.match(content, /叙事声音/);
-    const supplements = DEFAULT_PROMPT_MODULES.filter(item => item.id !== 'author-foundation').map(item => item.content).join('\\n');
+    const supplements = DEFAULT_PROMPT_MODULES.filter(item => item.id !== 'author-foundation').map(item => item.content).join('\n');
     assert.match(supplements, /不等于每个人实际生活的环境/);
     assert.match(supplements, /人物首先是具体的人/);
 });
