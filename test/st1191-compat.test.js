@@ -13,7 +13,7 @@ const entry = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
 test('manifest uses the SillyTavern extension entrypoint and matches package version', () => {
     assert.equal(manifest.js, 'index.js');
     assert.equal(manifest.css, 'style.css');
-    assert.equal(manifest.version, '0.5.12-beta');
+    assert.equal(manifest.version, '0.5.13-beta');
     assert.equal(packageMetadata.version, manifest.version);
     assert.equal(manifest.display_name, '无界终端（Beta）');
     assert.equal('minimum_client_version' in manifest, false);
@@ -66,7 +66,7 @@ test('terminal has no memory workspace or memory-engine application module', () 
 
 test('module management UI separates app modules from creative knowledge supplements', () => {
     assert.match(entry, /功能模块/);
-    assert.match(entry, /创作认知/);
+    assert.match(entry, /创作引擎/);
     assert.match(entry, /ubt-app-module-card/);
     assert.match(entry, /ubt-prompt-category/);
     assert.match(entry, /保存优先级/);
