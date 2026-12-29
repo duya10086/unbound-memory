@@ -1,4 +1,5 @@
 import { CREATIVE_ENGINE_CORE } from './creative-engine.js';
+import { UNBOUND_ADAPTER } from './adapters/unbound.js';
 
 /**
  * Prompt Orchestrator v1.
@@ -6,6 +7,7 @@ import { CREATIVE_ENGINE_CORE } from './creative-engine.js';
  */
 export const DEFAULT_PROMPT_MODULES = Object.freeze([
     CREATIVE_ENGINE_CORE,
+    UNBOUND_ADAPTER,
     {
         id: 'world-perspectives', group: '世界与社会', name: '世界多面性与阶层视野',
         description: '理解同一社会中不同群体所经历的不同生活现实。',
@@ -80,13 +82,13 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
         const selected = [];
         const selectedIds = new Set();
         for (const item of candidates) {
-            if (existing.includes('[UNBOUND PROMPT MODULE: ' + item.id + ']')) continue;
+            if (existing.includes('[CREATIVE ENGINE MODULE: ' + item.id + ']'')) continue;
             if (item.conflicts.some(id => selectedIds.has(id))) continue;
             if (selected.some(other => other.conflicts.includes(item.id))) continue;
             selected.push(item);
             selectedIds.add(item.id);
         }
-        const prefix = '[UNBOUND PROMPT ORCHESTRATOR v1]\n';
+        const prefix = '[CREATIVE ENGINE PROMPT v1]\n';
         let remaining = Math.max(0, (Number(budgetChars) || 0) - prefix.length);
         const sections = [];
         for (const item of selected) {
@@ -99,8 +101,9 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
     }
     function inject(chat, options = {}) {
         if (!Array.isArray(chat) || options.dryRun === true) return { injected: false, reason: 'invalid-or-dry-run' };
-        const marker = '[UNBOUND PROMPT ORCHESTRATOR v1]';
-        if (chat.some(item => typeof item?.content === 'string' && item.content.includes(marker))) return { injected: false, reason: 'already-injected' };
+        const marker = '[CREATIVE ENGINE PROMPT v1]';
+        const legacyMarker = '[UNBOUND PROMPT ORCHESTRATOR v1]';
+        if (chat.some(item => typeof item?.content === 'string' && (item.content.includes(marker) || item.content.includes(legacyMarker)))) return { injected: false, reason: 'already-injected' };
         const lastUserIndex = chat.reduce((last, item, index) => item?.role === 'user' ? index : last, -1);
         const existingText = chat.map(item => typeof item?.content === 'string' ? item.content : '').join('\n');
         const content = compose({ ...options, existingText });
