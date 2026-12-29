@@ -82,7 +82,7 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
         const selected = [];
         const selectedIds = new Set();
         for (const item of candidates) {
-            if (existing.includes('[CREATIVE ENGINE MODULE: ' + item.id + ']'')) continue;
+            if (existing.includes('[CREATIVE ENGINE MODULE: ' + item.id + ']') || existing.includes('[UNBOUND PROMPT MODULE: ' + item.id + ']')) continue;
             if (item.conflicts.some(id => selectedIds.has(id))) continue;
             if (selected.some(other => other.conflicts.includes(item.id))) continue;
             selected.push(item);
