@@ -1,19 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from '../modules/prompt-orchestrator.js';
+import { CREATIVE_ENGINE_CORE } from '../modules/creative-engine.js';
 
 test('creative knowledge library starts with only independent supplement modules', () => {
     const manager = createPromptOrchestrator();
-    assert.deepEqual(manager.list().map(item => item.id), ['world-perspectives', 'naming-and-address']);
+    assert.deepEqual(manager.list().map(item => item.id), ['author-foundation', 'world-perspectives', 'naming-and-address']);
+    assert.ok(manager.compose().includes('[UNBOUND PROMPT MODULE: author-foundation]'));
     assert.ok(manager.compose().includes('[UNBOUND PROMPT MODULE: world-perspectives]'));
     assert.ok(manager.compose().includes('[UNBOUND PROMPT MODULE: naming-and-address]'));
 });
 
-test('creative knowledge supplements do not take over role-card or preset responsibilities', () => {
-    const content = DEFAULT_PROMPT_MODULES.map(item => item.content).join('\n');
-    assert.doesNotMatch(content, /用户接管|作者模式|每轮|必须选择|固定流程/);
-    assert.match(content, /不等于每个人实际生活的环境/);
-    assert.match(content, /人物首先是具体的人/);
+test('creative engine provides author cognition without imposing a rigid writing formula', () => {
+    const content = CREATIVE_ENGINE_CORE.content;
+    assert.doesNotMatch(content, /必须选择|固定流程|每次写作前完成一套冗长检查/);
+    assert.match(content, /用户可以随时接管任意角色/);
+    assert.match(content, /世界客观发生的真相/);
+    assert.match(content, /初次阅读的读者位置/);
+    assert.match(content, /环境条件、带来机会与压力/);
+    assert.match(content, /相关性激活/);
+    assert.match(content, /叙事声音/);
+    const supplements = DEFAULT_PROMPT_MODULES.filter(item => item.id !== 'author-foundation').map(item => item.content).join('\\n');
+    assert.match(supplements, /不等于每个人实际生活的环境/);
+    assert.match(supplements, /人物首先是具体的人/);
 });
 
 test('naming module considers era and culture without class or narrative-role stereotypes', () => {
