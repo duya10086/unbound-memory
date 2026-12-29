@@ -5,16 +5,17 @@ import { CREATIVE_ENGINE_CORE } from '../modules/creative-engine.js';
 
 test('creative engine includes its author core and independent supplements', () => {
     const manager = createPromptOrchestrator();
-    assert.deepEqual(manager.list().map(item => item.id), ['author-foundation', 'world-perspectives', 'naming-and-address']);
-    assert.ok(manager.compose().includes('[UNBOUND PROMPT MODULE: author-foundation]'));
-    assert.ok(manager.compose().includes('[UNBOUND PROMPT MODULE: world-perspectives]'));
-    assert.ok(manager.compose().includes('[UNBOUND PROMPT MODULE: naming-and-address]'));
+    assert.deepEqual(manager.list().map(item => item.id), ['author-foundation', 'unbound-interaction', 'world-perspectives', 'naming-and-address']);
+    assert.ok(manager.compose().includes('[CREATIVE ENGINE MODULE: author-foundation]'));
+    assert.ok(manager.compose().includes('[CREATIVE ENGINE MODULE: world-perspectives]'));
+    assert.ok(manager.compose().includes('[CREATIVE ENGINE MODULE: naming-and-address]'));
 });
 
 test('creative engine provides author cognition without imposing a rigid writing formula', () => {
     const content = CREATIVE_ENGINE_CORE.content;
     assert.doesNotMatch(content, /必须选择|固定流程|每次写作前完成一套冗长检查/);
-    assert.match(content, /用户可以随时接管任意角色/);
+    assert.doesNotMatch(content, /《无界》|用户可以随时接管任意角色/);
+    assert.match(content, /单主角、多主角、群像/);
     assert.match(content, /世界客观发生的真相/);
     assert.match(content, /初次阅读的读者位置/);
     assert.match(content, /改变环境条件、带来机会、压力/);
@@ -39,9 +40,9 @@ test('module enablement and priority are serializable', () => {
     const manager = createPromptOrchestrator();
     manager.setEnabled('naming-and-address', false);
     manager.setPriority('world-perspectives', 12);
-    assert.ok(!manager.compose().includes('[UNBOUND PROMPT MODULE: naming-and-address]'));
+    assert.ok(!manager.compose().includes('[CREATIVE ENGINE MODULE: naming-and-address]'));
     const restored = createPromptOrchestrator({ state: manager.getState() });
-    assert.ok(!restored.compose().includes('[UNBOUND PROMPT MODULE: naming-and-address]'));
+    assert.ok(!restored.compose().includes('[CREATIVE ENGINE MODULE: naming-and-address]'));
     assert.equal(restored.list().find(item => item.id === 'world-perspectives').priority, 12);
 });
 
@@ -76,7 +77,7 @@ test('scope and declared conflicts are respected', () => {
     const prompt = manager.compose();
     assert.ok(prompt.includes('A'));
     assert.ok(!prompt.includes('\nB'));
-    assert.ok(!prompt.includes('[UNBOUND PROMPT MODULE: c]'));
+    assert.ok(!prompt.includes('[CREATIVE ENGINE MODULE: c]'));
 });
 
 test('old saved module states are ignored without breaking the new library', () => {
@@ -87,8 +88,9 @@ test('old saved module states are ignored without breaking the new library', () 
             'naming-and-address': { enabled: true, priority: 95 }
         }
     });
-    assert.equal(restored.list().length, 3);
+    assert.equal(restored.list().length, 4);
     assert.equal(restored.list().find(item => item.id === 'author-foundation').enabled, true);
     assert.equal(restored.list().find(item => item.id === 'naming-and-address').enabled, true);
     assert.equal(restored.list().find(item => item.id === 'world-perspectives').enabled, true);
+    assert.equal(restored.list().find(item => item.id === 'unbound-interaction').enabled, false);
 });
