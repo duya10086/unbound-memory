@@ -92,7 +92,7 @@ export function createPromptOrchestrator({ modules = DEFAULT_PROMPT_MODULES, sta
         let remaining = Math.max(0, (Number(budgetChars) || 0) - prefix.length);
         const sections = [];
         for (const item of selected) {
-            const section = '[UNBOUND PROMPT MODULE: ' + item.id + ']\n' + item.content.trim();
+            const section = '[CREATIVE ENGINE MODULE: ' + item.id + ']\n' + item.content.trim();
             if (section.length > remaining) continue;
             sections.push(section);
             remaining -= section.length + 2;
