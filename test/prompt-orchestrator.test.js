@@ -17,7 +17,7 @@ test('creative engine provides author cognition without imposing a rigid writing
     assert.match(content, /用户可以随时接管任意角色/);
     assert.match(content, /世界客观发生的真相/);
     assert.match(content, /初次阅读的读者位置/);
-    assert.match(content, /环境条件、带来机会与压力/);
+    assert.match(content, /改变环境条件、带来机会、压力/);
     assert.match(content, /相关性激活/);
     assert.match(content, /叙事声音/);
     const supplements = DEFAULT_PROMPT_MODULES.filter(item => item.id !== 'author-foundation').map(item => item.content).join('\n');
@@ -87,7 +87,8 @@ test('old saved module states are ignored without breaking the new library', () 
             'naming-and-address': { enabled: true, priority: 95 }
         }
     });
-    assert.equal(restored.list().length, 2);
+    assert.equal(restored.list().length, 3);
+    assert.equal(restored.list().find(item => item.id === 'author-foundation').enabled, true);
     assert.equal(restored.list().find(item => item.id === 'naming-and-address').enabled, true);
     assert.equal(restored.list().find(item => item.id === 'world-perspectives').enabled, true);
 });
