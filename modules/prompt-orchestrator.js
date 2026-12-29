@@ -2,7 +2,7 @@ import { CREATIVE_ENGINE_CORE } from './creative-engine.js';
 
 /**
  * Prompt Orchestrator v1.
- * Creative knowledge supplements only. Local composition; no AI service calls.
+ * Author cognition and creative knowledge modules. Local composition; no AI service calls.
  */
 export const DEFAULT_PROMPT_MODULES = Object.freeze([
     CREATIVE_ENGINE_CORE,
