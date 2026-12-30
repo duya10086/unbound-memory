@@ -26,6 +26,18 @@ test('creative engine provides author cognition without imposing a rigid writing
     assert.match(supplements, /人物首先是具体的人/);
 });
 
+
+test('creative engine includes practical writing craft without hard-coded chapter formulas', () => {
+    const content = CREATIVE_ENGINE_CORE.content;
+    assert.match(content, /场景写作与人物表现/);
+    assert.match(content, /对话不只是传递信息/);
+    assert.match(content, /情节组织与因果/);
+    assert.match(content, /节奏、结构与转场/);
+    assert.match(content, /不是每章必备指标/);
+    assert.match(content, /心理描写、动作描写和叙述解释可以并用/);
+    assert.doesNotMatch(content, /作者签约|稿费|平台运营|读者数据模拟/);
+});
+
 test('naming module considers era and culture without class or narrative-role stereotypes', () => {
     const naming = DEFAULT_PROMPT_MODULES.find(item => item.id === 'naming-and-address');
     assert.ok(naming);
