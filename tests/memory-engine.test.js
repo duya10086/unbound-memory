@@ -85,3 +85,21 @@ test('native SillyTavern chat messages using mes are indexed as original text', 
     assert.equal(record.name, '林雪');
     assert.equal(record.content, '我还没有决定离职。');
 });
+
+
+test('structured memories retain confidence and character knowledge boundaries', () => {
+    const record = createMemoryRecord({
+        chatId: 'story-a',
+        type: 'event',
+        title: '账目异常',
+        content: '林雪发现一笔异常支出。',
+        confidence: 'inferred',
+        knowledgeType: 'suspects',
+        knownBy: ['林雪'],
+        perspective: '林雪只怀疑账目异常，不知道主角已经掌握证据。',
+    });
+    assert.equal(record.confidence, 'inferred');
+    assert.equal(record.knowledgeType, 'suspects');
+    assert.deepEqual(record.knownBy, ['林雪']);
+    assert.match(record.perspective, /不知道主角/);
+});
