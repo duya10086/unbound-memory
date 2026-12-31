@@ -1,0 +1,58 @@
+export const MEMORY_DB_NAME = 'unbound-memory';
+export const MEMORY_DB_VERSION = 1;
+export const MEMORY_STORES = Object.freeze({
+    messages: 'messages',
+    memories: 'memories',
+    metadata: 'metadata',
+});
+
+export const MEMORY_TYPES = Object.freeze([
+    'character', 'event', 'relationship', 'state', 'thread'
+]);
+
+export function normalizeMessageContent(content) {
+    if (typeof content === 'string') return content;
+    if (!Array.isArray(content)) return '';
+    return content.map(part => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part.text === 'string') return part.text;
+        return '';
+    }).filter(Boolean).join('\n');
+}
+
+export function createMessageRecord(message, { chatId, index, timestamp = Date.now() } = {}) {
+    if (!chatId) throw new TypeError('chatId is required');
+    if (!Number.isInteger(index) || index < 0) throw new TypeError('message index must be a non-negative integer');
+    const content = normalizeMessageContent(message?.content);
+    return {
+        id: String(chatId) + ':' + index,
+        chatId: String(chatId),
+        index,
+        role: String(message?.role ?? message?.name ?? 'unknown'),
+        name: String(message?.name ?? ''),
+        content,
+        timestamp: Number(message?.timestamp) || timestamp,
+        updatedAt: Date.now(),
+    };
+}
+
+export function createMemoryRecord(input = {}) {
+    const type = String(input.type ?? '');
+    if (!MEMORY_TYPES.includes(type)) throw new TypeError('Unsupported memory type: ' + type);
+    const title = String(input.title ?? '').trim();
+    const content = String(input.content ?? '').trim();
+    if (!title || !content) throw new TypeError('Memory title and content are required');
+    const now = Date.now();
+    return {
+        id: String(input.id ?? (type + '_' + now + '_' + Math.random().toString(36).slice(2, 8))),
+        type,
+        title,
+        content,
+        entityIds: Array.isArray(input.entityIds) ? [...new Set(input.entityIds.map(String))] : [],
+        source: input.source && typeof input.source === 'object' ? { ...input.source } : null,
+        confidence: ['confirmed', 'inferred', 'uncertain'].includes(input.confidence) ? input.confidence : 'uncertain',
+        status: input.status === 'archived' ? 'archived' : 'active',
+        createdAt: Number(input.createdAt) || now,
+        updatedAt: now,
+    };
+}
