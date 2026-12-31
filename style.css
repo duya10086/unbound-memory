@@ -617,3 +617,43 @@
     grid-template-columns: 1fr;
   }
 }
+
+#ubm-extension-root .ubt-memory-note-editor {
+  border: 1px solid var(--SmartThemeBorderColor, #8994a5);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+#ubm-extension-root .ubt-memory-note-editor > summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--SmartThemeBodyColor, inherit);
+}
+#ubm-extension-root .ubt-memory-note-fields {
+  display: grid;
+  gap: 8px;
+  padding-top: 11px;
+}
+#ubm-extension-root .ubt-memory-note-fields input,
+#ubm-extension-root .ubt-memory-note-fields select,
+#ubm-extension-root .ubt-memory-note-fields textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--SmartThemeBorderColor, #8994a5);
+  border-radius: 8px;
+  color: var(--SmartThemeBodyColor, inherit);
+  background: var(--SmartThemeBlurTintColor, transparent);
+  font: inherit;
+}
+#ubm-extension-root .ubt-memory-note-save {
+  justify-self: start;
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid var(--SmartThemeBorderColor, #8994a5);
+  border-radius: 8px;
+  color: var(--SmartThemeBodyColor, inherit);
+  background: var(--SmartThemeBlurTintColor, transparent);
+  font-weight: 700;
+  cursor: pointer;
+}
+#ubm-extension-root .ubt-memory-note-save:disabled { opacity: .55; cursor: wait; }
