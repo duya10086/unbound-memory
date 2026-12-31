@@ -585,7 +585,7 @@ function mountPanel() {
           <div id="ubt-prompt-module-list" class="ubt-prompt-category-list"></div>
         </section>
         </section>
-        <section id="ubt-terminal-view-memory" class="ubt-terminal-view" hidden><section id="ubt-memory-center" class="ubt-memory-center"></section></section>
+        <section id="ubt-terminal-view-memory" class="ubt-terminal-view" hidden><section id="ubt-memory-center" class="ubt-memory-center"><p class="ubm-note">请先在「创作引擎」页面的功能模块中启用记忆引擎。</p></section></section>
         <section id="ubt-terminal-view-resources" class="ubt-terminal-view" hidden><section id="ubt-library-center" class="ubt-library-center"></section></section>
         <section id="ubt-terminal-view-updates" class="ubt-terminal-view" hidden>          <section class="ubm-update-section" aria-label="插件更新">
             <div class="ubm-update-kicker">SYSTEM UPDATE</div><div class="ubm-update-heading">版本与更新</div><p class="ubm-update-lead">保持无界终端处于最新状态。检查官方仓库版本后，可直接通过酒馆更新，或使用 ZIP 备用包。</p><div class="ubm-update-current"><span class="ubm-update-current-label">当前安装版本</span><strong>0.5.15-beta</strong><span class="ubm-update-channel">BETA CHANNEL</span></div>
