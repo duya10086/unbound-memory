@@ -77,10 +77,15 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     noteFields.append(noteType, noteTitle, noteConfidence, noteKnowledge, noteKnownBy, notePerspective, noteContent, noteSave);
     note.append(noteSummary, noteFields);
 
+    const preview = element('details', 'ubt-memory-preview');
+    const previewSummary = element('summary', '', '查看本轮注入给 AI 的记忆');
+    const previewContent = element('pre', 'ubt-memory-preview-content', '尚未产生预加载内容。');
+    preview.append(previewSummary, previewContent);
+
     const status = element('p', 'ubt-memory-status', '记忆引擎已启动，尚未执行索引。');
     status.setAttribute('aria-live', 'polite');
     const results = element('div', 'ubt-memory-results');
-    container.append(header, actions, note, status, results);
+    container.append(header, actions, note, preview, status, results);
 
     function setStatus(message, good = true) {
         status.textContent = message;
@@ -175,6 +180,9 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     reindex.addEventListener('click', runReindex);
     return {
         setStatus,
+        setPreview: content => {
+            previewContent.textContent = String(content ?? '').trim() || '本轮没有找到需要注入的相关记忆。';
+        },
         refresh: async () => {
             const chatId = await getChatId();
             const count = getCurrentChat().length;
