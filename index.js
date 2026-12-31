@@ -105,6 +105,10 @@ function currentSillyTavernContext() {
 async function syncActiveChat(full = false) {
     if (!memoryEngine) return;
     const context = currentSillyTavernContext();
+    if (!context?.chatMetadata || !Array.isArray(context?.chat)) {
+        setStatus('记忆引擎已启动；打开一个聊天后会自动建立历史索引。');
+        return;
+    }
     const chatId = await getOrCreateMemoryChatId(context);
     const chat = getCurrentRawChat(context);
     if (full) await memoryEngine.indexChat(chat, { chatId });
