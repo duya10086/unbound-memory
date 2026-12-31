@@ -18,7 +18,7 @@ let updateAdapter;
 const DEFAULT_SETTINGS = {
     promptModuleStates: {},
     promptBudgetChars: 10000,
-    memoryBudgetChars: 3000,
+    memoryBudgetChars: 6000,
 };
 
 let ctx;
@@ -630,7 +630,7 @@ export async function activate() {
     if (moduleManager.isEnabled('memory-engine')) await moduleManager.start('memory-engine', { context: ctx });
     renderApplicationModules();
     renderPromptModules();
-    lastStatus = '创作引擎与资源中心已就绪';
+    lastStatus = moduleManager.isStarted('memory-engine') ? '创作引擎、资源中心与记忆引擎已就绪' : '创作引擎与资源中心已就绪';
     updatePanel();
 }
 
