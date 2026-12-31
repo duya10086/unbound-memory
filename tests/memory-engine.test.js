@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMessageRecord, createMemoryRecord } from '../modules/memory/schema.js';
+import { rankMemoryDocuments } from '../modules/memory/retriever.js';
+import { buildSceneQuery, selectPreloadItems } from '../modules/memory/scheduler.js';
+import { buildMemoryContext } from '../modules/memory/context.js';
+
+test('message records preserve original text and source position', () => {
+    const record = createMessageRecord({ role: 'assistant', content: '林雪发现账目异常。' }, { chatId: 'story-a', index: 17 });
+    assert.equal(record.id, 'story-a:17');
+    assert.equal(record.content, '林雪发现账目异常。');
+    assert.equal(record.index, 17);
+});
+
+test('memory records require a supported type and source-compatible fields', () => {
+    const record = createMemoryRecord({ type: 'event', title: '账目异常', content: '林雪发现异常支出。', confidence: 'confirmed' });
+    assert.equal(record.type, 'event');
+    assert.equal(record.confidence, 'confirmed');
+    assert.throws(() => createMemoryRecord({ type: 'unknown', title: 'x', content: 'y' }));
+});
+
+test('retriever ranks relevant Chinese documents and filters by chat', () => {
+    const docs = [
+        { id: 'a', chatId: 'one', title: '林雪发现账目异常', content: '她核对公司账目时发现异常支出。' },
+        { id: 'b', chatId: 'two', title: '周末聚餐', content: '大家一起吃饭。' },
+    ];
+    const results = rankMemoryDocuments(docs, '林雪 账目异常', { chatId: 'one' });
+    assert.equal(results.length, 1);
+    assert.equal(results[0].id, 'a');
+});
+
+test('scene query uses only a bounded recent window', () => {
+    const chat = Array.from({ length: 12 }, (_, i) => ({ content: '消息' + i }));
+    const query = buildSceneQuery(chat, { recentCount: 3 });
+    assert.ok(query.includes('消息11'));
+    assert.ok(!query.includes('消息0'));
+});
+
+test('preload and context respect item and character budgets', () => {
+    const selected = selectPreloadItems({ memories: Array(12).fill({ id: 'm' }), messages: Array(12).fill({ id: 'h' }) });
+    assert.equal(selected.memories.length, 8);
+    assert.equal(selected.messages.length, 4);
+    const content = buildMemoryContext({ memories: [{ type: 'event', confidence: 'confirmed', title: '账目异常', content: '林雪发现异常支出。', source: { chatId: 'a', messageIndex: 3 } }], messages: [] }, { budgetChars: 1200 });
+    assert.ok(content.includes('林雪发现异常支出'));
+    assert.ok(content.length <= 1200);
+});
