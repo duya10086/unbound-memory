@@ -538,3 +538,82 @@
 
 /* Memory workspace is an independently switchable application module. */
 #ubm-panel[hidden], #ubt-memory-disabled[hidden] { display: none !important; }
+
+
+/* Memory engine workspace */
+#ubm-extension-root .ubt-memory-center {
+  display: grid;
+  gap: 14px;
+}
+#ubm-extension-root .ubt-memory-header h3 {
+  margin: 0 0 5px;
+  color: var(--SmartThemeBodyColor, inherit);
+}
+#ubm-extension-root .ubt-memory-header p,
+#ubm-extension-root .ubt-memory-status {
+  margin: 0;
+  color: var(--SmartThemeEmColor, #8994a5);
+  font-size: .9em;
+}
+#ubm-extension-root .ubt-memory-actions {
+  display: grid;
+  grid-template-columns: auto minmax(180px, 1fr) auto;
+  gap: 8px;
+}
+#ubm-extension-root .ubt-memory-actions input,
+#ubm-extension-root .ubt-memory-actions button {
+  min-width: 0;
+  min-height: 40px;
+  border: 1px solid var(--SmartThemeBorderColor, #8994a5);
+  border-radius: 8px;
+  padding: 8px 11px;
+  color: var(--SmartThemeBodyColor, inherit);
+  background: var(--SmartThemeBlurTintColor, transparent);
+}
+#ubm-extension-root .ubt-memory-actions button {
+  cursor: pointer;
+  font-weight: 700;
+}
+#ubm-extension-root .ubt-memory-actions button:hover:not(:disabled) {
+  border-color: var(--SmartThemeQuoteColor, #557bd1);
+}
+#ubm-extension-root .ubt-memory-actions button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+#ubm-extension-root .ubt-memory-results {
+  display: grid;
+  gap: 9px;
+}
+#ubm-extension-root .ubt-memory-result {
+  padding: 12px;
+  border: 1px solid var(--SmartThemeBorderColor, #8994a5);
+  border-radius: 9px;
+  background: var(--SmartThemeBlurTintColor, transparent);
+  overflow-wrap: anywhere;
+}
+#ubm-extension-root .ubt-memory-result-title {
+  display: block;
+  color: var(--SmartThemeBodyColor, inherit);
+}
+#ubm-extension-root .ubt-memory-result-body {
+  margin: 7px 0;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+#ubm-extension-root .ubt-memory-result-source {
+  color: var(--SmartThemeEmColor, #8994a5);
+  font-size: .8em;
+}
+#ubm-extension-root .ubt-memory-empty {
+  margin: 0;
+  padding: 14px;
+  color: var(--SmartThemeEmColor, #8994a5);
+  border: 1px dashed var(--SmartThemeBorderColor, #8994a5);
+  border-radius: 9px;
+}
+@media (max-width: 650px) {
+  #ubm-extension-root .ubt-memory-actions {
+    grid-template-columns: 1fr;
+  }
+}
