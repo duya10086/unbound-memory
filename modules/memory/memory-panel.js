@@ -43,13 +43,38 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     const noteTitle = document.createElement('input');
     noteTitle.placeholder = '标题，例如：林雪发现账目异常';
     noteTitle.setAttribute('aria-label', '记忆标题');
+    const noteConfidence = document.createElement('select');
+    noteConfidence.setAttribute('aria-label', '信息可靠程度');
+    for (const [value, label] of [['confirmed', '已确认事实'], ['inferred', '推断 / 推测'], ['uncertain', '尚不确定']]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        noteConfidence.append(option);
+    }
+    const noteKnowledge = document.createElement('select');
+    noteKnowledge.setAttribute('aria-label', '信息认知类型');
+    for (const [value, label] of [
+        ['objective', '客观发生的事实'], ['knows', '某些人物明确知道'], ['suspects', '某些人物有所怀疑'],
+        ['believes', '某些人物相信但未必正确'], ['reader-only', '读者已知 / 人物未知'], ['narrator-only', '作者后台信息'],
+    ]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        noteKnowledge.append(option);
+    }
+    const noteKnownBy = document.createElement('input');
+    noteKnownBy.placeholder = '知情人物（可选，多个名字用逗号分隔）';
+    noteKnownBy.setAttribute('aria-label', '知情人物');
+    const notePerspective = document.createElement('input');
+    notePerspective.placeholder = '认知边界说明（可选，例如：林雪只怀疑账目异常，不知道主角有证据）';
+    notePerspective.setAttribute('aria-label', '认知边界说明');
     const noteContent = document.createElement('textarea');
     noteContent.rows = 3;
     noteContent.placeholder = '记录已确认的事实、人物认知或尚未证实的猜测；尽量写清楚来源和边界。';
     noteContent.setAttribute('aria-label', '记忆内容');
     const noteSave = element('button', 'ubt-memory-note-save', '保存记忆');
     noteSave.type = 'button';
-    noteFields.append(noteType, noteTitle, noteContent, noteSave);
+    noteFields.append(noteType, noteTitle, noteConfidence, noteKnowledge, noteKnownBy, notePerspective, noteContent, noteSave);
     note.append(noteSummary, noteFields);
 
     const status = element('p', 'ubt-memory-status', '记忆引擎已启动，尚未执行索引。');
@@ -125,10 +150,15 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
                 type: noteType.value,
                 title,
                 content,
-                confidence: 'confirmed',
+                confidence: noteConfidence.value,
+                knowledgeType: noteKnowledge.value,
+                knownBy: noteKnownBy.value.split(/[，,]/).map(value => value.trim()).filter(Boolean),
+                perspective: notePerspective.value.trim(),
                 source: { kind: 'manual', createdIn: 'memory-panel' },
             });
             noteTitle.value = '';
+            noteKnownBy.value = '';
+            notePerspective.value = '';
             noteContent.value = '';
             setStatus('长期记忆已保存。它只属于当前聊天，不会串入其他故事。');
         } catch (error) {
