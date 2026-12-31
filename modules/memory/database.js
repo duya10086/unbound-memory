@@ -84,6 +84,27 @@ export function createMemoryDatabase(db) {
         });
     }
 
+    function replaceMessagesFrom(chatId, startIndex = 0, values = []) {
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MEMORY_STORES.messages, 'readwrite');
+            const store = tx.objectStore(MEMORY_STORES.messages);
+            const request = store.index('chatId').openCursor(String(chatId));
+            request.onsuccess = () => {
+                const cursor = request.result;
+                if (cursor) {
+                    if (Number(cursor.value.index) >= startIndex) cursor.delete();
+                    cursor.continue();
+                    return;
+                }
+                for (const value of values) store.put(value);
+            };
+            request.onerror = () => reject(request.error ?? new Error('IndexedDB replace cursor failed'));
+            tx.oncomplete = () => resolve(values.length);
+            tx.onerror = () => reject(tx.error ?? new Error('IndexedDB replace failed'));
+            tx.onabort = () => reject(tx.error ?? new Error('IndexedDB replace aborted'));
+        });
+    }
+
     function iterateMessages(visitor, { chatId } = {}) {
         return new Promise((resolve, reject) => {
             const tx = db.transaction(MEMORY_STORES.messages, 'readonly');
@@ -125,6 +146,7 @@ export function createMemoryDatabase(db) {
         getAllMessages: () => readAll(MEMORY_STORES.messages),
         iterateMessages,
         deleteMessagesFrom,
+        replaceMessagesFrom,
         putMemory: value => write(MEMORY_STORES.memories, value),
         putMemories: async values => {
             if (!Array.isArray(values) || !values.length) return 0;
