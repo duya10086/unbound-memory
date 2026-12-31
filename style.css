@@ -557,7 +557,7 @@
 }
 #ubm-extension-root .ubt-memory-actions {
   display: grid;
-  grid-template-columns: auto minmax(180px, 1fr) auto;
+  grid-template-columns: auto minmax(180px, 1fr) auto auto;
   gap: 8px;
 }
 #ubm-extension-root .ubt-memory-actions input,
@@ -680,4 +680,24 @@
   font: inherit;
   font-size: .85em;
   line-height: 1.5;
+}
+
+#ubm-extension-root .ubt-memory-result-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 9px;
+}
+#ubm-extension-root .ubt-memory-result-controls button {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--SmartThemeBorderColor, #8994a5);
+  border-radius: 7px;
+  color: var(--SmartThemeBodyColor, inherit);
+  background: transparent;
+  cursor: pointer;
+}
+#ubm-extension-root .ubt-memory-result-controls button:disabled {
+  opacity: .55;
+  cursor: wait;
 }
