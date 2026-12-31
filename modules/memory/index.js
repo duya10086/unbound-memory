@@ -15,7 +15,7 @@ export async function createMemoryEngine(options = {}) {
         })).filter(record => record.content.trim());
         await database.putMessages(records);
         await database.setMetadata('lastIndexed:' + chatId, {
-            count: chat.length,
+            count: Math.max(0, startIndex + chat.length),
             indexedAt: Date.now(),
         });
         return records.length;
