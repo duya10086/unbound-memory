@@ -44,3 +44,23 @@ test('preload and context respect item and character budgets', () => {
     assert.ok(content.includes('林雪发现异常支出'));
     assert.ok(content.length <= 1200);
 });
+
+
+test('history retrieval streams candidates and keeps chat isolation', async () => {
+    const { searchMemory } = await import('../modules/memory/retriever.js');
+    const docs = [
+        { id: 'story-a:2', chatId: 'story-a', index: 2, role: 'assistant', title: '', content: '林雪发现账目异常。' },
+        { id: 'story-b:2', chatId: 'story-b', index: 2, role: 'assistant', title: '', content: '林雪发现账目异常。' },
+    ];
+    let visited = 0;
+    const database = {
+        getMemories: async () => [],
+        iterateMessages: async visitor => {
+            for (const doc of docs) { visited++; visitor(doc); }
+        },
+    };
+    const result = await searchMemory(database, '林雪账目异常', { chatId: 'story-a' });
+    assert.equal(visited, 2);
+    assert.equal(result.messages.length, 1);
+    assert.equal(result.messages[0].chatId, 'story-a');
+});
