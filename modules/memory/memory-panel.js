@@ -84,10 +84,21 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     const previewContent = element('pre', 'ubt-memory-preview-content', '尚未产生预加载内容。');
     preview.append(previewSummary, previewContent);
 
+    const backupActions = element('div', 'ubt-memory-backup-actions');
+    const exportButton = element('button', 'ubt-memory-export', '导出记忆备份');
+    exportButton.type = 'button';
+    const importButton = element('button', 'ubt-memory-import', '导入记忆备份');
+    importButton.type = 'button';
+    const importFile = document.createElement('input');
+    importFile.type = 'file';
+    importFile.accept = '.json,application/json';
+    importFile.hidden = true;
+    backupActions.append(exportButton, importButton, importFile);
+
     const status = element('p', 'ubt-memory-status', '记忆引擎已启动，尚未执行索引。');
     status.setAttribute('aria-live', 'polite');
     const results = element('div', 'ubt-memory-results');
-    container.append(header, actions, note, preview, status, results);
+    container.append(header, actions, backupActions, note, preview, status, results);
     let editingMemoryId = null;
 
     function setStatus(message, good = true) {
@@ -179,6 +190,45 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
             reindex.disabled = false;
         }
     }
+
+
+    exportButton.addEventListener('click', async () => {
+        exportButton.disabled = true;
+        try {
+            const payload = await engine.exportData();
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = 'unbound-memory-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+            document.body.append(anchor);
+            anchor.click();
+            anchor.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            setStatus('记忆备份已导出：' + payload.messages.length + ' 条历史、' + payload.memories.length + ' 条结构化记忆。');
+        } catch (error) {
+            setStatus('导出备份失败：' + error.message, false);
+        } finally {
+            exportButton.disabled = false;
+        }
+    });
+
+    importButton.addEventListener('click', () => importFile.click());
+    importFile.addEventListener('change', async () => {
+        const file = importFile.files?.[0];
+        if (!file) return;
+        importButton.disabled = true;
+        try {
+            const payload = JSON.parse(await file.text());
+            const result = await engine.importData(payload);
+            setStatus('备份导入完成：' + result.messages + ' 条历史、' + result.memories + ' 条结构化记忆。已有相同 ID 的记录会被更新。');
+        } catch (error) {
+            setStatus('导入备份失败：' + error.message, false);
+        } finally {
+            importButton.disabled = false;
+            importFile.value = '';
+        }
+    });
 
     noteSave.addEventListener('click', async () => {
         const title = noteTitle.value.trim();
