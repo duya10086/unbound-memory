@@ -13,7 +13,7 @@ test('message records preserve original text and source position', () => {
 });
 
 test('memory records require a supported type and source-compatible fields', () => {
-    const record = createMemoryRecord({ type: 'event', title: '账目异常', content: '林雪发现异常支出。', confidence: 'confirmed' });
+    const record = createMemoryRecord({ type: 'event', chatId: 'story-a', title: '账目异常', content: '林雪发现异常支出。', confidence: 'confirmed' });
     assert.equal(record.type, 'event');
     assert.equal(record.confidence, 'confirmed');
     assert.throws(() => createMemoryRecord({ type: 'unknown', title: 'x', content: 'y' }));
@@ -59,8 +59,21 @@ test('history retrieval streams candidates and keeps chat isolation', async () =
             for (const doc of docs) { visited++; visitor(doc); }
         },
     };
-    const result = await searchMemory(database, '林雪账目异常', { chatId: 'story-a' });
+    const result = await searchMemory(database, '林雪 账目异常', { chatId: 'story-a' });
     assert.equal(visited, 2);
     assert.equal(result.messages.length, 1);
     assert.equal(result.messages[0].chatId, 'story-a');
+});
+
+
+test('memory retrieval refuses to search without a story id', async () => {
+    const { searchMemory } = await import('../modules/memory/retriever.js');
+    let touched = false;
+    const database = {
+        getMemories: async () => { touched = true; return []; },
+        iterateMessages: async () => { touched = true; },
+    };
+    const result = await searchMemory(database, '秘密');
+    assert.equal(result.skippedReason, 'missing-chat-id');
+    assert.equal(touched, false);
 });
