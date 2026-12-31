@@ -721,3 +721,9 @@
   opacity: .55;
   cursor: wait;
 }
+
+#ubm-extension-root .ubt-memory-backup-note {
+  flex: 1 1 100%;
+  color: var(--SmartThemeEmColor, #8994a5);
+  line-height: 1.45;
+}
