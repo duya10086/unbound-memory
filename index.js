@@ -130,6 +130,7 @@ async function onMemoryPromptReady(eventData) {
         memoryLimit: 8,
         historyLimit: 4,
     });
+    memoryPanel?.setPreview(prepared.content);
     if (prepared.content && injectMemoryMessage(eventData.chat, prepared.content)) {
         memoryPanel?.setStatus('本轮已预载 ' + prepared.result.memories.length + ' 条记忆、' + prepared.result.messages.length + ' 条历史原文。');
     }
