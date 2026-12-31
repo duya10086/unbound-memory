@@ -1,6 +1,6 @@
 export function buildSceneQuery(chat, { recentCount = 8, extraTerms = [] } = {}) {
-    const recent = Array.isArray(chat) ? chat.slice(-recentCount) : [];
-    const fragments = recent.filter(message => !['system', 'developer'].includes(message?.role)).map(message => {
+    const recent = Array.isArray(chat) ? chat.filter(message => ['user', 'assistant'].includes(message?.role)).slice(-recentCount) : [];
+    const fragments = recent.map(message => {
         if (typeof message?.content === 'string') return message.content;
         if (Array.isArray(message?.content)) return message.content.map(part => part?.text ?? '').join(' ');
         return '';
