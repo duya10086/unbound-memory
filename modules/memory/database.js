@@ -126,6 +126,18 @@ export function createMemoryDatabase(db) {
         iterateMessages,
         deleteMessagesFrom,
         putMemory: value => write(MEMORY_STORES.memories, value),
+        putMemories: async values => {
+            if (!Array.isArray(values) || !values.length) return 0;
+            const tx = db.transaction(MEMORY_STORES.memories, 'readwrite');
+            const store = tx.objectStore(MEMORY_STORES.memories);
+            for (const value of values) store.put(value);
+            await new Promise((resolve, reject) => {
+                tx.oncomplete = resolve;
+                tx.onerror = () => reject(tx.error ?? new Error('IndexedDB memory bulk write failed'));
+                tx.onabort = () => reject(tx.error ?? new Error('IndexedDB memory bulk write aborted'));
+            });
+            return values.length;
+        },
         getMemories: ({ status = 'active' } = {}) => readAll(MEMORY_STORES.memories, 'status', status),
         getAllMemories: () => readAll(MEMORY_STORES.memories),
         getAllMetadata: () => readAll(MEMORY_STORES.metadata),
