@@ -12,7 +12,8 @@ export const MEMORY_TYPES = Object.freeze([
 
 export function normalizeMessageContent(content) {
     if (typeof content === 'string') return content;
-    if (!Array.isArray(content)) return '';
+    if (content == null) return '';
+    if (!Array.isArray(content)) return String(content?.mes ?? '');
     return content.map(part => {
         if (typeof part === 'string') return part;
         if (part && typeof part.text === 'string') return part.text;
@@ -23,12 +24,12 @@ export function normalizeMessageContent(content) {
 export function createMessageRecord(message, { chatId, index, timestamp = Date.now() } = {}) {
     if (!chatId) throw new TypeError('chatId is required');
     if (!Number.isInteger(index) || index < 0) throw new TypeError('message index must be a non-negative integer');
-    const content = normalizeMessageContent(message?.content);
+    const content = normalizeMessageContent(message?.content ?? message?.mes);
     return {
         id: String(chatId) + ':' + index,
         chatId: String(chatId),
         index,
-        role: String(message?.role ?? message?.name ?? 'unknown'),
+        role: String(message?.role ?? (message?.is_user ? 'user' : message?.is_system ? 'system' : 'assistant')),
         name: String(message?.name ?? ''),
         content,
         timestamp: Number(message?.timestamp) || timestamp,
