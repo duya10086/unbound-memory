@@ -127,6 +127,7 @@ export function createMemoryDatabase(db) {
         putMemory: value => write(MEMORY_STORES.memories, value),
         getMemories: ({ status = 'active' } = {}) => readAll(MEMORY_STORES.memories, 'status', status),
         getAllMemories: () => readAll(MEMORY_STORES.memories),
+        getAllMetadata: () => readAll(MEMORY_STORES.metadata),
         deleteMemory: id => remove(MEMORY_STORES.memories, id),
         setMetadata: (key, value) => write(MEMORY_STORES.metadata, { key: String(key), value }),
         getMetadata: async key => {
