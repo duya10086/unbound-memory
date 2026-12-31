@@ -47,13 +47,13 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     noteTitle.setAttribute('aria-label', '记忆标题');
     const noteConfidence = document.createElement('select');
     noteConfidence.setAttribute('aria-label', '信息可靠程度');
-    noteConfidence.value = 'uncertain';
     for (const [value, label] of [['confirmed', '已确认事实'], ['inferred', '推断 / 推测'], ['uncertain', '尚不确定']]) {
         const option = document.createElement('option');
         option.value = value;
         option.textContent = label;
         noteConfidence.append(option);
     }
+    noteConfidence.value = 'uncertain';
     const noteKnowledge = document.createElement('select');
     noteKnowledge.setAttribute('aria-label', '信息认知类型');
     for (const [value, label] of [
