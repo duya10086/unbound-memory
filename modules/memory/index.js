@@ -70,11 +70,11 @@ export async function createMemoryEngine(options = {}) {
         if (messages.some(item => !item?.id || !item?.chatId || !Number.isInteger(item.index))) {
             throw new TypeError('备份中的历史消息记录不完整，已取消导入。');
         }
+        const memoryRecords = memories.map(item => createMemoryRecord(item));
+        if (metadata.some(item => !item?.key)) throw new TypeError('备份中的元数据记录不完整，已取消导入。');
         if (messages.length) await database.putMessages(messages);
-        for (const item of memories) await database.putMemory(createMemoryRecord(item));
-        for (const item of metadata) {
-            if (item?.key) await database.setMetadata(item.key, item.value);
-        }
+        if (memoryRecords.length) await database.putMemories(memoryRecords);
+        for (const item of metadata) await database.setMetadata(item.key, item.value);
         return { messages: messages.length, memories: memories.length, metadata: metadata.length };
     }
 
