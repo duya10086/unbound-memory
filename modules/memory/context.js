@@ -33,7 +33,8 @@ export function buildMemoryContext(searchResult, { budgetChars = 9000 } = {}) {
 
     append('【相关记忆】', selected.memories, item => {
         const source = item.source ? '；来源：' + JSON.stringify(item.source) : '；来源：未标注';
-        return '- [' + item.type + '/' + item.confidence + '] ' + item.title + '：' + item.content + source;
+        const knowledge = '；认知类型：' + (item.knowledgeType ?? 'unspecified') + (item.knownBy?.length ? '；知情者：' + item.knownBy.join('、') : '') + (item.perspective ? '；认知说明：' + item.perspective : '');
+        return '- [' + item.type + '/' + item.confidence + '] ' + item.title + '：' + item.content + knowledge + source;
     }, selected.memories.length);
 
     append('【相关历史原文】', selected.messages, item =>
