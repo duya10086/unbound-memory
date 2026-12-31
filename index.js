@@ -120,6 +120,7 @@ function enqueueMemorySync(full = false) {
 
 async function onMemoryPromptReady(eventData) {
     if (!memoryEngine || !Array.isArray(eventData?.chat) || eventData?.dryRun === true) return;
+    await enqueueMemorySync(false);
     const context = currentSillyTavernContext();
     const chatId = await getOrCreateMemoryChatId(context);
     const prepared = await memoryEngine.prepareContext(eventData.chat, {
@@ -130,7 +131,7 @@ async function onMemoryPromptReady(eventData) {
         historyLimit: 4,
     });
     if (prepared.content && injectMemoryMessage(eventData.chat, prepared.content)) {
-        memoryPanel?.setStatus('本轮已预载 ' + prepared.result.memories.length + ' 条记忆、' + prepared.result.messages.length + 条历史原文。');
+        memoryPanel?.setStatus('本轮已预载 ' + prepared.result.memories.length + ' 条记忆、' + prepared.result.messages.length + ' 条历史原文。'');
     }
 }
 
@@ -430,7 +431,6 @@ function registerApplicationModules() {
                     engine: memoryEngine,
                     getChatId: () => getOrCreateMemoryChatId(currentSillyTavernContext()),
                     getCurrentChat: () => getCurrentRawChat(currentSillyTavernContext()),
-                    onReindex: () => enqueueMemorySync(true),
                 });
                 await memoryPanel.refresh();
             } catch (error) {
