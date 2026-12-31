@@ -126,7 +126,7 @@ async function onMemoryPromptReady(eventData) {
     const chatId = await getOrCreateMemoryChatId(context);
     const prepared = await memoryEngine.prepareContext(eventData.chat, {
         chatId,
-        budgetChars: settings.memoryBudgetChars ?? 3000,
+        budgetChars: settings.memoryBudgetChars ?? 6000,
         recentCount: 8,
         memoryLimit: 8,
         historyLimit: 4,
