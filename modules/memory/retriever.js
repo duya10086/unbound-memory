@@ -31,29 +31,47 @@ function scoreDocument(document, queryTokens, queryText) {
     return score;
 }
 
+function rankOne(document, queryTokens, queryText) {
+    const score = scoreDocument(document, queryTokens, queryText);
+    return score > 0 ? { ...document, relevance: Number(score.toFixed(3)) } : null;
+}
+
 export function rankMemoryDocuments(documents, query, { limit = 12, chatId } = {}) {
     const queryText = String(query ?? '').trim();
     if (!queryText) return [];
     const tokens = tokenize(queryText);
     return (Array.isArray(documents) ? documents : [])
         .filter(item => !chatId || !item.chatId || item.chatId === chatId)
-        .map(item => ({ item, score: scoreDocument(item, tokens, queryText) }))
-        .filter(result => result.score > 0)
-        .sort((a, b) => b.score - a.score || Number(b.item.updatedAt ?? 0) - Number(a.item.updatedAt ?? 0))
-        .slice(0, Math.max(0, limit))
-        .map(result => ({ ...result.item, relevance: Number(result.score.toFixed(3)) }));
+        .map(item => rankOne(item, tokens, queryText))
+        .filter(Boolean)
+        .sort((a, b) => b.relevance - a.relevance || Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
+        .slice(0, Math.max(0, limit));
+}
+
+async function rankHistoryCursor(database, query, { limit = 8, chatId } = {}) {
+    const queryText = String(query ?? '').trim();
+    if (!queryText) return [];
+    const tokens = tokenize(queryText);
+    const best = [];
+    await database.iterateMessages(document => {
+        if (chatId && document.chatId !== chatId) return;
+        const ranked = rankOne(document, tokens, queryText);
+        if (!ranked) return;
+        best.push(ranked);
+        best.sort((a, b) => b.relevance - a.relevance);
+        if (best.length > limit) best.pop();
+    }, { chatId });
+    return best;
 }
 
 export async function searchMemory(database, query, options = {}) {
-    const [memories, messages] = await Promise.all([
-        database.getMemories({ status: 'active' }),
-        options.includeHistory === false
-            ? Promise.resolve([])
-            : options.chatId
-                ? database.getMessages(options.chatId)
-                : database.getAllMessages(),
-    ]);
+    const memories = await database.getMemories({ status: 'active' });
     const rankedMemories = rankMemoryDocuments(memories, query, { limit: options.memoryLimit ?? 10 });
-    const rankedMessages = rankMemoryDocuments(messages, query, { limit: options.historyLimit ?? 8, chatId: options.chatId });
+    const rankedMessages = options.includeHistory === false
+        ? []
+        : await rankHistoryCursor(database, query, {
+            limit: options.historyLimit ?? 8,
+            chatId: options.chatId,
+        });
     return { memories: rankedMemories, messages: rankedMessages };
 }
