@@ -26,10 +26,36 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     searchButton.type = 'button';
     actions.append(reindex, searchInput, searchButton);
 
+    const note = element('details', 'ubt-memory-note-editor');
+    const noteSummary = element('summary', '', '手动添加一条长期记忆');
+    const noteFields = element('div', 'ubt-memory-note-fields');
+    const noteType = document.createElement('select');
+    noteType.setAttribute('aria-label', '记忆类型');
+    for (const [value, label] of [
+        ['character', '人物'], ['event', '事件'], ['relationship', '人物关系'],
+        ['state', '当前状态'], ['thread', '未解决剧情 / 伏笔'],
+    ]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        noteType.append(option);
+    }
+    const noteTitle = document.createElement('input');
+    noteTitle.placeholder = '标题，例如：林雪发现账目异常';
+    noteTitle.setAttribute('aria-label', '记忆标题');
+    const noteContent = document.createElement('textarea');
+    noteContent.rows = 3;
+    noteContent.placeholder = '记录已确认的事实、人物认知或尚未证实的猜测；尽量写清楚来源和边界。';
+    noteContent.setAttribute('aria-label', '记忆内容');
+    const noteSave = element('button', 'ubt-memory-note-save', '保存记忆');
+    noteSave.type = 'button';
+    noteFields.append(noteType, noteTitle, noteContent, noteSave);
+    note.append(noteSummary, noteFields);
+
     const status = element('p', 'ubt-memory-status', '记忆引擎已启动，尚未执行索引。');
     status.setAttribute('aria-live', 'polite');
     const results = element('div', 'ubt-memory-results');
-    container.append(header, actions, status, results);
+    container.append(header, actions, note, status, results);
 
     function setStatus(message, good = true) {
         status.textContent = message;
@@ -86,6 +112,31 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
             reindex.disabled = false;
         }
     }
+
+    noteSave.addEventListener('click', async () => {
+        const title = noteTitle.value.trim();
+        const content = noteContent.value.trim();
+        if (!title || !content) return setStatus('请填写记忆标题和内容。', false);
+        noteSave.disabled = true;
+        try {
+            const chatId = await getChatId();
+            await engine.saveMemory({
+                chatId,
+                type: noteType.value,
+                title,
+                content,
+                confidence: 'confirmed',
+                source: { kind: 'manual', createdIn: 'memory-panel' },
+            });
+            noteTitle.value = '';
+            noteContent.value = '';
+            setStatus('长期记忆已保存。它只属于当前聊天，不会串入其他故事。');
+        } catch (error) {
+            setStatus('保存记忆失败：' + error.message, false);
+        } finally {
+            noteSave.disabled = false;
+        }
+    });
 
     searchButton.addEventListener('click', runSearch);
     searchInput.addEventListener('keydown', event => {
