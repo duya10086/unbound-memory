@@ -41,7 +41,7 @@ export function rankMemoryDocuments(documents, query, { limit = 12, chatId } = {
     if (!queryText) return [];
     const tokens = tokenize(queryText);
     return (Array.isArray(documents) ? documents : [])
-        .filter(item => !chatId || !item.chatId || item.chatId === chatId)
+        .filter(item => !chatId || item.chatId === chatId)
         .map(item => rankOne(item, tokens, queryText))
         .filter(Boolean)
         .sort((a, b) => b.relevance - a.relevance || Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
@@ -50,11 +50,11 @@ export function rankMemoryDocuments(documents, query, { limit = 12, chatId } = {
 
 async function rankHistoryCursor(database, query, { limit = 8, chatId } = {}) {
     const queryText = String(query ?? '').trim();
-    if (!queryText) return [];
+    if (!queryText || !chatId) return [];
     const tokens = tokenize(queryText);
     const best = [];
     await database.iterateMessages(document => {
-        if (chatId && document.chatId !== chatId) return;
+        if (document.chatId !== chatId) return;
         const ranked = rankOne(document, tokens, queryText);
         if (!ranked) return;
         best.push(ranked);
@@ -65,13 +65,18 @@ async function rankHistoryCursor(database, query, { limit = 8, chatId } = {}) {
 }
 
 export async function searchMemory(database, query, options = {}) {
+    const chatId = String(options.chatId ?? '').trim();
+    if (!chatId) return { memories: [], messages: [], skippedReason: 'missing-chat-id' };
     const memories = await database.getMemories({ status: 'active' });
-    const rankedMemories = rankMemoryDocuments(memories, query, { limit: options.memoryLimit ?? 10 });
+    const rankedMemories = rankMemoryDocuments(memories, query, {
+        limit: options.memoryLimit ?? 10,
+        chatId,
+    });
     const rankedMessages = options.includeHistory === false
         ? []
         : await rankHistoryCursor(database, query, {
             limit: options.historyLimit ?? 8,
-            chatId: options.chatId,
+            chatId,
         });
     return { memories: rankedMemories, messages: rankedMessages };
 }
