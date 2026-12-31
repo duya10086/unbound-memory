@@ -63,6 +63,27 @@ export function createMemoryDatabase(db) {
         });
     }
 
+    function deleteMessagesFrom(chatId, startIndex = 0) {
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MEMORY_STORES.messages, 'readwrite');
+            const request = tx.objectStore(MEMORY_STORES.messages).index('chatId').openCursor(String(chatId));
+            let deleted = 0;
+            request.onsuccess = () => {
+                const cursor = request.result;
+                if (!cursor) return;
+                if (Number(cursor.value.index) >= startIndex) {
+                    cursor.delete();
+                    deleted++;
+                }
+                cursor.continue();
+            };
+            request.onerror = () => reject(request.error ?? new Error('IndexedDB cleanup cursor failed'));
+            tx.oncomplete = () => resolve(deleted);
+            tx.onerror = () => reject(tx.error ?? new Error('IndexedDB cleanup failed'));
+            tx.onabort = () => reject(tx.error ?? new Error('IndexedDB cleanup aborted'));
+        });
+    }
+
     function iterateMessages(visitor, { chatId } = {}) {
         return new Promise((resolve, reject) => {
             const tx = db.transaction(MEMORY_STORES.messages, 'readonly');
@@ -102,7 +123,7 @@ export function createMemoryDatabase(db) {
         },
         getMessages: chatId => readAll(MEMORY_STORES.messages, 'chatId', String(chatId)),
         getAllMessages: () => readAll(MEMORY_STORES.messages),
-        iterateMessages,
+        iterateMessages,\n        deleteMessagesFrom,
         putMemory: value => write(MEMORY_STORES.memories, value),
         getMemories: ({ status = 'active' } = {}) => readAll(MEMORY_STORES.memories, 'status', status),
         getAllMemories: () => readAll(MEMORY_STORES.memories),
