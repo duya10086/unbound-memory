@@ -63,6 +63,29 @@ export function createMemoryDatabase(db) {
         });
     }
 
+    function iterateMessages(visitor, { chatId } = {}) {
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MEMORY_STORES.messages, 'readonly');
+            const store = tx.objectStore(MEMORY_STORES.messages);
+            const source = chatId ? store.index('chatId') : store;
+            const request = source.openCursor(chatId ? String(chatId) : undefined);
+            let count = 0;
+            request.onsuccess = () => {
+                const cursor = request.result;
+                if (!cursor) return resolve(count);
+                try {
+                    visitor(cursor.value);
+                    count++;
+                    cursor.continue();
+                } catch (error) {
+                    reject(error);
+                }
+            };
+            request.onerror = () => reject(request.error ?? new Error('IndexedDB cursor failed'));
+            tx.onabort = () => reject(tx.error ?? new Error('IndexedDB cursor transaction aborted'));
+        });
+    }
+
     return Object.freeze({
         putMessage: value => write(MEMORY_STORES.messages, value),
         putMessages: async values => {
@@ -79,6 +102,7 @@ export function createMemoryDatabase(db) {
         },
         getMessages: chatId => readAll(MEMORY_STORES.messages, 'chatId', String(chatId)),
         getAllMessages: () => readAll(MEMORY_STORES.messages),
+        iterateMessages,
         putMemory: value => write(MEMORY_STORES.memories, value),
         getMemories: ({ status = 'active' } = {}) => readAll(MEMORY_STORES.memories, 'status', status),
         getAllMemories: () => readAll(MEMORY_STORES.memories),
