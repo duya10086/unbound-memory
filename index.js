@@ -438,9 +438,12 @@ function registerApplicationModules() {
                 });
                 await memoryPanel.refresh();
             } catch (error) {
+                const pending = Promise.allSettled([memorySyncQueue, memoryPromptTask]);
                 unbindMemoryEvents();
+                await pending;
                 memoryEngine.close();
                 memoryEngine = null;
+                memoryPromptTask = Promise.resolve();
                 throw error;
             }
         },
