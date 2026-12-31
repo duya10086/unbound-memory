@@ -33,6 +33,7 @@ let memoryEngine;
 let memoryPanel;
 let memoryListeners = [];
 let memorySyncQueue = Promise.resolve();
+let memoryPromptTask = Promise.resolve();
 let lastStatus = '等待初始化';
 
 async function loadSettings() {
@@ -146,9 +147,10 @@ function bindMemoryEvents() {
     bind(eventTypes?.MESSAGE_SENT, syncHandler);
     bind(eventTypes?.MESSAGE_RECEIVED, syncHandler);
     bind(eventTypes?.CHAT_CHANGED, () => enqueueMemorySync(false));
-    bind(eventTypes?.CHAT_COMPLETION_PROMPT_READY, async eventData => {
-        try { await onMemoryPromptReady(eventData); }
-        catch (error) { setStatus('记忆预加载失败：' + error.message, false); }
+    bind(eventTypes?.CHAT_COMPLETION_PROMPT_READY, eventData => {
+        memoryPromptTask = memoryPromptTask.then(() => onMemoryPromptReady(eventData))
+            .catch(error => setStatus('记忆预加载失败：' + error.message, false));
+        return memoryPromptTask;
     });
 }
 
@@ -443,11 +445,14 @@ function registerApplicationModules() {
             }
         },
         stop: async () => {
+            const pending = Promise.allSettled([memorySyncQueue, memoryPromptTask]);
             unbindMemoryEvents();
+            await pending;
             memoryPanel?.destroy();
             memoryPanel = null;
             memoryEngine?.close();
             memoryEngine = null;
+            memoryPromptTask = Promise.resolve();
         },
         getStatus: () => memoryEngine ? '运行中' : '未启动',
     });
