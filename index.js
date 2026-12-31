@@ -144,12 +144,12 @@ function bindMemoryEvents() {
     const syncHandler = () => enqueueMemorySync(false);
     bind(eventTypes?.MESSAGE_SENT, syncHandler);
     bind(eventTypes?.MESSAGE_RECEIVED, syncHandler);
-    bind(eventTypes?.CHAT_CHANGED, () => enqueueMemorySync(true));
+    bind(eventTypes?.CHAT_CHANGED, () => enqueueMemorySync(false));
     bind(eventTypes?.CHAT_COMPLETION_PROMPT_READY, async eventData => {
         try { await onMemoryPromptReady(eventData); }
         catch (error) { setStatus('记忆预加载失败：' + error.message, false); }
     });
-    void enqueueMemorySync(true);
+    void enqueueMemorySync(false);
 }
 
 function unbindMemoryEvents() {
