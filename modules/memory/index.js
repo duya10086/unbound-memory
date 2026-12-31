@@ -44,6 +44,40 @@ export async function createMemoryEngine(options = {}) {
         return searchMemory(database, query, searchOptions);
     }
 
+    async function exportData() {
+        const [messages, memories, metadata] = await Promise.all([
+            database.getAllMessages(),
+            database.getAllMemories(),
+            database.getAllMetadata(),
+        ]);
+        return {
+            format: 'unbound-memory-backup',
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            messages,
+            memories,
+            metadata,
+        };
+    }
+
+    async function importData(payload) {
+        if (!payload || payload.format !== 'unbound-memory-backup' || payload.version !== 1) {
+            throw new TypeError('备份文件格式或版本不受支持。');
+        }
+        const messages = Array.isArray(payload.messages) ? payload.messages : [];
+        const memories = Array.isArray(payload.memories) ? payload.memories : [];
+        const metadata = Array.isArray(payload.metadata) ? payload.metadata : [];
+        if (messages.some(item => !item?.id || !item?.chatId || !Number.isInteger(item.index))) {
+            throw new TypeError('备份中的历史消息记录不完整，已取消导入。');
+        }
+        if (messages.length) await database.putMessages(messages);
+        for (const item of memories) await database.putMemory(createMemoryRecord(item));
+        for (const item of metadata) {
+            if (item?.key) await database.setMetadata(item.key, item.value);
+        }
+        return { messages: messages.length, memories: memories.length, metadata: metadata.length };
+    }
+
     async function prepareContext(chat, contextOptions = {}) {
         const query = buildSceneQuery(chat, contextOptions);
         if (!query) return { query, result: { memories: [], messages: [] }, content: '' };
@@ -59,6 +93,8 @@ export async function createMemoryEngine(options = {}) {
         indexChat,\n        syncChat,
         saveMemory,
         retrieve,
+        exportData,
+        importData,
         prepareContext,
         getAllMemories: database.getAllMemories,
         getMessages: database.getMessages,
