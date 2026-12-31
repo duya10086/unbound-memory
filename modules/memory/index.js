@@ -90,7 +90,8 @@ export async function createMemoryEngine(options = {}) {
     }
 
     return Object.freeze({
-        indexChat,\n        syncChat,
+        indexChat,
+        syncChat,
         saveMemory,
         retrieve,
         exportData,
