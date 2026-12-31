@@ -103,3 +103,33 @@ test('structured memories retain confidence and character knowledge boundaries',
     assert.deepEqual(record.knownBy, ['林雪']);
     assert.match(record.perspective, /不知道主角/);
 });
+
+
+test('scene query ignores system and developer prompt blocks', () => {
+    const query = buildSceneQuery([
+        { role: 'system', content: '系统提示词不应该成为检索线索' },
+        { role: 'user', content: '林雪又提到了账目问题。' },
+        { role: 'assistant', content: '主角没有透露手中的证据。' },
+    ]);
+    assert.ok(query.includes('林雪'));
+    assert.ok(!query.includes('系统提示词'));
+});
+
+test('memory context carries knowledge scope into the model prompt', () => {
+    const content = buildMemoryContext({
+        memories: [{
+            type: 'event',
+            confidence: 'inferred',
+            knowledgeType: 'suspects',
+            knownBy: ['林雪'],
+            perspective: '林雪只怀疑异常，不知道主角掌握证据。',
+            title: '账目异常',
+            content: '林雪发现一笔异常支出。',
+            source: { chatId: 'story-a', messageIndex: 9 },
+        }],
+        messages: [],
+    }, { budgetChars: 1500 });
+    assert.ok(content.includes('认知类型：suspects'));
+    assert.ok(content.includes('知情者：林雪'));
+    assert.ok(content.includes('不知道主角掌握证据'));
+});
