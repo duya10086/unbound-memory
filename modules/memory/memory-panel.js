@@ -47,6 +47,7 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     noteTitle.setAttribute('aria-label', '记忆标题');
     const noteConfidence = document.createElement('select');
     noteConfidence.setAttribute('aria-label', '信息可靠程度');
+    noteConfidence.value = 'uncertain';
     for (const [value, label] of [['confirmed', '已确认事实'], ['inferred', '推断 / 推测'], ['uncertain', '尚不确定']]) {
         const option = document.createElement('option');
         option.value = value;
@@ -56,7 +57,7 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     const noteKnowledge = document.createElement('select');
     noteKnowledge.setAttribute('aria-label', '信息认知类型');
     for (const [value, label] of [
-        ['objective', '客观发生的事实'], ['knows', '某些人物明确知道'], ['suspects', '某些人物有所怀疑'],
+        ['unspecified', '未标注 / 不适用'], ['objective', '客观发生的事实'], ['knows', '某些人物明确知道'], ['suspects', '某些人物有所怀疑'],
         ['believes', '某些人物相信但未必正确'], ['reader-only', '读者已知 / 人物未知'], ['narrator-only', '作者后台信息'],
     ]) {
         const option = document.createElement('option');
@@ -255,6 +256,8 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
             noteKnownBy.value = '';
             notePerspective.value = '';
             noteContent.value = '';
+            noteConfidence.value = 'uncertain';
+            noteKnowledge.value = 'unspecified';
             setStatus('长期记忆已保存。它只属于当前聊天，不会串入其他故事。');
         } catch (error) {
             setStatus('保存记忆失败：' + error.message, false);
