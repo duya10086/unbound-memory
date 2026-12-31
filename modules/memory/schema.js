@@ -39,12 +39,15 @@ export function createMessageRecord(message, { chatId, index, timestamp = Date.n
 export function createMemoryRecord(input = {}) {
     const type = String(input.type ?? '');
     if (!MEMORY_TYPES.includes(type)) throw new TypeError('Unsupported memory type: ' + type);
+    const chatId = String(input.chatId ?? '').trim();
+    if (!chatId) throw new TypeError('Memory chatId is required to prevent cross-story leakage');
     const title = String(input.title ?? '').trim();
     const content = String(input.content ?? '').trim();
     if (!title || !content) throw new TypeError('Memory title and content are required');
     const now = Date.now();
     return {
         id: String(input.id ?? (type + '_' + now + '_' + Math.random().toString(36).slice(2, 8))),
+        chatId,
         type,
         title,
         content,
