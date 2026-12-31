@@ -294,9 +294,13 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
             previewContent.textContent = String(content ?? '').trim() || '本轮没有找到需要注入的相关记忆。';
         },
         refresh: async () => {
-            const chatId = await getChatId();
-            const count = getCurrentChat().length;
-            setStatus('当前聊天：' + count + ' 条消息；聊天标识：' + chatId.slice(0, 8) + '…');
+            try {
+                const chatId = await getChatId();
+                const count = getCurrentChat().length;
+                setStatus('当前聊天：' + count + ' 条消息；聊天标识：' + chatId.slice(0, 8) + '…');
+            } catch {
+                setStatus('记忆引擎已启动；打开一个聊天后会自动建立历史索引。');
+            }
         },
         destroy: () => container.replaceChildren(),
     };
