@@ -149,7 +149,6 @@ function bindMemoryEvents() {
         try { await onMemoryPromptReady(eventData); }
         catch (error) { setStatus('记忆预加载失败：' + error.message, false); }
     });
-    void enqueueMemorySync(false);
 }
 
 function unbindMemoryEvents() {
@@ -426,6 +425,7 @@ function registerApplicationModules() {
             memoryEngine = await createMemoryEngine();
             try {
                 bindMemoryEvents();
+                await enqueueMemorySync(false);
                 const container = document.querySelector('#ubt-memory-center');
                 if (!container) throw new Error('记忆面板容器尚未挂载。');
                 memoryPanel = mountMemoryPanel(container, {
