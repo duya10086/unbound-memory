@@ -131,7 +131,7 @@ async function onMemoryPromptReady(eventData) {
         historyLimit: 4,
     });
     if (prepared.content && injectMemoryMessage(eventData.chat, prepared.content)) {
-        memoryPanel?.setStatus('本轮已预载 ' + prepared.result.memories.length + ' 条记忆、' + prepared.result.messages.length + ' 条历史原文。'');
+        memoryPanel?.setStatus('本轮已预载 ' + prepared.result.memories.length + ' 条记忆、' + prepared.result.messages.length + ' 条历史原文。');
     }
 }
 
