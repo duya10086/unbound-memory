@@ -3,6 +3,9 @@ import { createPromptOrchestrator, DEFAULT_PROMPT_MODULES } from './modules/prom
 import { githubService } from './core/github-service.js';
 import { createModuleManager } from './core/module-manager.js';
 import { createSillyTavernAdapter } from './adapters/sillytavern-1.19.1.js';
+import { createMemoryEngine } from './modules/memory/index.js';
+import { getOrCreateMemoryChatId, getCurrentRawChat, injectMemoryMessage } from './modules/memory/sillytavern-bridge.js';
+import { mountMemoryPanel } from './modules/memory/memory-panel.js';
 
 const EXT_ID = 'unbound-memory';
 const CURRENT_VERSION = '0.5.14-beta';
@@ -15,6 +18,7 @@ let updateAdapter;
 const DEFAULT_SETTINGS = {
     promptModuleStates: {},
     promptBudgetChars: 10000,
+    memoryBudgetChars: 3000,
 };
 
 let ctx;
@@ -25,6 +29,10 @@ let panel;
 let promptOrchestrator;
 let moduleManager;
 let promptListeners = [];
+let memoryEngine;
+let memoryPanel;
+let memoryListeners = [];
+let memorySyncQueue = Promise.resolve();
 let lastStatus = '等待初始化';
 
 async function loadSettings() {
@@ -87,6 +95,65 @@ function bindPromptEvents() {
 function unbindPromptEvents() {
     if (eventSource) for (const [eventName, handler] of promptListeners) eventSource.removeListener?.(eventName, handler);
     promptListeners = [];
+}
+
+function currentSillyTavernContext() {
+    return globalThis.SillyTavern?.getContext?.() ?? ctx;
+}
+
+async function syncActiveChat(full = false) {
+    if (!memoryEngine) return;
+    const context = currentSillyTavernContext();
+    const chatId = await getOrCreateMemoryChatId(context);
+    const chat = getCurrentRawChat(context);
+    if (full) await memoryEngine.indexChat(chat, { chatId });
+    else await memoryEngine.syncChat(chat, { chatId });
+    memoryPanel?.setStatus('当前聊天历史已同步：' + chat.length + ' 条消息。');
+}
+
+function enqueueMemorySync(full = false) {
+    memorySyncQueue = memorySyncQueue
+        .then(() => syncActiveChat(full))
+        .catch(error => setStatus('记忆索引失败：' + error.message, false));
+    return memorySyncQueue;
+}
+
+async function onMemoryPromptReady(eventData) {
+    if (!memoryEngine || !Array.isArray(eventData?.chat) || eventData?.dryRun === true) return;
+    const context = currentSillyTavernContext();
+    const chatId = await getOrCreateMemoryChatId(context);
+    const prepared = await memoryEngine.prepareContext(eventData.chat, {
+        chatId,
+        budgetChars: settings.memoryBudgetChars ?? 3000,
+        recentCount: 8,
+        memoryLimit: 8,
+        historyLimit: 4,
+    });
+    if (prepared.content && injectMemoryMessage(eventData.chat, prepared.content)) {
+        memoryPanel?.setStatus('本轮已预载 ' + prepared.result.memories.length + ' 条记忆、' + prepared.result.messages.length + 条历史原文。');
+    }
+}
+
+function bindMemoryEvents() {
+    const bind = (eventName, handler) => {
+        if (!eventName) return;
+        eventSource.on(eventName, handler);
+        memoryListeners.push([eventName, handler]);
+    };
+    const syncHandler = () => { void enqueueMemorySync(false); };
+    bind(eventTypes?.MESSAGE_SENT, syncHandler);
+    bind(eventTypes?.MESSAGE_RECEIVED, syncHandler);
+    bind(eventTypes?.CHAT_CHANGED, () => { void enqueueMemorySync(true); });
+    bind(eventTypes?.CHAT_COMPLETION_PROMPT_READY, eventData => {
+        void onMemoryPromptReady(eventData).catch(error => setStatus('记忆预加载失败：' + error.message, false));
+    });
+    void enqueueMemorySync(true);
+}
+
+function unbindMemoryEvents() {
+    if (eventSource) for (const [eventName, handler] of memoryListeners) eventSource.removeListener?.(eventName, handler);
+    memoryListeners = [];
+    memorySyncQueue = Promise.resolve();
 }
 
 function setStatus(message, good = true) {
@@ -349,6 +416,40 @@ function registerApplicationModules() {
         getStatus: () => promptOrchestrator ? '运行中' : '已停用',
     });
     moduleManager.register({
+        id: 'memory-engine',
+        name: '记忆引擎',
+        description: '本地保存聊天历史，自动预载相关记忆并提供历史检索。',
+        enabled: settings.moduleStates?.['memory-engine'] === true,
+        start: async () => {
+            memoryEngine = await createMemoryEngine();
+            try {
+                bindMemoryEvents();
+                const container = document.querySelector('#ubt-memory-center');
+                if (!container) throw new Error('记忆面板容器尚未挂载。');
+                memoryPanel = mountMemoryPanel(container, {
+                    engine: memoryEngine,
+                    getChatId: () => getOrCreateMemoryChatId(currentSillyTavernContext()),
+                    getCurrentChat: () => getCurrentRawChat(currentSillyTavernContext()),
+                    onReindex: () => enqueueMemorySync(true),
+                });
+                await memoryPanel.refresh();
+            } catch (error) {
+                unbindMemoryEvents();
+                memoryEngine.close();
+                memoryEngine = null;
+                throw error;
+            }
+        },
+        stop: async () => {
+            unbindMemoryEvents();
+            memoryPanel?.destroy();
+            memoryPanel = null;
+            memoryEngine?.close();
+            memoryEngine = null;
+        },
+        getStatus: () => memoryEngine ? '运行中' : '未启动',
+    });
+    moduleManager.register({
         id: 'resource-center',
         name: '资源中心',
         description: '通过统一终端入口管理 GitHub 资源。',
@@ -412,7 +513,7 @@ function renderApplicationModules() {
 }
 
 function setTerminalView(view) {
-    const available = ['overview', 'modules', 'resources', 'updates'];
+    const available = ['overview', 'modules', 'memory', 'resources', 'updates'];
     const target = available.includes(view) ? view : 'overview';
     const scope = document.getElementById('ubm-extension-root') ?? document;
     for (const name of available) {
@@ -451,7 +552,8 @@ function mountPanel() {
         <nav class="ubt-terminal-nav" aria-label="无界终端导航">
           <button type="button" data-terminal-view="overview">工作台</button>
           <button type="button" data-terminal-view="modules">创作引擎</button>
-                    <button type="button" data-terminal-view="resources">资源中心</button>
+          <button type="button" data-terminal-view="memory">记忆引擎</button>
+          <button type="button" data-terminal-view="resources">资源中心</button>
           <button type="button" data-terminal-view="updates">设置与更新</button>
         </nav>
         <div id="ubm-status" class="ubt-terminal-status" role="status" aria-live="polite"></div>
@@ -481,6 +583,7 @@ function mountPanel() {
           <div id="ubt-prompt-module-list" class="ubt-prompt-category-list"></div>
         </section>
         </section>
+        <section id="ubt-terminal-view-memory" class="ubt-terminal-view" hidden><section id="ubt-memory-center" class="ubt-memory-center"></section></section>
         <section id="ubt-terminal-view-resources" class="ubt-terminal-view" hidden><section id="ubt-library-center" class="ubt-library-center"></section></section>
         <section id="ubt-terminal-view-updates" class="ubt-terminal-view" hidden>          <section class="ubm-update-section" aria-label="插件更新">
             <div class="ubm-update-kicker">SYSTEM UPDATE</div><div class="ubm-update-heading">版本与更新</div><p class="ubm-update-lead">保持无界终端处于最新状态。检查官方仓库版本后，可直接通过酒馆更新，或使用 ZIP 备用包。</p><div class="ubm-update-current"><span class="ubm-update-current-label">当前安装版本</span><strong>0.5.14-beta</strong><span class="ubm-update-channel">BETA CHANNEL</span></div>
@@ -522,6 +625,7 @@ export async function activate() {
     if (moduleManager.isEnabled('prompt-orchestrator')) await moduleManager.start('prompt-orchestrator', { context: ctx });
     mountPanel();
     if (moduleManager.isEnabled('resource-center')) await moduleManager.start('resource-center', { context: ctx });
+    if (moduleManager.isEnabled('memory-engine')) await moduleManager.start('memory-engine', { context: ctx });
     renderApplicationModules();
     renderPromptModules();
     lastStatus = '创作引擎与资源中心已就绪';
