@@ -24,7 +24,9 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     searchInput.setAttribute('aria-label', '搜索记忆');
     const searchButton = element('button', 'ubt-memory-search', '搜索历史');
     searchButton.type = 'button';
-    actions.append(reindex, searchInput, searchButton);
+    const listButton = element('button', 'ubt-memory-list', '查看本聊天记忆');
+    listButton.type = 'button';
+    actions.append(reindex, searchInput, searchButton, listButton);
 
     const note = element('details', 'ubt-memory-note-editor');
     const noteSummary = element('summary', '', '手动添加一条长期记忆');
@@ -86,6 +88,7 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     status.setAttribute('aria-live', 'polite');
     const results = element('div', 'ubt-memory-results');
     container.append(header, actions, note, preview, status, results);
+    let editingMemoryId = null;
 
     function setStatus(message, good = true) {
         status.textContent = message;
@@ -96,7 +99,7 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     function renderResults(result) {
         results.replaceChildren();
         const entries = [
-            ...(result.memories ?? []).map(item => ({ kind: '记忆', title: item.title, body: item.content, source: item.source, relevance: item.relevance })),
+            ...(result.memories ?? []).map(item => ({ kind: '记忆', id: item.id, memory: item, title: item.title, body: item.content, source: item.source, relevance: item.relevance })),
             ...(result.messages ?? []).map(item => ({ kind: '原始历史', title: item.chatId + ' · 第 ' + (item.index + 1) + ' 条 · ' + item.role, body: item.content, source: { chatId: item.chatId, index: item.index }, relevance: item.relevance })),
         ];
         if (!entries.length) {
@@ -108,6 +111,40 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
             card.append(element('strong', 'ubt-memory-result-title', '[' + item.kind + '] ' + item.title));
             card.append(element('p', 'ubt-memory-result-body', item.body));
             if (item.source) card.append(element('small', 'ubt-memory-result-source', '来源：' + JSON.stringify(item.source)));
+            if (item.memory) {
+                const controls = element('div', 'ubt-memory-result-controls');
+                const edit = element('button', 'ubt-memory-result-edit', '编辑');
+                edit.type = 'button';
+                edit.addEventListener('click', () => {
+                    const memory = item.memory;
+                    editingMemoryId = memory.id;
+                    noteType.value = memory.type;
+                    noteTitle.value = memory.title;
+                    noteConfidence.value = memory.confidence;
+                    noteKnowledge.value = memory.knowledgeType ?? 'unspecified';
+                    noteKnownBy.value = (memory.knownBy ?? []).join('，');
+                    notePerspective.value = memory.perspective ?? '';
+                    noteContent.value = memory.content;
+                    noteSave.textContent = '保存修改';
+                    note.open = true;
+                    setStatus('正在编辑记忆：' + memory.title);
+                });
+                const remove = element('button', 'ubt-memory-result-delete', '删除');
+                remove.type = 'button';
+                remove.addEventListener('click', async () => {
+                    remove.disabled = true;
+                    try {
+                        await engine.deleteMemory(item.id);
+                        card.remove();
+                        setStatus('已删除记忆：' + item.title);
+                    } catch (error) {
+                        remove.disabled = false;
+                        setStatus('删除失败：' + error.message, false);
+                    }
+                });
+                controls.append(edit, remove);
+                card.append(controls);
+            }
             results.append(card);
         }
     }
@@ -159,8 +196,11 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
                 knowledgeType: noteKnowledge.value,
                 knownBy: noteKnownBy.value.split(/[，,]/).map(value => value.trim()).filter(Boolean),
                 perspective: notePerspective.value.trim(),
+                id: editingMemoryId ?? undefined,
                 source: { kind: 'manual', createdIn: 'memory-panel' },
             });
+            editingMemoryId = null;
+            noteSave.textContent = '保存记忆';
             noteTitle.value = '';
             noteKnownBy.value = '';
             notePerspective.value = '';
@@ -173,6 +213,23 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
         }
     });
 
+    async function listMemories() {
+        listButton.disabled = true;
+        try {
+            const chatId = await getChatId();
+            const memories = (await engine.getAllMemories())
+                .filter(item => item.chatId === chatId && item.status !== 'archived')
+                .sort((a, b) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0));
+            renderResults({ memories, messages: [] });
+            setStatus('当前聊天共保存 ' + memories.length + ' 条结构化记忆。');
+        } catch (error) {
+            setStatus('读取记忆失败：' + error.message, false);
+        } finally {
+            listButton.disabled = false;
+        }
+    }
+
+    listButton.addEventListener('click', listMemories);
     searchButton.addEventListener('click', runSearch);
     searchInput.addEventListener('keydown', event => {
         if (event.key === 'Enter') runSearch();
