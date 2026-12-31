@@ -17,8 +17,7 @@ export async function createMemoryEngine(options = {}) {
         const records = chat.slice(startIndex).map((message, offset) => createMessageRecord(message, {
             chatId, index: startIndex + offset,
         })).filter(record => record.content.trim());
-        await database.putMessages(records);
-        await database.deleteMessagesFrom(chatId, chat.length);
+        await database.replaceMessagesFrom(chatId, startIndex, records);
         await database.setMetadata(key, { count: chat.length, indexedAt: Date.now() });
         return { indexed: records.length, fromIndex: startIndex, total: chat.length };
     }
@@ -28,8 +27,7 @@ export async function createMemoryEngine(options = {}) {
         const records = chat.map((message, index) => createMessageRecord(message, {
             chatId, index,
         })).filter(record => record.content.trim());
-        await database.putMessages(records);
-        await database.deleteMessagesFrom(chatId, chat.length);
+        await database.replaceMessagesFrom(chatId, 0, records);
         await database.setMetadata('lastIndexed:' + chatId, { count: chat.length, indexedAt: Date.now() });
         return records.length;
     }
