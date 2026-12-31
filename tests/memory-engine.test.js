@@ -77,3 +77,11 @@ test('memory retrieval refuses to search without a story id', async () => {
     assert.equal(result.skippedReason, 'missing-chat-id');
     assert.equal(touched, false);
 });
+
+
+test('native SillyTavern chat messages using mes are indexed as original text', () => {
+    const record = createMessageRecord({ name: '林雪', is_user: false, mes: '我还没有决定离职。' }, { chatId: 'story-a', index: 21 });
+    assert.equal(record.role, 'assistant');
+    assert.equal(record.name, '林雪');
+    assert.equal(record.content, '我还没有决定离职。');
+});
