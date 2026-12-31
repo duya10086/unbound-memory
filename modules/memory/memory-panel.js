@@ -93,7 +93,7 @@ export function mountMemoryPanel(container, { engine, getChatId, getCurrentChat,
     importFile.type = 'file';
     importFile.accept = '.json,application/json';
     importFile.hidden = true;
-    backupActions.append(exportButton, importButton, importFile);
+    backupActions.append(element('small', 'ubt-memory-backup-note', '备份包含本地所有已索引聊天的历史原文与结构化记忆，请妥善保存。'), exportButton, importButton, importFile);
 
     const status = element('p', 'ubt-memory-status', '记忆引擎已启动，尚未执行索引。');
     status.setAttribute('aria-live', 'polite');
